@@ -819,4 +819,3 @@ bc250_olala_ctx: 32768
 # rappel d'un code a 2831 tokens valide. Le preset 16k ajoute plus tot est retire.
 bc250_olala_lazy_cache: "3G"
 bc250_olala_cache_type: "q4_0"
-
