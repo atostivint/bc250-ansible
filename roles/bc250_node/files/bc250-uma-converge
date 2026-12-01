@@ -1,0 +1,75 @@
+#!/bin/bash
+# Géré par Ansible (rôle bc250_node) — ne pas éditer à la main sur la carte.
+# BC-250 : convergence du split VRAM (UMA_SIZE dans le CMOS).
+#
+# Le réglage ne s'applique qu'au POST. La carte perd la valeur à chaque coupure
+# de secteur (donc à chaque cycle de veille, qui coupe la prise) : ce script
+# réécrit la taille voulue au démarrage et redémarre une fois pour l'appliquer,
+# avant que les services ne montent.
+#
+# Échoue fermé : en cas de doute, il ne redémarre pas et la carte reste sur le
+# split que le BIOS a chargé.
+set -uo pipefail
+
+readonly DESIRED_FILE=/etc/bc250/uma-size
+readonly DISABLE_FILE=/etc/bc250/uma-converge.disabled
+readonly ATTEMPTS=/var/lib/bc250/uma-converge.attempts
+readonly TOOL=/usr/local/sbin/bc250memcfg
+readonly WINDOW=1800          # 30 min
+readonly MAX_ATTEMPTS=3
+
+log() { echo "uma-converge: $*"; }
+
+if [ -e "$DISABLE_FILE" ]; then
+    log "désactivé par $DISABLE_FILE"
+    exit 0
+fi
+
+if [ ! -r "$DESIRED_FILE" ]; then
+    log "pas de taille désirée dans $DESIRED_FILE"
+    exit 0
+fi
+desired=$(tr -d '[:space:]' < "$DESIRED_FILE")
+if ! [[ "$desired" =~ ^[0-9]+$ ]]; then
+    log "taille désirée invalide: '$desired'"
+    exit 0
+fi
+
+current=$(dmesg 2>/dev/null | sed -n 's/.*Detected VRAM RAM=\([0-9]\+\)M.*/\1/p' | head -1)
+if [ -z "$current" ]; then
+    log "taille VRAM illisible dans dmesg — rien fait"
+    exit 0
+fi
+
+if [ "$current" = "$desired" ]; then
+    log "déjà à ${current}M"
+    exit 0
+fi
+
+mkdir -p "$(dirname "$ATTEMPTS")" 2>/dev/null
+touch "$ATTEMPTS" 2>/dev/null
+now=$(date +%s)
+awk -v now="$now" -v win="$WINDOW" '$1 ~ /^[0-9]+$/ && $1 > now-win' "$ATTEMPTS" 2>/dev/null \
+    > "${ATTEMPTS}.tmp" && mv "${ATTEMPTS}.tmp" "$ATTEMPTS"
+attempts=$(wc -l < "$ATTEMPTS" 2>/dev/null || echo 0)
+
+if [ "$attempts" -ge "$MAX_ATTEMPTS" ]; then
+    log "$attempts tentatives en $((WINDOW / 60)) min : abandon, la carte reste à ${current}M"
+    touch "$DISABLE_FILE" 2>/dev/null
+    exit 1
+fi
+echo "$now" >> "$ATTEMPTS"
+
+if [ ! -x "$TOOL" ]; then
+    log "$TOOL absent ou non exécutable — rien fait"
+    exit 1
+fi
+if ! "$TOOL" UMA_SIZE "$desired"; then
+    log "écriture CMOS impossible — rien fait"
+    exit 1
+fi
+
+log "VRAM ${current}M -> ${desired}M : redémarrage pour appliquer"
+sync
+systemctl reboot --force
+exit 0

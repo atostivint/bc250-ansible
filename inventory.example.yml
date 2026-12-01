@@ -1,0 +1,11 @@
+all:
+  children:
+    bc250:
+      hosts:
+        bc250-node:
+          ansible_host: 192.168.1.50
+          ansible_user: bazzite
+          ansible_become: true
+          # Optional: if using https://github.com/atostivint/bc250-gateway to wake/hold the board
+          # bc250_gateway_url: "https://bc250-gateway.example.ts.net"
+          # bc250_keep_awake: true

@@ -1,0 +1,27 @@
+{# Presets par modèle du routeur llama-server.
+   Généré par le rôle bc250_node. Ne pas éditer sur la carte : le prochain run
+   écrase le fichier.
+
+   Format amont (doc b12020, « Model presets ») : chaque clé est un argument
+   long sans ses tirets, `c` pour `--ctx-size`, `parallel` pour `--parallel`.
+   Les arguments de la ligne de commande du routeur ont la PRIORITÉ la plus
+   haute : c'est pour cela que le gabarit de l'unité retire `--ctx-size` quand
+   ce fichier est utilisé. #}
+version = 1
+
+; Plancher commun. Sans `c`, le routeur prendrait le plus grand contexte qui
+; rentre (jusqu'à 12,9 Gio pour un 3B bouclé) : un modèle non listé ci-dessous
+; doit rester à un contexte modeste.
+[*]
+{% for cle, valeur in bc250_router_preset_global.items() %}
+{{ cle }} = {{ valeur }}
+{% endfor %}
+{% for modele, options in bc250_router_presets.items() %}
+
+; {{ modele }}
+; Clés surchargées : {{ options.keys() | join(', ') }}
+[{{ modele }}]
+{% for cle, valeur in options.items() %}
+{{ cle }} = {{ valeur }}
+{% endfor %}
+{% endfor %}

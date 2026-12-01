@@ -1,0 +1,8 @@
+# Géré par Ansible (rôle bc250_node) — ne pas éditer à la main.
+[Unit]
+Description=Publish BC-250 GPU temperature to Home Assistant (MQTT)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 {{ bc250_temp_user_home }}/bc250-mqtt-temp.py
+Nice=10

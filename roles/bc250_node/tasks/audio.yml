@@ -1,0 +1,270 @@
+---
+# Routeur vocal : llama-swap garde le port 8080 et remplace le routeur natif.
+# Les moteurs STT/TTS sont des process séparés, lancés à la demande par le champ
+# `model`, puis arrêtés après `bc250_audio_ttl_seconds` d'inactivité.
+- name: Routeur vocal llama-swap
+  when: bc250_audio_router_enabled | bool
+  block:
+    - name: Répertoires du routeur vocal
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: "{{ bc250_llama_user }}"
+        group: "{{ bc250_llama_user }}"
+        mode: "0755"
+      loop:
+        - "{{ bc250_audio_root }}"
+        - "{{ bc250_audio_root }}/whisper"
+        - "{{ bc250_audio_data_dir }}"
+
+    - name: Archive llama-swap épinglée
+      ansible.builtin.get_url:
+        url: >-
+          https://github.com/mostlygeek/llama-swap/releases/download/{{ bc250_llama_swap_version }}/llama-swap_{{ bc250_llama_swap_version | regex_replace('^v', '') }}_linux_amd64.tar.gz
+        dest: "{{ bc250_downloads_dir }}/llama-swap_{{ bc250_llama_swap_version | regex_replace('^v', '') }}_linux_amd64.tar.gz"
+        tmp_dest: "{{ bc250_downloads_dir }}"
+        checksum: "sha256:{{ bc250_llama_swap_sha256 }}"
+        owner: root
+        group: root
+        mode: "0644"
+      when: not ansible_check_mode
+
+    - name: Binaire llama-swap
+      ansible.builtin.unarchive:
+        src: "{{ bc250_downloads_dir }}/llama-swap_{{ bc250_llama_swap_version | regex_replace('^v', '') }}_linux_amd64.tar.gz"
+        dest: "{{ bc250_audio_root }}"
+        remote_src: true
+        creates: "{{ bc250_audio_root }}/llama-swap"
+
+    - name: Archive audio.cpp (backend Vulkan) épinglée
+      ansible.builtin.get_url:
+        url: >-
+          https://github.com/0xShug0/audio.cpp/releases/download/{{ bc250_audio_cpp_version }}/audio-{{ bc250_audio_cpp_version }}-bin-ubuntu-x64-vulkan-portable.tar.gz
+        dest: "{{ bc250_downloads_dir }}/audio-{{ bc250_audio_cpp_version }}-bin-ubuntu-x64-vulkan-portable.tar.gz"
+        tmp_dest: "{{ bc250_downloads_dir }}"
+        checksum: "sha256:{{ bc250_audio_cpp_sha256 }}"
+        owner: root
+        group: root
+        mode: "0644"
+      when: not ansible_check_mode
+
+    - name: Serveur TTS audio.cpp
+      ansible.builtin.unarchive:
+        src: "{{ bc250_downloads_dir }}/audio-{{ bc250_audio_cpp_version }}-bin-ubuntu-x64-vulkan-portable.tar.gz"
+        dest: "{{ bc250_audio_root }}"
+        remote_src: true
+        creates: "{{ bc250_audio_root }}/audiocpp_server"
+
+    - name: Archive whisper.cpp épinglée
+      ansible.builtin.get_url:
+        url: >-
+          https://github.com/ggml-org/whisper.cpp/releases/download/{{ bc250_whisper_bin_version }}/whisper-bin-ubuntu-x64.tar.gz
+        dest: "{{ bc250_downloads_dir }}/whisper-bin-ubuntu-x64-{{ bc250_whisper_bin_version }}.tar.gz"
+        tmp_dest: "{{ bc250_downloads_dir }}"
+        checksum: "sha256:{{ bc250_whisper_bin_sha256 }}"
+        owner: root
+        group: root
+        mode: "0644"
+      when: not ansible_check_mode
+
+    - name: Serveur STT whisper.cpp
+      ansible.builtin.unarchive:
+        src: "{{ bc250_downloads_dir }}/whisper-bin-ubuntu-x64-{{ bc250_whisper_bin_version }}.tar.gz"
+        dest: "{{ bc250_audio_root }}/whisper"
+        remote_src: true
+        creates: "{{ bc250_audio_root }}/whisper/whisper-bin-ubuntu-x64/whisper-server"
+
+    - name: Poids Whisper large-v3-turbo (Vulkan/CPU, multilingue)
+      ansible.builtin.get_url:
+        url: https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin
+        dest: "{{ bc250_audio_data_dir }}/ggml-large-v3-turbo-q5_0.bin"
+        tmp_dest: "{{ bc250_downloads_dir }}"
+        checksum: "sha256:{{ bc250_whisper_model_sha256 }}"
+        owner: "{{ bc250_llama_user }}"
+        group: "{{ bc250_llama_user }}"
+        mode: "0644"
+      when: not ansible_check_mode
+
+    - name: Poids Kokoro 82M multilingue
+      ansible.builtin.get_url:
+        url: https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/main/Kokoro-82M-GGUF/kokoro-82m-multilingual-q8_0.gguf
+        dest: "{{ bc250_audio_data_dir }}/kokoro-82m-multilingual-q8_0.gguf"
+        tmp_dest: "{{ bc250_downloads_dir }}"
+        checksum: "sha256:{{ bc250_kokoro_model_sha256 }}"
+        owner: "{{ bc250_llama_user }}"
+        group: "{{ bc250_llama_user }}"
+        mode: "0644"
+      when: not ansible_check_mode
+
+    - name: Configuration llama-swap
+      ansible.builtin.template:
+        src: llama-swap.yaml.j2
+        dest: "{{ bc250_audio_data_dir }}/llama-swap.yaml"
+        owner: "{{ bc250_llama_user }}"
+        group: "{{ bc250_llama_user }}"
+        mode: "0644"
+      notify: Redémarrer llama-swap (unité utilisateur)
+
+    - name: Configuration du serveur TTS
+      ansible.builtin.template:
+        src: kokoro-server.json.j2
+        dest: "{{ bc250_audio_data_dir }}/kokoro-server.json"
+        owner: "{{ bc250_llama_user }}"
+        group: "{{ bc250_llama_user }}"
+        mode: "0644"
+      notify: Redémarrer llama-swap (unité utilisateur)
+
+    - name: Unité systemd llama-swap (utilisateur)
+      ansible.builtin.template:
+        src: llama-swap.service.j2
+        dest: "{{ bc250_llama_unit_dir }}/llama-swap.service"
+        owner: "{{ bc250_llama_user }}"
+        group: "{{ bc250_llama_user }}"
+        mode: "0644"
+      notify:
+        - Recharger systemd (unité utilisateur)
+        - Redémarrer llama-swap (unité utilisateur)
+
+    - name: Recharger systemd avant d'activer l'unité
+      ansible.builtin.command:
+        argv:
+          - runuser
+          - -u
+          - "{{ bc250_llama_user }}"
+          - --
+          - env
+          - "XDG_RUNTIME_DIR=/run/user/{{ bc250_llama_uid }}"
+          - "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{{ bc250_llama_uid }}/bus"
+          - systemctl
+          - --user
+          - daemon-reload
+      changed_when: false
+      when: not ansible_check_mode
+
+    - name: État du routeur natif
+      ansible.builtin.command:
+        argv:
+          - runuser
+          - -u
+          - "{{ bc250_llama_user }}"
+          - --
+          - env
+          - "XDG_RUNTIME_DIR=/run/user/{{ bc250_llama_uid }}"
+          - "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{{ bc250_llama_uid }}/bus"
+          - systemctl
+          - --user
+          - "{{ item }}"
+          - llama-server
+      loop: [is-active, is-enabled]
+      register: bc250_native_router_state
+      changed_when: false
+      failed_when: false
+      when: not ansible_check_mode
+
+    - name: Routeur natif arrêté et désactivé
+      ansible.builtin.command:
+        argv:
+          - runuser
+          - -u
+          - "{{ bc250_llama_user }}"
+          - --
+          - env
+          - "XDG_RUNTIME_DIR=/run/user/{{ bc250_llama_uid }}"
+          - "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{{ bc250_llama_uid }}/bus"
+          - systemctl
+          - --user
+          - disable
+          - --now
+          - llama-server
+      register: bc250_native_router_stop
+      failed_when: false
+      changed_when: "'Removed symlink' in bc250_native_router_stop.stdout"
+      when:
+        - not ansible_check_mode
+        - bc250_native_router_state.results | selectattr('stdout', 'search', '^(active|enabled)$') | list | length > 0
+
+    - name: État de l'unité llama-swap
+      ansible.builtin.command:
+        argv:
+          - runuser
+          - -u
+          - "{{ bc250_llama_user }}"
+          - --
+          - env
+          - "XDG_RUNTIME_DIR=/run/user/{{ bc250_llama_uid }}"
+          - "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{{ bc250_llama_uid }}/bus"
+          - systemctl
+          - --user
+          - "{{ item }}"
+          - llama-swap
+      loop: [is-active, is-enabled]
+      register: bc250_swap_state
+      changed_when: false
+      failed_when: false
+      when: not ansible_check_mode
+
+    - name: llama-swap activé au démarrage
+      ansible.builtin.command:
+        argv:
+          - runuser
+          - -u
+          - "{{ bc250_llama_user }}"
+          - --
+          - env
+          - "XDG_RUNTIME_DIR=/run/user/{{ bc250_llama_uid }}"
+          - "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{{ bc250_llama_uid }}/bus"
+          - systemctl
+          - --user
+          - enable
+          - llama-swap
+      register: bc250_swap_enable
+      changed_when: "'Created symlink' in bc250_swap_enable.stdout"
+      when:
+        - not ansible_check_mode
+        - >-
+          bc250_swap_state.results
+          | selectattr('item', 'equalto', 'is-enabled')
+          | selectattr('stdout', 'equalto', 'enabled')
+          | list | length == 0
+
+    - name: llama-swap démarré
+      ansible.builtin.command:
+        argv:
+          - runuser
+          - -u
+          - "{{ bc250_llama_user }}"
+          - --
+          - env
+          - "XDG_RUNTIME_DIR=/run/user/{{ bc250_llama_uid }}"
+          - "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{{ bc250_llama_uid }}/bus"
+          - systemctl
+          - --user
+          - start
+          - llama-swap
+      changed_when: true
+      when:
+        - not ansible_check_mode
+        - >-
+          bc250_swap_state.results
+          | selectattr('item', 'equalto', 'is-active')
+          | selectattr('stdout', 'equalto', 'active')
+          | list | length == 0
+
+    - name: Catalogue du routeur vocal
+      ansible.builtin.uri:
+        url: "http://127.0.0.1:{{ bc250_llama_port }}/v1/models"
+        status_code: 200
+        return_content: true
+      register: bc250_audio_models
+      retries: 12
+      delay: 5
+      until: bc250_audio_models.status | default(0) == 200
+      when: not ansible_check_mode
+
+    - name: Les trois modèles sont annoncés
+      ansible.builtin.assert:
+        that:
+          - bc250_audio_models.json.data | map(attribute='id') | select('equalto', bc250_audio_chat_model) | list | length == 1
+          - bc250_audio_models.json.data | map(attribute='id') | select('equalto', 'stt-fr') | list | length == 1
+          - bc250_audio_models.json.data | map(attribute='id') | select('equalto', 'tts-fr') | list | length == 1
+      when: not ansible_check_mode

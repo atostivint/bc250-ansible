@@ -1,0 +1,50 @@
+---
+# ── Bascule bureau / console seule (bc250-mode) ────────────────────────────
+# Le bureau GNOME immobile coûte 1 à 2 Gio de RAM sur les 7,6 Gio visibles par
+# l'OS (le reste de la mémoire unifiée est côté GPU). Le couper libère de la
+# place pour le cache de pages des GGUF et pour le CPU, sans redémarrage et sans
+# toucher au split CMOS : c'est une décision d'usage, pas de configuration.
+#
+# Le script vit sous /usr/local/bin (usr_t) et non sous /var/lib : SELinux
+# interdit d'y exécuter un binaire (var_lib_t ⇒ status=203/EXEC), leçon du
+# service llama-server.
+#
+# Le droit sudo est volontairement étroit : NOPASSWD sur CE script uniquement.
+# Il valide ses propres arguments et n'appelle que `systemctl isolate` /
+# `get-default` / `set-default` avec des cibles fixes — pas de `systemctl`
+# générique en NOPASSWD, qui reviendrait à donner root.
+
+- name: Outil de bascule bureau / console
+  ansible.builtin.copy:
+    src: bc250-mode
+    dest: /usr/local/bin/bc250-mode
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Droit sudo étroit pour la bascule
+  ansible.builtin.copy:
+    dest: /etc/sudoers.d/50-bc250-mode
+    content: |
+      # Géré par Ansible (rôle bc250_node) — ne pas éditer à la main.
+      # Bascule graphique/console sans mot de passe, UNIQUEMENT via ce script.
+      {% for user in bc250_mode_allowed_users %}
+      {{ user }} ALL=(root) NOPASSWD: /usr/local/bin/bc250-mode
+      {% endfor %}
+    owner: root
+    group: root
+    mode: "0440"
+    validate: /usr/sbin/visudo -cf %s
+
+- name: Mode d'affichage courant
+  ansible.builtin.command:
+    cmd: /usr/local/bin/bc250-mode status
+  register: bc250_mode_status
+  changed_when: false
+  check_mode: false
+  when: not ansible_check_mode
+
+- name: État de la bascule
+  ansible.builtin.debug:
+    msg: "{{ bc250_mode_status.stdout_lines }}"
+  when: not ansible_check_mode

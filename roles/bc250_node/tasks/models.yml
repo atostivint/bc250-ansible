@@ -1,0 +1,64 @@
+---
+# ── Poids des modèles (téléchargement lourd, tag `models`) ─────────────────
+# 12 Go : à lancer en connaissance de cause. `--skip-tags models` fait tout le
+# reste (mémoire, binaire, service, encodage) sans tirer un seul octet de GGUF.
+# Aucun plafond écrit de mémoire : `bc250_models` porte la taille ET le SHA256
+# fournis par l'API HuggingFace, et get_url refuse un fichier qui n'y correspond pas.
+
+- name: Modèles GGUF
+  ansible.builtin.get_url:
+    url: "{{ item.url }}"
+    dest: "{{ bc250_models_dir }}/{{ item.name }}"
+    checksum: "sha256:{{ item.sha256 }}"
+    owner: root
+    group: root
+    mode: "0644"
+    timeout: 120
+    # /tmp est un tmpfs (moitié de la RAM) sur Fedora : 12 Go y échoueraient.
+    tmp_dest: "{{ bc250_downloads_dir }}"
+  loop: "{{ bc250_models }}"
+  loop_control:
+    label: "{{ item.name }} ({{ item.size_gib }} Gio)"
+  when: bc250_download_models | bool and not ansible_check_mode
+
+- name: Le téléchargement peut être coupé — l'état est vérifiable
+  ansible.builtin.stat:
+    path: "{{ bc250_models_dir }}/{{ item.name }}"
+  loop: "{{ bc250_models }}"
+  loop_control:
+    label: "{{ item.name }}"
+  register: bc250_model_files
+
+- name: Inventaire des poids présents
+  ansible.builtin.debug:
+    msg: >-
+      {{ item.item.name }} : {{ 'présent' if item.stat.exists else 'ABSENT' }}
+      ({{ (item.stat.size / 1073741824) | round(1) if item.stat.exists else 0 }} Gio
+      attendus {{ item.item.size_gib }} Gio)
+  loop: "{{ bc250_model_files.results }}"
+  loop_control:
+    label: "{{ item.item.name }}"
+
+- name: GGUF présents dans le répertoire des modèles
+  ansible.builtin.find:
+    paths: "{{ bc250_models_dir }}"
+    patterns: "*.gguf"
+    file_type: file
+  register: bc250_models_found
+
+- name: GGUF hors de la liste déclarée
+  ansible.builtin.set_fact:
+    bc250_models_orphans: >-
+      {{ bc250_models_found.files | map(attribute='path') | list
+         | difference(bc250_models | map(attribute='name') | map('regex_replace', '^', bc250_models_dir ~ '/') | list) }}
+
+- name: Modèles orphelins (déclarer, ou activer bc250_models_prune)
+  ansible.builtin.debug:
+    msg: "{{ bc250_models_orphans if bc250_models_orphans | length > 0 else 'aucun' }}"
+
+- name: Suppression des orphelins (bc250_models_prune)
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop: "{{ bc250_models_orphans }}"
+  when: bc250_models_prune | bool

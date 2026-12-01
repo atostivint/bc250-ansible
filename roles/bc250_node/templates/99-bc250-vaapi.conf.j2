@@ -1,0 +1,21 @@
+# Géré par Ansible (rôle bc250_node) — ne pas éditer à la main.
+#
+# Le VCN de cette APU est eFusé : sans ce pilote, l'encodage matériel échoue et
+# Sunshine / Steam Link / OBS retombent en logiciel.
+#
+# LIBVA_DRIVER_NAME est posé SYSTÈME-WIDE : tout programme VA-API de la machine
+# utilisera le pilote bc250. Pour restreindre à certaines applications, supprimer
+# ce fichier et poser la variable dans l'environnement du lanceur concerné.
+LIBVA_DRIVER_NAME=bc250
+# libva ne cherche pas /usr/local de lui-même, et /usr est en lecture seule ici.
+LIBVA_DRIVERS_PATH=/usr/local/lib64/dri:/usr/local/lib/dri:/usr/lib64/dri:/usr/lib/dri
+
+# Garder la surcharge GPU sous 3-5 % pendant le jeu (60 fps).
+BC250_FAST_MODE=1
+BC250_SLICES_PER_FRAME=4
+# Télémétrie : /dev/shm/bc250_stats, lisible avec l'outil bc250_stats.
+BC250_STATS_PATH=/dev/shm/bc250_stats
+
+# Empêche les workers OpenMP de tourner à vide : 1300 % → ~350 % de CPU.
+OMP_WAIT_POLICY=PASSIVE
+GOMP_SPINCOUNT=0

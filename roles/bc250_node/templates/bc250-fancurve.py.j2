@@ -1,0 +1,135 @@
+#!/usr/bin/env python3
+"""BC-250 quiet fan curve (NCT6686 PWM2).
+
+Géré par Ansible (rôle bc250_node) — ne pas éditer à la main sur la carte.
+
+Closed-loop: hold the die at TARGET using the lowest fan duty that achieves it,
+so the card is as quiet as the thermal target allows and ramps instantly under
+load. Restores the firmware's automatic control on exit, so a stopped service
+never leaves the fan pinned at a low setting.
+"""
+import glob
+import os
+import signal
+import sys
+import time
+
+
+def find_hwmon(name):
+    """Resolve a hwmon directory by chip name: indices shift across reboots."""
+    for path in sorted(glob.glob("/sys/class/hwmon/hwmon*")):
+        try:
+            with open(os.path.join(path, "name")) as fh:
+                if fh.read().strip() == name:
+                    return path
+        except OSError:
+            continue
+    raise SystemExit(f"fan: hwmon '{name}' not found")
+
+
+NCT = find_hwmon("nct6686")
+AMD = find_hwmon("amdgpu")
+K10 = find_hwmon("k10temp")
+
+PWM_EN = f"{NCT}/pwm2_enable"
+PWM = f"{NCT}/pwm2"
+FAN = f"{NCT}/fan2_input"
+EDGE = f"{AMD}/temp1_input"
+CPU = f"{K10}/temp1_input"
+
+INTERVAL = 3.0      # seconds between samples
+TARGET = {{ bc250_fan_target_c }}  # °C to hold
+GAIN = 4.0          # duty units per °C of error
+DEADBAND = 1.0      # °C ignored, so sensor noise does not move the fan
+STEP_UP = 60        # max duty increase per cycle (load response)
+STEP_DOWN = 30      # max duty decrease per cycle (return to quiet quickly)
+FLOOR = {{ bc250_fan_floor }}  # PWM floor (~35 % ≈ 1 000 tr/min)
+CEILING = 255       # 100 %
+EMERGENCY = 88.0    # force 100 % above this, whatever the loop thinks
+AUTO_ENABLE = 2     # the firmware's own mode on this board
+
+state = {"duty": None}
+
+
+def read_int(path):
+    with open(path) as fh:
+        return int(fh.read().strip())
+
+
+def write_int(path, value):
+    with open(path, "w") as fh:
+        fh.write(str(value))
+
+
+def hottest():
+    return max(read_int(EDGE) / 1000.0, read_int(CPU) / 1000.0)
+
+
+def next_duty(temp, current):
+    if current is None:
+        return FLOOR
+    error = temp - TARGET
+    if abs(error) < DEADBAND:
+        return current
+    delta = int(round(error * GAIN))
+    delta = max(-STEP_DOWN, min(STEP_UP, delta))
+    return max(FLOOR, min(CEILING, current + delta))
+
+
+def log(msg):
+    sys.stderr.write(f"fan: {msg}\n")
+    sys.stderr.flush()
+
+
+def restore_auto(*_args):
+    try:
+        write_int(PWM_EN, AUTO_ENABLE)
+        log("firmware automatic control restored")
+    except Exception as exc:  # noqa: BLE001
+        log(f"could not restore automatic control: {exc}")
+    sys.exit(0)
+
+
+def main():
+    signal.signal(signal.SIGTERM, restore_auto)
+    signal.signal(signal.SIGINT, restore_auto)
+    write_int(PWM_EN, 1)
+    state["duty"] = read_int(PWM)
+    log(f"engaged, starting from duty {state['duty']}")
+
+    last_report = 0.0
+    while True:
+        try:
+            temp = hottest()
+        except Exception as exc:  # noqa: BLE001
+            log(f"sensor read failed ({exc}) — failsafe")
+            try:
+                write_int(PWM, CEILING)
+                state["duty"] = CEILING
+            except Exception:  # noqa: BLE001
+                pass
+            time.sleep(INTERVAL)
+            continue
+
+        target = CEILING if temp >= EMERGENCY else next_duty(temp, state["duty"])
+        if target != state["duty"]:
+            try:
+                write_int(PWM, target)
+                state["duty"] = target
+            except Exception as exc:  # noqa: BLE001
+                log(f"pwm write failed: {exc}")
+
+        now = time.time()
+        if now - last_report >= 60:
+            last_report = now
+            try:
+                rpm = read_int(FAN)
+            except Exception:  # noqa: BLE001
+                rpm = -1
+            log(f"temp={temp:.1f}C duty={state['duty']} ({round(state['duty']/255*100)}%) fan={rpm}rpm")
+
+        time.sleep(INTERVAL)
+
+
+if __name__ == "__main__":
+    main()

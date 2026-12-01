@@ -1,0 +1,143 @@
+---
+# ── Pas de veille sur cette carte ──────────────────────────────────────────
+# Le noyau annonce `freeze mem disk` dans /sys/power/state, mais le firmware de
+# la BC-250 ne tient pas le S3 : le 29/10/2026 la machine s'est suspendue sur
+# inactivité et n'est revenue qu'à la main (uptime continu, aucun reboot, douze
+# minutes d'indisponibilité au milieu d'un apply).
+#
+# Masquer les cibles systemd ne suffit pas : GNOME a son propre minuteur et
+# continue d'appeler logind. La bonne façon est de DÉCLARER que l'hôte ne sait
+# pas suspendre — logind répond alors CanSuspend=no, et l'interface grise
+# l'option au lieu de lancer une veille qui ne reviendra pas.
+
+- name: Répertoires de configuration système (absents de l'image)
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop:
+    - /etc/systemd/sleep.conf.d
+    - /etc/systemd/logind.conf.d
+
+- name: Déclarer l'absence de veille (systemd sleep.conf.d)
+  ansible.builtin.copy:
+    dest: /etc/systemd/sleep.conf.d/99-bc250-no-suspend.conf
+    content: |
+      # Géré par Ansible (rôle bc250_node) — le firmware ne tient pas le S3.
+      [Sleep]
+      AllowSuspend=no
+      AllowHibernation=no
+      AllowHybridSleep=no
+      AllowSuspendThenHibernate=no
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Recharger logind
+
+- name: logind n'agit pas sur inactivité ni sur les touches de veille
+  ansible.builtin.copy:
+    dest: /etc/systemd/logind.conf.d/99-bc250-no-idle.conf
+    content: |
+      # Géré par Ansible (rôle bc250_node)
+      [Login]
+      IdleAction=ignore
+      HandleSuspendKey=ignore
+      HandleHibernateKey=ignore
+      HandleLidSwitch=ignore
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Recharger logind
+
+# Ceinture et bretelles : même si un service appelle sleep.target directement,
+# la cible est masquée donc l'appel échoue au lieu de suspendre.
+- name: Cibles de veille masquées
+  ansible.builtin.systemd:
+    name: "{{ item }}"
+    masked: true
+  loop:
+    - sleep.target
+    - suspend.target
+    - hibernate.target
+    - hybrid-sleep.target
+
+- name: logind confirme qu'il ne peut pas suspendre
+  # CanSuspend est une MÉTHODE D-Bus, pas une propriété : `get-property` répond
+  # « Unknown interface … or property », ce qui ressemble à tort à une absence
+  # de règle. Vérifié le 29/10/2026 (`busctl introspect` la liste en `method`).
+  ansible.builtin.command:
+    cmd: >-
+      busctl call org.freedesktop.login1 /org/freedesktop/login1
+      org.freedesktop.login1.Manager CanSuspend
+  register: bc250_can_suspend
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: La veille doit être impossible, sinon le dire
+  ansible.builtin.debug:
+    msg: >-
+      {{ 'veille désactivée (CanSuspend = no)' if 'no' in (bc250_can_suspend.stdout | default(''))
+         else 'ATTENTION : logind annonce encore CanSuspend=' ~ (bc250_can_suspend.stdout | default('?') | trim)
+              ~ ' — le drop-in sleep.conf.d n a pas été lu (redémarrer systemd-logind ?)' }}
+
+# uupd.timer (Universal Blue) met à jour ET redémarre l'hôte, au milieu d'une
+# génération. Le masquer change la politique de mise à jour de la machine : le
+# rôle ne le fait que si l'opérateur l'a demandé (bc250_mask_auto_update: true).
+- name: État de uupd.timer
+  ansible.builtin.command:
+    cmd: systemctl is-enabled uupd.timer
+  register: bc250_uupd_state
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Les mises à jour automatiques redémarrent l'hôte
+  ansible.builtin.debug:
+    msg: >-
+      uupd.timer : {{ bc250_uupd_state.stdout | default('inconnu') | trim }}.
+      {{ 'Il peut redémarrer la carte en pleine génération : bc250_mask_auto_update: true le masque.'
+         if (bc250_uupd_state.stdout | default('')) is search('enabled') and not bc250_mask_auto_update | bool
+         else '' }}
+
+- name: Masquer uupd.timer (décision explicite)
+  ansible.builtin.systemd:
+    name: uupd.timer
+    masked: true
+    enabled: false
+    state: stopped
+  when:
+    - bc250_mask_auto_update | bool
+    - (bc250_uupd_state.stdout | default('')) is search('enabled|disabled|static')
+
+# ── Porte d'occupation lue par bc250-gateway ────────────────────────────────
+# Le proxy ne voit que son propre trafic : un téléchargement de modèle, un banc
+# lancé en SSH ou une génération servie en direct sur 8080 le laissent aveugle.
+# Il interroge donc ce script avant chaque extinction (pre_sleep_command) ; code
+# de sortie 0 = libre, 1 = occupée avec les raisons sur la sortie d'erreur.
+# Le 10/11/2026, sans lui, la carte s'est fait éteindre 55 s après une génération.
+- name: Porte d'occupation disponible pour le proxy
+  ansible.builtin.template:
+    src: bc250-busy.sh.j2
+    dest: /usr/local/bin/bc250-busy
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: La porte d'occupation répond (le proxy compte sur elle)
+  ansible.builtin.command:
+    cmd: /usr/local/bin/bc250-busy
+  register: bc250_busy_check
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Verdict de la porte d'occupation, et pourquoi
+  ansible.builtin.debug:
+    msg: >-
+      bc250-busy : code {{ bc250_busy_check.rc }}
+      {{ '— la carte est libre' if bc250_busy_check.rc == 0
+         else '— occupée (' ~ (bc250_busy_check.stderr | default('') | trim) ~ ')' }}.
+      Un code 2 signale une erreur du script : le proxy refuse alors l'extinction.

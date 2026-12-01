@@ -1,0 +1,87 @@
+---
+# ── Ventilation et garde-fou thermique ─────────────────────────────────────
+# Le ventilateur unique est piloté par le Super I/O NCT6686 (`pwm2` → `fan2`),
+# pas par l'AMDGPU : `pwm2_enable` vaut 2 en automatique (firmware) et 1 en
+# manuel. Mesuré le 13/11/2026 : le firmware tourne à ~1 350 tr/min dès 62 °C
+# et sature à 2 100 tr/min à 85 °C.
+#
+# La courbe ci-dessous est un ASSERVISSEMENT, pas une table de paliers : elle
+# tient `bc250_fan_target_c` avec le régime minimal, et 100 % au-delà de 88 °C.
+# Résultat : ~875 tr/min au repos (contre 1 350), même pic en charge (86 °C).
+# Un démon mort laisserait le PWM figé → `ExecStopPost` rend la main au
+# firmware. Ne jamais retirer ce filet.
+
+- name: Script de la courbe de ventilation
+  ansible.builtin.template:
+    src: bc250-fancurve.py.j2
+    dest: /usr/local/bin/bc250-fancurve.py
+    owner: root
+    group: root
+    mode: "0755"
+  notify: Redémarrer la courbe de ventilation
+
+- name: Unité de la courbe de ventilation
+  ansible.builtin.template:
+    src: bc250-fancurve.service.j2
+    dest: /etc/systemd/system/bc250-fancurve.service
+    owner: root
+    group: root
+    mode: "0644"
+
+# Démarrer est sans danger (aucun redémarrage) : l'unité prend la main sur le
+# PWM et la rend en sortie.
+- name: Courbe de ventilation active
+  ansible.builtin.systemd:
+    name: bc250-fancurve.service
+    enabled: "{{ bc250_fan_curve_enabled }}"
+    state: "{{ 'started' if bc250_fan_curve_enabled else 'stopped' }}"
+    daemon_reload: true
+
+# ── Seconde barrière thermique ─────────────────────────────────────────────
+# Le gouverneur (cyan-skillfish-governor-smu) throttle déjà à 85 °C. Ce
+# garde-fou est indépendant : au-delà du seuil il plafonne la fréquence GPU par
+# D-Bus (SetRange uniquement, jamais de fréquence ni de tension fixe), et la
+# rétablit au retour au calme. Il publie son état dans /run/bc250-thermal.state
+# pour les sondes externes.
+- name: Script du garde-fou thermique
+  ansible.builtin.copy:
+    src: bc250-thermal-guard
+    dest: /usr/local/bin/bc250-thermal-guard
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Unité du garde-fou thermique
+  ansible.builtin.template:
+    src: bc250-thermal-guard.service.j2
+    dest: /etc/systemd/system/bc250-thermal-guard.service
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Garde-fou thermique actif
+  ansible.builtin.systemd:
+    name: bc250-thermal-guard.service
+    enabled: "{{ bc250_thermal_guard_enabled }}"
+    state: "{{ 'started' if bc250_thermal_guard_enabled else 'stopped' }}"
+    daemon_reload: true
+
+# ── Gouverneur GPU SMU (cyan-skillfish-governor-smu) ───────────────────────
+- name: Configuration du gouverneur GPU SMU
+  ansible.builtin.template:
+    src: cyan-skillfish-governor-smu.toml.j2
+    dest: /etc/cyan-skillfish-governor-smu/config.toml
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Redémarrer cyan-skillfish-governor-smu
+  when: bc250_governor_managed | bool
+
+- name: Gouverneur GPU SMU actif au démarrage
+  ansible.builtin.systemd:
+    name: cyan-skillfish-governor-smu.service
+    enabled: true
+    state: started
+  when:
+    - bc250_governor_managed | bool
+    - not ansible_check_mode

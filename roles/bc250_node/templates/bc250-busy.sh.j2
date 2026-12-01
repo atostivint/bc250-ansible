@@ -1,0 +1,185 @@
+#!/bin/bash
+# Géré par Ansible (rôle bc250_node) — ne pas éditer à la main.
+#
+# bc250-busy — « la carte travaille-t-elle en ce moment ? »
+#
+# Sortie 0 : personne ne travaille, l'extinction peut se faire.
+# Sortie 1 : occupée ; la ou les raisons partent sur la sortie d'erreur, que
+#            bc250-gateway journalise (le refus est donc explicable après coup).
+# Erreur d'exécution (binaire absent, lecture impossible) : sortie 2 — le proxy
+#            la traite comme un refus (faire tourner une machine coûte de
+#            l'argent, l'arracher coûte un SSD).
+#
+# Appelé par bc250-gateway via ssh, en tant qu'utilisateur `infra` : aucune
+# élévation de privilèges, uniquement des lectures.
+#
+# Pourquoi ce script existe : le proxy ne voit que SON trafic. Un téléchargement
+# de modèle, un benchmark lancé en SSH ou une génération servie en direct sur
+# 8080 le laissent aveugle, et il éteint une machine au travail (10/11/2026 :
+# extinction 55 s après une génération, en pleine session de bench).
+#
+# Faux « occupé » = la carte reste allumée une fenêtre de plus (quelques watts).
+# Faux « libre » = coupure en pleine écriture. Les seuils penchent donc
+# délibérément vers « occupé ».
+
+set -uo pipefail
+
+readonly FLAG=/var/lib/bc250/keep-awake
+readonly MODELS=/var/lib/bc250/models
+readonly DOWNLOADS=/var/lib/bc250/downloads
+readonly NVME=nvme0n1
+
+# Seuils — mesurés sur la carte le 10/11/2026 : au repos charge 0,12, GPU 54,7 W,
+# ~150 Kio/s d'écriture ; inférence sur un 8B : GPU 59 W et 0,8 s de CPU/s pour
+# llama-server ; jeu ou gros modèle : GPU 100 W et plus.
+readonly SESSION_CPU_US=100000   # 0,1 s de CPU/s dans une session SSH
+readonly LLAMA_CPU_US=200000     # 0,2 s de CPU/s pour llama-server (génération)
+readonly LOAD_MAX=1.00           # load average 1 min
+# 65 W attrape le jeu, pas l'inférence (59 W) : celle-ci est déjà couverte par le
+# CPU de llama-server, qui est le signal net. Un seuil plus bas mangerait la
+# marge de bruit du hwmon pour rien.
+readonly GPU_MAX_UW=65000000     # 65 W
+readonly DISK_WRITE_KB=4096      # 4 Mio/s écrits sur le NVMe
+readonly NET_KB=8192             # 8 Mio/s échangés sur le réseau
+readonly RECENT_MIN=15           # fichier de modèle touché dans les 15 min
+
+reasons=()
+
+# -- utilitaires ------------------------------------------------------------ #
+# Somme des processus d'un motif (comm), en microsecondes de CPU consommées.
+cpu_us_of() { # cpu_us_of <motif comm>
+  local pat="$1" pid comm stat
+  local total=0
+  for pid in /proc/[0-9]*; do
+    comm=$(cat "$pid/comm" 2>/dev/null) || continue
+    case "$comm" in $pat) ;; *) continue ;; esac
+    stat=$(cat "$pid/stat" 2>/dev/null) || continue
+    # Les champs 14 et 15 sont utime+stime, en jiffies ; comm peut contenir des
+    # espaces et des parenthèses, donc on coupe après la dernière ')'.
+    set -- ${stat##*) }
+    total=$(( total + (${12} + ${13}) ))
+  done
+  echo $(( total * 1000000 / $(getconf CLK_TCK) ))   # -> µs
+}
+
+# Sessions logind : identifiant, classe, type. La session qui exécute ce script
+# est exclue, sinon chaque vérification se verrait elle-même comme occupée.
+own_session() {
+  sed -n 's#.*session-\([0-9]*\)\.scope.*#\1#p' /proc/self/cgroup 2>/dev/null | head -1
+}
+
+sessions() { loginctl list-sessions --no-legend 2>/dev/null | awk '{print $1}'; }
+
+# CPU consommé par toutes les sessions SAUF la nôtre (celle qui exécute ce
+# script, créée par l'appel ssh du proxy : elle se compterait elle-même).
+session_cpu_us() {
+  local total=0 f
+  for f in /sys/fs/cgroup/user.slice/user-*.slice/session-*.scope/cpu.stat; do
+    [ -r "$f" ] || continue
+    case "$f" in *"session-${self_sid:-none}.scope"*) continue ;; esac
+    total=$(( total + $(awk '/^usage_usec/ {print $2; exit}' "$f" 2>/dev/null || echo 0) ))
+  done
+  echo "$total"
+}
+
+# -- 1. drapeau keep-awake -------------------------------------------------- #
+if [ -f "$FLAG" ] && grep -qiE '^[[:space:]]*(1|on|true)[[:space:]]*$' "$FLAG" 2>/dev/null; then
+  reasons+=("drapeau keep-awake posé ($FLAG)")
+fi
+
+# -- 2. session graphique --------------------------------------------------- #
+# Le greeter GDM (classe greeter) n'est pas quelqu'un : il tourne toujours.
+self_sid=$(own_session)
+for sid in $(sessions); do
+  [ "$sid" = "$self_sid" ] && continue
+  cls=$(loginctl show-session "$sid" -p Class --value 2>/dev/null)
+  [ "$cls" = "user" ] || continue
+  typ=$(loginctl show-session "$sid" -p Type --value 2>/dev/null)
+  case "$typ" in
+    x11|wayland) reasons+=("session graphique $sid ($typ)") ;;
+  esac
+done
+
+# -- échantillonnage d'une seconde ----------------------------------------- #
+t0_sessions=$(session_cpu_us)
+t0_llama=$(cpu_us_of 'llama-server*')
+w0=$(awk -v d="$NVME" '$3 == d {print $10}' /proc/diskstats)          # secteurs écrits
+r0=$(awk 'NR > 2 {rx += $2; tx += $10} END {print rx + tx}' /proc/net/dev)  # octets
+sleep 1
+t1_sessions=$(session_cpu_us)
+t1_llama=$(cpu_us_of 'llama-server*')
+w1=$(awk -v d="$NVME" '$3 == d {print $10}' /proc/diskstats)
+r1=$(awk 'NR > 2 {rx += $2; tx += $10} END {print rx + tx}' /proc/net/dev)
+
+# -- 3. session SSH/tty qui travaille -------------------------------------- #
+# Une session ouverte mais oisive ne doit pas bloquer l'extinction ; une
+# session qui consomme du CPU (build, scp, agent) si. On lit le CPU par scope
+# plutôt que l'heuristique IdleHint : c'est la consommation réelle.
+sessions_cpu_us=$(( ${t1_sessions:-0} - ${t0_sessions:-0} ))
+if [ "$sessions_cpu_us" -ge "$SESSION_CPU_US" ]; then
+  reasons+=("session SSH active (${sessions_cpu_us} µs de CPU sur 1 s)")
+fi
+
+# -- 4. llama-server travaille --------------------------------------------- #
+# Vaut aussi pour une génération servie en direct sur 8080, que le proxy ne
+# voit pas passer.
+llama_cpu_us=$(( ${t1_llama:-0} - ${t0_llama:-0} ))
+if [ "$llama_cpu_us" -ge "$LLAMA_CPU_US" ]; then
+  reasons+=("llama-server consomme du CPU (${llama_cpu_us} µs sur 1 s)")
+fi
+
+# -- 5. charge système ----------------------------------------------------- #
+load1=$(awk '{print $1}' /proc/loadavg)
+if awk -v l="$load1" -v m="$LOAD_MAX" 'BEGIN {exit !(l >= m)}'; then
+  reasons+=("load average 1 min = $load1 (seuil $LOAD_MAX)")
+fi
+
+# -- 6. GPU sous tension --------------------------------------------------- #
+# gpu_busy_percent n'existe pas sur gfx1013 ; la puissance du hwmon, si.
+for p in /sys/class/drm/card*/device/hwmon/hwmon*/power1_average; do
+  [ -r "$p" ] || continue
+  uw=$(cat "$p" 2>/dev/null) || continue
+  [ -n "$uw" ] || continue
+  if [ "$uw" -ge "$GPU_MAX_UW" ]; then
+    reasons+=("GPU à $(( uw / 1000000 )) W (seuil $(( GPU_MAX_UW / 1000000 )) W)")
+  fi
+done
+
+# -- 7. écritures disque --------------------------------------------------- #
+# 512 octets par secteur, 1 s d'échantillon.
+write_kb=$(( (${w1:-0} - ${w0:-0}) * 512 / 1024 ))
+if [ "$write_kb" -ge "$DISK_WRITE_KB" ]; then
+  reasons+=("$write_kb Kio/s écrits sur $NVME")
+fi
+
+# -- 8. trafic réseau ------------------------------------------------------ #
+net_kb=$(( (${r1:-0} - ${r0:-0}) / 1024 ))
+if [ "$net_kb" -ge "$NET_KB" ]; then
+  reasons+=("$net_kb Kio échangés en 1 s")
+fi
+
+# -- 9. modèle en cours d'écriture ----------------------------------------- #
+# Couvre un téléchargement lent dont le débit tombe sous les seuils.
+for d in "$MODELS" "$DOWNLOADS"; do
+  [ -d "$d" ] || continue
+  f=$(find "$d" -maxdepth 2 -type f -mmin -"$RECENT_MIN" -printf '%p\n' 2>/dev/null | head -1)
+  if [ -n "$f" ]; then
+    reasons+=("fichier modifié il y a moins de ${RECENT_MIN} min : $f")
+  fi
+done
+
+# -- verdict --------------------------------------------------------------- #
+# On teste le premier élément plutôt que de compter les raisons : la séquence
+# « accolade puis dièse » ouvre un commentaire Jinja au rendu Ansible, et le
+# script arriverait tronqué sur la carte.
+if [ -n "${reasons[0]:-}" ]; then
+  joined=""
+  for reason in "${reasons[@]}"; do
+    joined="${joined:+$joined; }$reason"
+  done
+  printf 'occupée : %s\n' "$joined" >&2
+  exit 1
+fi
+
+echo "libre"
+exit 0

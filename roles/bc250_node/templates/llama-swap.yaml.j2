@@ -1,0 +1,571 @@
+# Géré par Ansible (rôle bc250_node). Ne pas éditer sur la carte.
+# Chat 4B et STT/TTS chargés à la demande ; un seul modèle texte résident à la fois.
+healthCheckTimeout: 300
+unloadTimeout: 60
+listen: 0.0.0.0:{{ bc250_llama_port }}
+startPort: 18100
+globalTTL: 0
+
+routing:
+  router:
+    use: group
+  settings:
+    groups:
+      chat:
+        swap: true
+        exclusive: true
+        persistent: false
+        members: [{{ bc250_audio_chat_model }}]
+      audio:
+        swap: true
+        exclusive: true
+        members: [stt-fr, tts-fr]
+
+models:
+  {{ bc250_audio_chat_model }}:
+    name: {{ bc250_audio_chat_model }}
+    proxy: http://127.0.0.1:${PORT}
+    cmd: >-
+      {{ bc250_llama_bin }}
+      --host 127.0.0.1 --port ${PORT}
+      --alias {{ bc250_audio_chat_model }}
+      --model {{ bc250_models_dir }}/{{ bc250_audio_chat_model }}.gguf
+      --ctx-size 131072 --cache-ram 0
+      --cache-type-k q8_0 --cache-type-v q8_0
+      --flash-attn on --n-gpu-layers 999 --jinja
+      --parallel 1 --ubatch-size 1024 --ctx-checkpoints {{ bc250_chat_ctx_checkpoints }}
+    checkEndpoint: /health
+    ttl: 0
+
+  # SenseNova-Loop : runtime dédié (fork patché + noyaux Vulkan), pas le llama.cpp du chat.
+  # Non groupé : il entre dans le groupe par défaut, donc swap avec l'audio,
+  # et swap avec le chat (desormais non persistant).
+  SenseNova-Loop-9B-abliterated-Q4_K_M:
+    name: SenseNova-Loop-9B abliterated (Q4_K_M + DFlash)
+    proxy: http://127.0.0.1:${PORT}
+    cmd: >-
+      env LD_LIBRARY_PATH={{ bc250_sensenova_runtime_dir }}
+      {{ bc250_sensenova_runtime_dir }}/llama-server
+      --host 127.0.0.1 --port ${PORT}
+      --alias SenseNova-Loop-9B-abliterated-Q4_K_M
+      --model {{ bc250_models_dir }}/{{ bc250_sensenova_model_file }}
+      --spec-draft-model {{ bc250_models_dir }}/{{ bc250_sensenova_drafter_file }}
+      --ctx-size {{ bc250_sensenova_ctx }} --parallel 1 --n-gpu-layers 99
+      --ubatch-size {{ bc250_chat_ubatch }} --ctx-checkpoints {{ bc250_chat_ctx_checkpoints }}
+      --cache-ram 0 --cache-type-k q8_0 --cache-type-v q8_0
+      --flash-attn on --jinja
+      --spec-type ngram-simple,draft-dflash --spec-ngram-simple-size-m 31
+      --spec-draft-n-max 7 --spec-draft-n-ubatch 64 --spec-rollback 31
+      --temp 0.6 --top-p 0.95 --top-k 20 --min-p 0
+    checkEndpoint: /health
+    ttl: 300
+    unloadTimeout: 60
+
+  # Olala v1.0 mini (OVHai) : fork dédié, CPU seul (quantifié sur GPU => NaN).
+  # Le binaire est installé à la main depuis le commit épinglé dans les defaults
+  # (recette dans docs/bc250/etat-2026-11-20.md), comme le runtime SenseNova.
+  # Groupe par défaut : swap avec le chat et l'audio, un seul modèle texte à la fois.
+  Olala-v1.0-mini-7A1B-q5_k_m:
+    name: Olala v1.0 mini 7A1B (q5_k_m, CPU, 32k optimise)
+    proxy: http://127.0.0.1:${PORT}
+    cmd: >-
+      env LD_LIBRARY_PATH={{ bc250_olala_runtime_dir }}
+      {{ bc250_olala_runtime_dir }}/llama-server
+      --host 127.0.0.1 --port ${PORT}
+      --alias Olala-v1.0-mini-7A1B-q5_k_m
+      --model {{ bc250_models_dir }}/{{ bc250_olala_model_file }}
+      --ctx-size {{ bc250_olala_ctx }} --parallel 1 --cache-ram 0
+      --n-gpu-layers 0 --flash-attn on
+      --lazy-mode on --lazy-cache {{ bc250_olala_lazy_cache }}
+      --cache-type-k {{ bc250_olala_cache_type }} --cache-type-v {{ bc250_olala_cache_type }} --jinja
+      --threads 6 --threads-batch 6 --ubatch-size 512
+    checkEndpoint: /health
+    ttl: 300
+    unloadTimeout: 60
+
+  # ── Catalogue local des GGUF deja presents sur la carte ──
+  # Contextes mesures le 28/11 : 32k a 131k selon le poids ; parallel 1 pour les
+  # backends agentiques (la fenetre utile n'est pas divisee). KV q8_0, cache-ram 0,
+  # un seul modele texte resident a la fois (groupes swap/exclusive).
+  flint-UD-IQ2_XXS:
+    name: flint 39.8B-A2.5B (IQ2_XXS)
+    proxy: http://127.0.0.1:${PORT}
+    cmd: >-
+      {{ bc250_llama_bin }}
+      --host 127.0.0.1 --port ${PORT}
+      --alias flint-UD-IQ2_XXS
+      --model {{ bc250_models_dir }}/flint-UD-IQ2_XXS.gguf
+      --ctx-size 32768 --parallel 1 --cache-ram 0
+      --ubatch-size {{ bc250_chat_ubatch }} --ctx-checkpoints {{ bc250_chat_ctx_checkpoints }}
+      --cache-type-k q8_0 --cache-type-v q8_0
+      --flash-attn on --n-gpu-layers 999 --jinja
+    checkEndpoint: /health
+    ttl: 300
+    unloadTimeout: 60
+
+  gpt-oss-20b-MXFP4:
+    name: gpt-oss-20b (MXFP4)
+    proxy: http://127.0.0.1:${PORT}
+    cmd: >-
+      {{ bc250_llama_bin }}
+      --host 127.0.0.1 --port ${PORT}
+      --alias gpt-oss-20b-MXFP4
+      --model {{ bc250_models_dir }}/gpt-oss-20b-MXFP4.gguf
+      --ctx-size 65536 --parallel 1 --cache-ram 0
+      --ubatch-size {{ bc250_fast_ubatch }} --ctx-checkpoints {{ bc250_chat_ctx_checkpoints }}
+      --cache-type-k q4_0 --cache-type-v q4_0
+      --flash-attn on --n-gpu-layers 999 --jinja{% if bc250_prompt_cache_reuse | int > 0 %} --cache-reuse {{ bc250_prompt_cache_reuse }}{% endif %}{% if bc250_slot_save_path | length > 0 %} --slot-save-path {{ bc250_slot_save_path }}{% endif %}
+    checkEndpoint: /health
+    ttl: 300
+    unloadTimeout: 60
+
+  LFM2.5-24B-A2B-UD-Q3_K_XL:
+    name: LFM2.5-24B-A2B (Q3_K_XL)
+    proxy: http://127.0.0.1:${PORT}
+    cmd: >-
+      {{ bc250_llama_bin }}
+      --host 127.0.0.1 --port ${PORT}
+      --alias LFM2.5-24B-A2B-UD-Q3_K_XL
+      --model {{ bc250_models_dir }}/LFM2.5-24B-A2B-UD-Q3_K_XL.gguf
+      --ctx-size 49152 --parallel 1 --cache-ram 0
+      --ubatch-size {{ bc250_chat_ubatch }} --ctx-checkpoints {{ bc250_chat_ctx_checkpoints }}
+      --cache-type-k q8_0 --cache-type-v q8_0
+      --flash-attn on --n-gpu-layers 999 --jinja
+    checkEndpoint: /health
+    ttl: 300
+    unloadTimeout: 60
+
+  LFM2-8B-A1B-Q4_K_M:
+    name: LFM2-8B-A1B (Q4_K_M)
+    proxy: http://127.0.0.1:${PORT}
+    cmd: >-
+      {{ bc250_llama_bin }}
+      --host 127.0.0.1 --port ${PORT}
+      --alias LFM2-8B-A1B-Q4_K_M
+      --model {{ bc250_models_dir }}/LFM2-8B-A1B-Q4_K_M.gguf
+      --ctx-size 65536 --parallel 1 --cache-ram 0
+      --ubatch-size {{ bc250_fast_ubatch }} --ctx-checkpoints {{ bc250_chat_ctx_checkpoints }}
+      --cache-type-k q8_0 --cache-type-v q8_0
+      --flash-attn on --n-gpu-layers 999 --jinja
+    checkEndpoint: /health
+    ttl: 300
+    unloadTimeout: 60
+
+  Inkling-2-Mini-UD-IQ2_XXS:
+    name: Inkling 2 Mini (UD-IQ2_XXS, 131k)
+    proxy: http://127.0.0.1:${PORT}
+    cmd: >-
+      env GGML_VK_DISABLE_HOST_VISIBLE_VIDMEM=1
+      LD_LIBRARY_PATH={{ bc250_inkling_runtime_dir }}
+      {{ bc250_inkling_runtime_dir }}/llama-server
+      --host 127.0.0.1 --port ${PORT}
+      --alias Inkling-2-Mini-UD-IQ2_XXS
+      --model {{ bc250_models_dir }}/Inkling-2-Mini-UD-IQ2_XXS.gguf
+      --ctx-size 131072 --parallel 1 --cache-ram 0
+      --ubatch-size {{ bc250_inkling_ubatch }} --ctx-checkpoints {{ bc250_inkling_ctx_checkpoints }}
+      --cache-type-k q8_0 --cache-type-v q8_0
+      --flash-attn on --n-gpu-layers 999 --jinja
+    checkEndpoint: /health
+    ttl: 300
+    unloadTimeout: 60
+
+  LFM3-1.7B-Q4_K_M:
+    name: LFM3-1.7B (Q4_K_M)
+    proxy: http://127.0.0.1:${PORT}
+    cmd: >-
+      {{ bc250_llama_bin }}
+      --host 127.0.0.1 --port ${PORT}
+      --alias LFM3-1.7B-Q4_K_M
+      --model {{ bc250_models_dir }}/LFM3-1.7B-Q4_K_M.gguf
+      --ctx-size 65536 --parallel 1 --cache-ram 0
+      --ubatch-size {{ bc250_fast_ubatch }} --ctx-checkpoints {{ bc250_chat_ctx_checkpoints }}
+      --cache-type-k q8_0 --cache-type-v q8_0
+      --flash-attn on --n-gpu-layers 999 --jinja
+    checkEndpoint: /health
+    ttl: 300
+    unloadTimeout: 60
+
+  Mellum2-12B-A2.5B-Instruct-Q4_K_M:
+    name: Mellum2-12B-A2.5B-Instruct (Q4_K_M)
+    proxy: http://127.0.0.1:${PORT}
+    cmd: >-
+      {{ bc250_llama_bin }}
+      --host 127.0.0.1 --port ${PORT}
+      --alias Mellum2-12B-A2.5B-Instruct-Q4_K_M
+      --model {{ bc250_models_dir }}/Mellum2-12B-A2.5B-Instruct-Q4_K_M.gguf
+      --ctx-size 131072 --parallel 1 --cache-ram 0
+      --ubatch-size {{ bc250_fast_ubatch }} --ctx-checkpoints {{ bc250_chat_ctx_checkpoints }}
+      --cache-type-k q8_0 --cache-type-v q8_0
+      --flash-attn on --n-gpu-layers 999 --jinja{% if bc250_prompt_cache_reuse | int > 0 %} --cache-reuse {{ bc250_prompt_cache_reuse }}{% endif %}{% if bc250_spec_ngram_enabled | bool %} --spec-type ngram-mod{% endif %}{% if bc250_slot_save_path | length > 0 %} --slot-save-path {{ bc250_slot_save_path }}{% endif %}
+    checkEndpoint: /health
+    ttl: 300
+    unloadTimeout: 60
+
+  Nanbeige4.2-3B-Q4_K_M:
+    name: Nanbeige4.2-3B (Q4_K_M)
+    proxy: http://127.0.0.1:${PORT}
+    cmd: >-
+      {{ bc250_llama_bin }}
+      --host 127.0.0.1 --port ${PORT}
+      --alias Nanbeige4.2-3B-Q4_K_M
+      --model {{ bc250_models_dir }}/Nanbeige4.2-3B-Q4_K_M.gguf
+      --ctx-size 65536 --parallel 1 --cache-ram 0
+      --ubatch-size {{ bc250_fast_ubatch }} --ctx-checkpoints {{ bc250_chat_ctx_checkpoints }}
+      --cache-type-k q8_0 --cache-type-v q8_0
+      --flash-attn on --n-gpu-layers 999 --jinja
+    checkEndpoint: /health
+    ttl: 300
+    unloadTimeout: 60
+
+  NVIDIA-Nemotron-3.5-Bolt-E4B-UD-Q4_K_XL:
+    name: NVIDIA-Nemotron-3.5-Bolt-E4B (Q4_K_XL)
+    proxy: http://127.0.0.1:${PORT}
+    cmd: >-
+      {{ bc250_llama_bin }}
+      --host 127.0.0.1 --port ${PORT}
+      --alias NVIDIA-Nemotron-3.5-Bolt-E4B-UD-Q4_K_XL
+      --model {{ bc250_models_dir }}/NVIDIA-Nemotron-3.5-Bolt-E4B-UD-Q4_K_XL.gguf
+      --ctx-size 65536 --parallel 1 --cache-ram 0
+      --ubatch-size {{ bc250_fast_ubatch }} --ctx-checkpoints {{ bc250_chat_ctx_checkpoints }}
+      --cache-type-k q8_0 --cache-type-v q8_0
+      --flash-attn on --n-gpu-layers 999 --jinja
+    checkEndpoint: /health
+    ttl: 300
+    unloadTimeout: 60
+
+  OpenAI-20B-NEOPlus-Uncensored-IQ4_NL:
+    name: OpenAI-20B NEOPlus Uncensored (IQ4_NL)
+    proxy: http://127.0.0.1:${PORT}
+    cmd: >-
+      {{ bc250_llama_bin }}
+      --host 127.0.0.1 --port ${PORT}
+      --alias OpenAI-20B-NEOPlus-Uncensored-IQ4_NL
+      --model {{ bc250_models_dir }}/OpenAI-20B-NEOPlus-Uncensored-IQ4_NL.gguf
+      --ctx-size 98304 --parallel 1 --cache-ram 0
+      --ubatch-size {{ bc250_fast_ubatch }} --ctx-checkpoints {{ bc250_chat_ctx_checkpoints }}
+      --cache-type-k q4_0 --cache-type-v q4_0
+      --flash-attn on --n-gpu-layers 999 --jinja{% if bc250_prompt_cache_reuse | int > 0 %} --cache-reuse {{ bc250_prompt_cache_reuse }}{% endif %}{% if bc250_slot_save_path | length > 0 %} --slot-save-path {{ bc250_slot_save_path }}{% endif %}
+    checkEndpoint: /health
+    ttl: 300
+    unloadTimeout: 60
+
+  Ornith-1.5-35B-A3B-IQ2_S:
+    name: Ornith-1.5-35B-A3B (IQ2_S)
+    proxy: http://127.0.0.1:${PORT}
+    cmd: >-
+      {{ bc250_llama_bin }}
+      --host 127.0.0.1 --port ${PORT}
+      --alias Ornith-1.5-35B-A3B-IQ2_S
+      --model {{ bc250_models_dir }}/Ornith-1.5-35B-A3B-IQ2_S.gguf
+      --ctx-size 49152 --parallel 1 --cache-ram 0
+      --ubatch-size {{ bc250_chat_ubatch }} --ctx-checkpoints {{ bc250_chat_ctx_checkpoints }}
+      --cache-type-k q8_0 --cache-type-v q8_0
+      --flash-attn on --n-gpu-layers 999 --jinja{% if bc250_prompt_cache_reuse | int > 0 %} --cache-reuse {{ bc250_prompt_cache_reuse }}{% endif %}
+    checkEndpoint: /health
+    ttl: 300
+    unloadTimeout: 60
+
+  Qwen2.5-VL-7B-Instruct-Q4_K_M:
+    name: Qwen2.5-VL-7B-Instruct (Q4_K_M + mmproj)
+    proxy: http://127.0.0.1:${PORT}
+    cmd: >-
+      {{ bc250_llama_bin }}
+      --host 127.0.0.1 --port ${PORT}
+      --alias Qwen2.5-VL-7B-Instruct-Q4_K_M
+      --model {{ bc250_models_dir }}/Qwen2.5-VL-7B-Instruct-Q4_K_M.gguf
+      --mmproj {{ bc250_models_dir }}/mmproj-Qwen2.5-VL-7B-Instruct-f16.gguf
+      --ctx-size 32768 --parallel 1 --cache-ram 0
+      --cache-type-k q8_0 --cache-type-v q8_0
+      --flash-attn on --n-gpu-layers 999 --jinja{% if bc250_prompt_cache_reuse | int > 0 %} --cache-reuse {{ bc250_prompt_cache_reuse }}{% endif %}
+    checkEndpoint: /health
+    ttl: 300
+    unloadTimeout: 60
+
+  Qwen3.6-35B-A3B-UD-IQ2_XXS:
+    name: Qwen3.6-35B-A3B (IQ2_XXS)
+    proxy: http://127.0.0.1:${PORT}
+    cmd: >-
+      {{ bc250_llama_bin }}
+      --host 127.0.0.1 --port ${PORT}
+      --alias Qwen3.6-35B-A3B-UD-IQ2_XXS
+      --model {{ bc250_models_dir }}/Qwen3.6-35B-A3B-UD-IQ2_XXS.gguf
+      --ctx-size 131072 --parallel 1 --cache-ram 0
+      --ubatch-size {{ bc250_fast_ubatch }} --ctx-checkpoints {{ bc250_chat_ctx_checkpoints }}
+      --cache-type-k q8_0 --cache-type-v q8_0
+      --flash-attn on --n-gpu-layers 999 --jinja{% if bc250_spec_ngram_enabled | bool %} --spec-type ngram-mod{% endif %}
+    checkEndpoint: /health
+    ttl: 300
+    unloadTimeout: 60
+
+  Spark-X2.6-4B-Q4_K_M:
+    name: Spark-X2.6-4B (Q4_K_M)
+    proxy: http://127.0.0.1:${PORT}
+    cmd: >-
+      {{ bc250_llama_bin }}
+      --host 127.0.0.1 --port ${PORT}
+      --alias Spark-X2.6-4B-Q4_K_M
+      --model {{ bc250_models_dir }}/Spark-X2.6-4B-Q4_K_M.gguf
+      --ctx-size 131072 --parallel 1 --cache-ram 0
+      --ubatch-size {{ bc250_fast_ubatch }} --ctx-checkpoints {{ bc250_chat_ctx_checkpoints }}
+      --cache-type-k q8_0 --cache-type-v q8_0
+      --flash-attn on --n-gpu-layers 999 --jinja
+    checkEndpoint: /health
+    ttl: 300
+    unloadTimeout: 60
+
+  Ternary-Bonsai-2-27B-Q2_0:
+    name: Ternary-Bonsai-2-27B (Q2_0)
+    proxy: http://127.0.0.1:${PORT}
+    cmd: >-
+      {{ bc250_llama_bin }}
+      --host 127.0.0.1 --port ${PORT}
+      --alias Ternary-Bonsai-2-27B-Q2_0
+      --model {{ bc250_models_dir }}/Ternary-Bonsai-2-27B-Q2_0.gguf
+      --ctx-size 65536 --parallel 1 --cache-ram 0
+      --ubatch-size {{ bc250_chat_ubatch }} --ctx-checkpoints {{ bc250_chat_ctx_checkpoints }}
+      --cache-type-k q8_0 --cache-type-v q8_0
+      --flash-attn on --n-gpu-layers 999 --jinja{% if bc250_prompt_cache_reuse | int > 0 %} --cache-reuse {{ bc250_prompt_cache_reuse }}{% endif %}
+    checkEndpoint: /health
+    ttl: 300
+    unloadTimeout: 60
+
+  Ternary-Bonsai-2-9B-Q2_0:
+    name: Ternary-Bonsai-2-9B (Q2_0)
+    proxy: http://127.0.0.1:${PORT}
+    cmd: >-
+      {{ bc250_llama_bin }}
+      --host 127.0.0.1 --port ${PORT}
+      --alias Ternary-Bonsai-2-9B-Q2_0
+      --model {{ bc250_models_dir }}/Ternary-Bonsai-2-9B-Q2_0.gguf
+      --ctx-size 32768 --parallel 1 --cache-ram 0
+      --cache-type-k q8_0 --cache-type-v q8_0
+      --flash-attn on --n-gpu-layers 999 --jinja{% if bc250_prompt_cache_reuse | int > 0 %} --cache-reuse {{ bc250_prompt_cache_reuse }}{% endif %}
+    checkEndpoint: /health
+    ttl: 300
+    unloadTimeout: 60
+
+  gemma-4-12b-it-Q4_K_M:
+    name: Gemma 4 12B (Q4_K_M)
+    proxy: http://127.0.0.1:${PORT}
+    cmd: >-
+      {{ bc250_llama_bin }}
+      --host 127.0.0.1 --port ${PORT}
+      --alias gemma-4-12b-it-Q4_K_M
+      --model {{ bc250_models_dir }}/gemma-4-12b-it-Q4_K_M.gguf
+      --ctx-size 131072 --parallel 1 --cache-ram 0
+      --ubatch-size {{ bc250_fast_ubatch }} --ctx-checkpoints {{ bc250_chat_ctx_checkpoints }}
+      --cache-type-k q8_0 --cache-type-v q8_0
+      --flash-attn on --n-gpu-layers 999 --jinja
+    checkEndpoint: /health
+    ttl: 300
+    unloadTimeout: 60
+
+  Qwen3.5-9B-Q4_K_M:
+    name: Qwen3.5 9B (Q4_K_M)
+    proxy: http://127.0.0.1:${PORT}
+    cmd: >-
+      {{ bc250_llama_bin }}
+      --host 127.0.0.1 --port ${PORT}
+      --alias Qwen3.5-9B-Q4_K_M
+      --model {{ bc250_models_dir }}/Qwen3.5-9B-Q4_K_M.gguf
+      --ctx-size 131072 --parallel 1 --cache-ram 0
+      --ubatch-size {{ bc250_fast_ubatch }} --ctx-checkpoints {{ bc250_chat_ctx_checkpoints }}
+      --cache-type-k q8_0 --cache-type-v q8_0
+      --flash-attn on --n-gpu-layers 999 --jinja
+    checkEndpoint: /health
+    ttl: 300
+    unloadTimeout: 60
+
+  Mellum2.1-12B-A2.5B-Thinking-Q4_K_M:
+    name: Mellum2.1 12B A2.5B Thinking (Q4_K_M)
+    proxy: http://127.0.0.1:${PORT}
+    cmd: >-
+      {{ bc250_llama_bin }}
+      --host 127.0.0.1 --port ${PORT}
+      --alias Mellum2.1-12B-A2.5B-Thinking-Q4_K_M
+      --model {{ bc250_models_dir }}/Mellum2.1-12B-A2.5B-Thinking-Q4_K_M.gguf
+      --ctx-size 131072 --parallel 1 --cache-ram 0
+      --ubatch-size {{ bc250_fast_ubatch }} --ctx-checkpoints {{ bc250_chat_ctx_checkpoints }}
+      --cache-type-k q8_0 --cache-type-v q8_0
+      --flash-attn on --n-gpu-layers 999 --jinja{% if bc250_prompt_cache_reuse | int > 0 %} --cache-reuse {{ bc250_prompt_cache_reuse }}{% endif %}{% if bc250_slot_save_path | length > 0 %} --slot-save-path {{ bc250_slot_save_path }}{% endif %}
+    checkEndpoint: /health
+    ttl: 300
+    unloadTimeout: 60
+
+  gemma-4-26B-A4B-it-UD-Q3_K_XL:
+    name: Gemma 4 26B A4B (UD-Q3_K_XL)
+    proxy: http://127.0.0.1:${PORT}
+    cmd: >-
+      {{ bc250_llama_bin }}
+      --host 127.0.0.1 --port ${PORT}
+      --alias gemma-4-26B-A4B-it-UD-Q3_K_XL
+      --model {{ bc250_models_dir }}/gemma-4-26B-A4B-it-UD-Q3_K_XL.gguf
+      --ctx-size 131072 --parallel 1 --cache-ram 0
+      --ubatch-size {{ bc250_chat_ubatch }} --ctx-checkpoints {{ bc250_chat_ctx_checkpoints }}
+      --cache-type-k q4_0 --cache-type-v q4_0
+      --flash-attn on --n-gpu-layers 999 --jinja
+    checkEndpoint: /health
+    ttl: 300
+    unloadTimeout: 60
+
+  # Veille Reddit/HF du 28/11 : Bonsai 2.5 remplace l'interet de Bonsai 2 sans
+  # retirer ce dernier. CCORE est specialise HTML/React, tool-calling non fiable.
+  Ternary-Bonsai-2.5-27B-Q2_0:
+    name: Ternary Bonsai 2.5 27B (Q2_0, 131k)
+    proxy: http://127.0.0.1:${PORT}
+    cmd: >-
+      {{ bc250_llama_bin }}
+      --host 127.0.0.1 --port ${PORT}
+      --alias Ternary-Bonsai-2.5-27B-Q2_0
+      --model {{ bc250_models_dir }}/Ternary-Bonsai-2.5-27B-Q2_0.gguf
+      --ctx-size 131072 --parallel 1 --cache-ram 0
+      --ubatch-size {{ bc250_fast_ubatch }} --ctx-checkpoints {{ bc250_chat_ctx_checkpoints }}
+      --cache-type-k q4_0 --cache-type-v q4_0
+      --flash-attn on --n-gpu-layers 999 --jinja{% if bc250_prompt_cache_reuse | int > 0 %} --cache-reuse {{ bc250_prompt_cache_reuse }}{% endif %}{% if bc250_spec_ngram_enabled | bool %} --spec-type ngram-mod{% endif %}{% if bc250_slot_save_path | length > 0 %} --slot-save-path {{ bc250_slot_save_path }}{% endif %}
+    checkEndpoint: /health
+    ttl: 300
+    unloadTimeout: 60
+
+  ccore-web-coder-Q4_K_M:
+    name: CCORE Web Coder 4B (Q4_K_M, 262k)
+    proxy: http://127.0.0.1:${PORT}
+    cmd: >-
+      {{ bc250_llama_bin }}
+      --host 127.0.0.1 --port ${PORT}
+      --alias ccore-web-coder-Q4_K_M
+      --model {{ bc250_models_dir }}/ccore-web-coder-Q4_K_M.gguf
+      --ctx-size 262144 --parallel 1 --cache-ram 0
+      --ubatch-size {{ bc250_fast_ubatch }} --ctx-checkpoints {{ bc250_chat_ctx_checkpoints }}
+      --cache-type-k q4_0 --cache-type-v q4_0
+      --flash-attn on --n-gpu-layers 999 --jinja{% if bc250_spec_ngram_enabled | bool %} --spec-type ngram-mod{% endif %}
+    checkEndpoint: /health
+    ttl: 300
+    unloadTimeout: 60
+
+  DaisyRose-27B-Q2_K_XL:
+    name: DaisyRose 27B (Q2_K_XL + mmproj, 64k)
+    proxy: http://127.0.0.1:${PORT}
+    cmd: >-
+      {{ bc250_llama_bin }}
+      --host 127.0.0.1 --port ${PORT}
+      --alias DaisyRose-27B-Q2_K_XL
+      --model {{ bc250_models_dir }}/DaisyRose-27B-Q2_K_XL.gguf
+      --mmproj {{ bc250_models_dir }}/mmproj-DaisyRose-27B-BF16.gguf
+      --ctx-size 65536 --parallel 1 --cache-ram 0
+      --ubatch-size {{ bc250_chat_ubatch }} --ctx-checkpoints {{ bc250_chat_ctx_checkpoints }}
+      --cache-type-k q4_0 --cache-type-v q4_0
+      --flash-attn on --n-gpu-layers 999 --jinja{% if bc250_prompt_cache_reuse | int > 0 %} --cache-reuse {{ bc250_prompt_cache_reuse }}{% endif %}
+    checkEndpoint: /health
+    ttl: 300
+    unloadTimeout: 60
+
+  LightOnOCR-3-4B-Q4_K_M:
+    name: LightOnOCR-3 4B (Q4_K_M + mmproj)
+    proxy: http://127.0.0.1:${PORT}
+    cmd: >-
+      {{ bc250_llama_bin }}
+      --host 127.0.0.1 --port ${PORT}
+      --alias LightOnOCR-3-4B-Q4_K_M
+      --model {{ bc250_models_dir }}/LightOnOCR-3-4B.Q4_K_M.gguf
+      --mmproj {{ bc250_models_dir }}/LightOnOCR-3-4B.mmproj-bf16.gguf
+      --ctx-size 32768 --parallel 1 --cache-ram 0
+      --ubatch-size {{ bc250_fast_ubatch }} --ctx-checkpoints {{ bc250_chat_ctx_checkpoints }}
+      --cache-type-k q8_0 --cache-type-v q8_0
+      --flash-attn on --n-gpu-layers 999 --jinja
+    checkEndpoint: /health
+    ttl: 300
+    unloadTimeout: 60
+
+  MiniCPM-V-4.7-1B-Q8_0:
+    name: MiniCPM-V 4.7 1B (Q8_0 + mmproj)
+    proxy: http://127.0.0.1:${PORT}
+    cmd: >-
+      {{ bc250_llama_bin }}
+      --host 127.0.0.1 --port ${PORT}
+      --alias MiniCPM-V-4.7-1B-Q8_0
+      --model {{ bc250_models_dir }}/MiniCPM-V-4_7-1B-Q8_0.gguf
+      --mmproj {{ bc250_models_dir }}/mmproj-MiniCPM-V-4_7-1B-f16-4x.gguf
+      --ctx-size 65536 --parallel 1 --cache-ram 0
+      --ubatch-size {{ bc250_fast_ubatch }} --ctx-checkpoints {{ bc250_chat_ctx_checkpoints }}
+      --cache-type-k q8_0 --cache-type-v q8_0
+      --flash-attn on --n-gpu-layers 999 --jinja
+    checkEndpoint: /health
+    ttl: 300
+    unloadTimeout: 60
+
+  Qwen3-Embedding-4B-Q4_K_M:
+    name: Qwen3 Embedding 4B (Q4_K_M, /v1/embeddings)
+    proxy: http://127.0.0.1:${PORT}
+    cmd: >-
+      {{ bc250_llama_bin }}
+      --host 127.0.0.1 --port ${PORT}
+      --alias Qwen3-Embedding-4B-Q4_K_M
+      --model {{ bc250_models_dir }}/Qwen3-Embedding-4B-Q4_K_M.gguf
+      --embeddings --pooling last
+      --ctx-size 32768 --parallel 1 --cache-ram 0
+      --batch-size 2048 --ubatch-size {{ bc250_fast_ubatch }}
+      --flash-attn on --n-gpu-layers 999
+    checkEndpoint: /health
+    ttl: 300
+    unloadTimeout: 60
+
+  bge-m3-q8_0:
+    name: BGE-M3 (Q8_0, /v1/embeddings)
+    proxy: http://127.0.0.1:${PORT}
+    cmd: >-
+      {{ bc250_llama_bin }}
+      --host 127.0.0.1 --port ${PORT}
+      --alias bge-m3-q8_0
+      --model {{ bc250_models_dir }}/bge-m3-q8_0.gguf
+      --embeddings --pooling cls
+      --ctx-size 8192 --parallel 1 --cache-ram 0
+      --batch-size 2048 --ubatch-size {{ bc250_fast_ubatch }}
+      --flash-attn on --n-gpu-layers 999
+    checkEndpoint: /health
+    ttl: 300
+    unloadTimeout: 60
+
+{% if bc250_clipstral_enabled | bool %}
+  Mistral-Multimodal-Embed-1B-Q8_0:
+    name: Clipstral 1B (Q8_0, CPU, /v1/embeddings texte + image)
+    proxy: http://127.0.0.1:${PORT}
+    cmd: >-
+      {{ bc250_clipstral_root }}/.venv/bin/python
+      {{ bc250_clipstral_root }}/clipstral_server.py
+      --host 127.0.0.1 --port ${PORT}
+      --model-dir {{ bc250_clipstral_model_dir }}
+      --gguf {{ bc250_clipstral_gguf }}
+      --threads 6
+    checkEndpoint: /health
+    ttl: 300
+    unloadTimeout: 30
+{% endif %}
+
+
+  stt-fr:
+    name: Whisper large-v3-turbo (FR)
+    capabilities: { in: [audio], out: [text] }
+    proxy: http://127.0.0.1:18082
+    cmd: >-
+      env LD_LIBRARY_PATH={{ bc250_audio_root }}/whisper/whisper-bin-ubuntu-x64
+      {{ bc250_audio_root }}/whisper/whisper-bin-ubuntu-x64/whisper-server
+      --host 127.0.0.1 --port 18082
+      --model {{ bc250_audio_data_dir }}/ggml-large-v3-turbo-q5_0.bin
+      --language fr --threads 6
+      --inference-path /v1/audio/transcriptions
+    checkEndpoint: /
+    ttl: {{ bc250_audio_ttl_seconds }}
+    unloadTimeout: 30
+
+  tts-fr:
+    name: Kokoro 82M - ff_siwis (FR)
+    capabilities: { in: [text], out: [audio] }
+    proxy: http://127.0.0.1:18081
+    cmd: >-
+      env LD_LIBRARY_PATH={{ bc250_audio_root }}
+      {{ bc250_audio_root }}/audiocpp_server
+      --config {{ bc250_audio_data_dir }}/kokoro-server.json
+      --no-ui
+    checkEndpoint: /health
+    ttl: {{ bc250_audio_ttl_seconds }}
+    unloadTimeout: 30

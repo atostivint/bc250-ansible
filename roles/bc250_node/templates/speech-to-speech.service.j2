@@ -1,0 +1,19 @@
+[Unit]
+Description=Hugging Face speech-to-speech (Conduit Local Live)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory={{ bc250_s2s_root }}
+EnvironmentFile={{ bc250_s2s_env_file }}
+# Au boot, les deux services chargent leurs modèles en même temps : la RAM
+# (7,5 Gio) sature, /health sur 8080 expire et la passerelle coupe la prise.
+# On attend que le routeur LLM soit prêt ; en redémarrage manuel c'est immédiat.
+ExecStartPre=/bin/sh -c 'for i in $(seq 1 90); do curl -fsS http://127.0.0.1:8080/health >/dev/null && exit 0; sleep 2; done; echo "llama router not ready" >&2; exit 1'
+ExecStart={{ bc250_s2s_venv }}/bin/speech-to-speech serve --llm_backend chat-completions --responses_api_base_url {{ bc250_s2s_conduit_base_url }} --model_name conduit --stream_batch_sentences 1 --num_pipelines {{ bc250_s2s_pipelines }} --stt faster-whisper --faster_whisper_stt_model_name {{ bc250_s2s_stt_model }} --faster_whisper_stt_device cpu --faster_whisper_stt_compute_type int8 --faster_whisper_stt_gen_language {{ bc250_s2s_stt_language }} --tts kokoro --kokoro_voice {{ bc250_s2s_tts_voice }} --kokoro_lang_code f --kokoro_device cpu --host {{ bc250_s2s_host }} --port {{ bc250_s2s_port }}
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

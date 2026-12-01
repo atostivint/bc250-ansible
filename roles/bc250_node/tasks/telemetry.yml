@@ -1,0 +1,242 @@
+---
+# ── Télémétrie : publication de la température GPU vers Home Assistant ─────
+# Capteur HA `sensor.bc_250_gpu_temperature`, découvert en MQTT auto-discovery.
+# Le script publie, HA écoute : aucun SSH depuis HA, aucun YAML à éditer.
+#
+# Les IDENTIFIANTS MQTT ne sont PAS dans ce dépôt. Ils vivent dans
+# ~/.config/bc250-mqtt.env (0600) sur la carte. Le rôle vérifie leur présence
+# sans jamais lire leur contenu : un slurp les ferait entrer dans les faits
+# Ansible. Une carte réinstallée sans ce fichier échoue avec un message clair —
+# mieux vaut un run rouge qu'un capteur muet qui paraît vivant.
+#
+# Cadence : 15 s depuis le 16/11/2026 (30 s avant). AccuracySec reste à 3 s :
+# le noyau peut avancer le timer de 3 s mais pas le retarder.
+
+- name: UID du compte de publication
+  ansible.builtin.command:
+    argv: [id, -u, "{{ bc250_temp_user }}"]
+  register: bc250_temp_uid_out
+  changed_when: false
+
+- name: UID retenu pour les appels au bus utilisateur
+  ansible.builtin.set_fact:
+    bc250_temp_uid: "{{ bc250_temp_uid_out.stdout }}"
+
+- name: Script de publication de la température
+  ansible.builtin.copy:
+    src: bc250-mqtt-temp.py
+    dest: "{{ bc250_temp_user_home }}/bc250-mqtt-temp.py"
+    owner: "{{ bc250_temp_user }}"
+    group: "{{ bc250_temp_user }}"
+    mode: "0755"
+
+- name: Répertoire des unités utilisateur de publication
+  ansible.builtin.file:
+    path: "{{ bc250_temp_unit_dir }}"
+    state: directory
+    owner: "{{ bc250_temp_user }}"
+    group: "{{ bc250_temp_user }}"
+    mode: "0755"
+
+- name: Identifiants MQTT sur la carte (métadonnées seulement)
+  ansible.builtin.stat:
+    path: "{{ bc250_temp_env_file }}"
+  register: bc250_temp_env_stat
+
+- name: Identifiants MQTT absents
+  ansible.builtin.fail:
+    msg: >-
+      Le fichier {{ bc250_temp_env_file }} est absent. Ce rôle ne stocke aucun
+      identifiant MQTT : restaurer ce fichier en 0600 pour {{ bc250_temp_user }}
+      avec MQTT_HOST, MQTT_PORT, MQTT_USER et MQTT_PASS depuis le gestionnaire
+      de secrets de l'opérateur, puis relancer le play.
+  when: not bc250_temp_env_stat.stat.exists
+
+# Un fichier lisible par le groupe ou le monde divulgue les identifiants du broker.
+# On vérifie les métadonnées, jamais le contenu (pas de slurp, pas de no_log
+# qui masquerait un vrai problème de droits).
+- name: Identifiants MQTT lisibles seulement par leur propriétaire
+  ansible.builtin.assert:
+    that:
+      - bc250_temp_env_stat.stat.mode == '0600'
+      - bc250_temp_env_stat.stat.pw_name == bc250_temp_user
+      - bc250_temp_env_stat.stat.gr_name == bc250_temp_user
+    fail_msg: >-
+      {{ bc250_temp_env_file }} doit appartenir à {{ bc250_temp_user }} et être
+      en 0600 ; mode {{ bc250_temp_env_stat.stat.mode }}, propriétaire
+      {{ bc250_temp_env_stat.stat.pw_name }}. Corriger sur la carte, jamais dans
+      le dépôt.
+  when: bc250_temp_env_stat.stat.exists
+
+- name: Unité de service de publication
+  ansible.builtin.template:
+    src: bc250-temp.service.j2
+    dest: "{{ bc250_temp_unit_dir }}/bc250-temp.service"
+    owner: "{{ bc250_temp_user }}"
+    group: "{{ bc250_temp_user }}"
+    mode: "0644"
+  notify:
+    - Recharger systemd (unité utilisateur télémétrie)
+    - Redémarrer le minuteur de télémétrie
+
+- name: Unité de minuteur de publication
+  ansible.builtin.template:
+    src: bc250-temp.timer.j2
+    dest: "{{ bc250_temp_unit_dir }}/bc250-temp.timer"
+    owner: "{{ bc250_temp_user }}"
+    group: "{{ bc250_temp_user }}"
+    mode: "0644"
+  notify:
+    - Recharger systemd (unité utilisateur télémétrie)
+    - Redémarrer le minuteur de télémétrie
+
+# Le drop-in posé à la main le 16/11 n'a plus de raison d'être : la cadence est
+# portée par l'unité gérée. Le laisser masquerait toute modification future de
+# bc250_temp_interval (un drop-in a priorité sur l'unité).
+- name: Ancien drop-in manuel du minuteur retiré
+  ansible.builtin.file:
+    path: "{{ bc250_temp_unit_dir }}/bc250-temp.timer.d/10-interval.conf"
+    state: absent
+  notify:
+    - Recharger systemd (unité utilisateur télémétrie)
+    - Redémarrer le minuteur de télémétrie
+
+# Sans linger, le gestionnaire utilisateur meurt à la déconnexion : le timer
+# s'arrête et HA affiche une valeur figée puis unavailable après 180 s.
+- name: Session persistante pour le compte de publication
+  ansible.builtin.command:
+    argv: [loginctl, enable-linger, "{{ bc250_temp_user }}"]
+  changed_when: false
+  when: not ansible_check_mode
+
+- name: Persistance réellement active
+  ansible.builtin.command:
+    argv: [loginctl, show-user, "{{ bc250_temp_user }}", -p, Linger]
+  register: bc250_temp_linger
+  changed_when: false
+  failed_when: "'Linger=yes' not in bc250_temp_linger.stdout"
+  when: not ansible_check_mode
+
+- name: Recharger le gestionnaire utilisateur de télémétrie
+  ansible.builtin.command:
+    argv:
+      - runuser
+      - -u
+      - "{{ bc250_temp_user }}"
+      - --
+      - env
+      - "XDG_RUNTIME_DIR=/run/user/{{ bc250_temp_uid }}"
+      - "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{{ bc250_temp_uid }}/bus"
+      - systemctl
+      - --user
+      - daemon-reload
+  changed_when: false
+  when: not ansible_check_mode
+
+- name: État d'activation du minuteur de télémétrie
+  ansible.builtin.command:
+    argv:
+      - runuser
+      - -u
+      - "{{ bc250_temp_user }}"
+      - --
+      - env
+      - "XDG_RUNTIME_DIR=/run/user/{{ bc250_temp_uid }}"
+      - "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{{ bc250_temp_uid }}/bus"
+      - systemctl
+      - --user
+      - is-enabled
+      - bc250-temp.timer
+  register: bc250_temp_timer_enabled
+  changed_when: false
+  failed_when: false
+  when: not ansible_check_mode
+
+- name: Minuteur activé au démarrage
+  ansible.builtin.command:
+    argv:
+      - runuser
+      - -u
+      - "{{ bc250_temp_user }}"
+      - --
+      - env
+      - "XDG_RUNTIME_DIR=/run/user/{{ bc250_temp_uid }}"
+      - "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{{ bc250_temp_uid }}/bus"
+      - systemctl
+      - --user
+      - enable
+      - bc250-temp.timer
+  register: bc250_temp_enable_result
+  changed_when: "'Created symlink' in bc250_temp_enable_result.stdout"
+  when:
+    - not ansible_check_mode
+    - bc250_temp_timer_enabled.stdout | default('') != 'enabled'
+
+- name: État d'activité du minuteur de télémétrie
+  ansible.builtin.command:
+    argv:
+      - runuser
+      - -u
+      - "{{ bc250_temp_user }}"
+      - --
+      - env
+      - "XDG_RUNTIME_DIR=/run/user/{{ bc250_temp_uid }}"
+      - "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{{ bc250_temp_uid }}/bus"
+      - systemctl
+      - --user
+      - is-active
+      - bc250-temp.timer
+  register: bc250_temp_active
+  changed_when: false
+  failed_when: false
+  when: not ansible_check_mode
+
+- name: Minuteur de télémétrie démarré
+  ansible.builtin.command:
+    argv:
+      - runuser
+      - -u
+      - "{{ bc250_temp_user }}"
+      - --
+      - env
+      - "XDG_RUNTIME_DIR=/run/user/{{ bc250_temp_uid }}"
+      - "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{{ bc250_temp_uid }}/bus"
+      - systemctl
+      - --user
+      - start
+      - bc250-temp.timer
+  changed_when: false
+  when:
+    - not ansible_check_mode
+    - bc250_temp_active.stdout | default('') != 'active'
+
+# On mesure l'EFFET, pas le fichier écrit : TimersMonotonic porte la cadence
+# réellement chargée par systemd. Un fichier corrigé sans reload resterait à 30 s.
+- name: Cadence réellement chargée par systemd
+  ansible.builtin.command:
+    argv:
+      - runuser
+      - -u
+      - "{{ bc250_temp_user }}"
+      - --
+      - env
+      - "XDG_RUNTIME_DIR=/run/user/{{ bc250_temp_uid }}"
+      - "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{{ bc250_temp_uid }}/bus"
+      - systemctl
+      - --user
+      - show
+      - bc250-temp.timer
+      - -p
+      - TimersMonotonic
+  register: bc250_temp_timers
+  changed_when: false
+  when: not ansible_check_mode
+
+- name: La cadence chargée est bien celle du rôle
+  ansible.builtin.assert:
+    that:
+      - '"OnUnitActiveUSec=" ~ bc250_temp_interval in bc250_temp_timers.stdout'
+    fail_msg: >-
+      systemd porte {{ bc250_temp_timers.stdout | default('n/a') }} alors que
+      bc250_temp_interval vaut {{ bc250_temp_interval }}.
+  when: not ansible_check_mode

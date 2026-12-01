@@ -1,0 +1,131 @@
+---
+# ── Jeu et accélération vidéo ──────────────────────────────────────────────
+# Le VCN (moteur vidéo) de cette APU est eFusé en usine : sans pilote VA-API
+# dédié, tout encodage matériel échoue et Sunshine/Steam Link retombent en
+# logiciel. Le paquet amont fournit un pilote Vulkan compute précompilé.
+#
+# Le script d'installation amont n'est PAS exécuté : il est opaque, non
+# idempotent, et il écrit dans /usr (lecture seule ici). Ce qui suit fait la
+# même chose, en trois fichiers dont on connaît le contenu.
+
+- name: Steam, gamescope et MangoHud sont fournis par l'image
+  # `command -v` est une COMMANDE INTÉGRÉE du shell : le module `command` ne
+  # lance pas de shell, il cherche un exécutable `command` et répond rc=2 pour
+  # tout binaire (vérifié) — l'avertissement tombait donc à chaque run.
+  ansible.builtin.command:
+    argv: [bash, -c, "command -v {{ item }}"]
+  loop:
+    - steam
+    - gamescope
+    - mangohud
+  register: bc250_gaming_bins
+  changed_when: false
+  failed_when: false
+
+- name: Un binaire de jeu manquant se signale au lieu de casser le play
+  ansible.builtin.debug:
+    msg: >-
+      ⚠️  {{ item.item }} introuvable dans le PATH. Bazzite le fournit
+      d'origine : si l'image a été modifiée, le jeu ne fonctionnera pas comme
+      prévu (les paquets ne s'installent pas par dnf sur cette image).
+  loop: "{{ bc250_gaming_bins.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+  when: item.rc != 0
+
+- name: Correctif VA-API épinglé
+  ansible.builtin.get_url:
+    url: >-
+      https://github.com/simpmix/bc250-encoding-decoding-fix/releases/download/{{ bc250_vaapi_version }}/bc250-driver-linux-x86_64.tar.gz
+    dest: "{{ bc250_downloads_dir }}/bc250-driver-x86_64-{{ bc250_vaapi_version }}.tar.gz"
+    checksum: "sha256:{{ bc250_vaapi_sha256 }}"
+    owner: root
+    group: root
+    mode: "0644"
+  when: not ansible_check_mode
+
+- name: Répertoire du pilote (versionné)
+  ansible.builtin.file:
+    path: "{{ bc250_base_dir }}/vendor/bc250-driver-{{ bc250_vaapi_version }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+# Répertoire versionné : un retour arrière se fait en changeant la version,
+# jamais en réécrivant des fichiers à la main.
+- name: Déballage du pilote VA-API
+  ansible.builtin.unarchive:
+    src: "{{ bc250_downloads_dir }}/bc250-driver-x86_64-{{ bc250_vaapi_version }}.tar.gz"
+    dest: "{{ bc250_base_dir }}/vendor/bc250-driver-{{ bc250_vaapi_version }}"
+    remote_src: true
+    creates: "{{ bc250_base_dir }}/vendor/bc250-driver-{{ bc250_vaapi_version }}/bc250-driver/bc250_drv_video.so"
+
+# /usr est en lecture seule sur une image atomique ; /usr/local est un lien
+# persistant vers /var. C'est le seul emplacement à la fois inscriptible et
+# durable — il doit donc figurer dans LIBVA_DRIVERS_PATH, car libva ne cherche
+# pas /usr/local de lui-même.
+- name: Répertoires d'accueil du pilote et de ses shaders
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop:
+    - /usr/local/lib64/dri
+    - /usr/local/share/bc250/shaders
+
+- name: Pilote VA-API bc250
+  ansible.builtin.copy:
+    src: "{{ bc250_base_dir }}/vendor/bc250-driver-{{ bc250_vaapi_version }}/bc250-driver/bc250_drv_video.so"
+    dest: /usr/local/lib64/dri/bc250_drv_video.so
+    remote_src: true
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Shaders du pilote
+  ansible.builtin.copy:
+    src: "{{ bc250_base_dir }}/vendor/bc250-driver-{{ bc250_vaapi_version }}/bc250-driver/shaders/"
+    dest: /usr/local/share/bc250/shaders/
+    remote_src: true
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Répertoire environment.d (absent de l'image, créé si besoin)
+  ansible.builtin.file:
+    path: /etc/environment.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Environnement VA-API système, persistant
+  ansible.builtin.template:
+    src: 99-bc250-vaapi.conf.j2
+    dest: /etc/environment.d/99-bc250.conf
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Le pilote déclare ses profils d'encodage
+  ansible.builtin.command:
+    cmd: vainfo
+  # `environment` est un mot-clé de TÂCHE. Niché sous `command:` il devient un
+  # paramètre du module, qui le rejette (« Unsupported parameters ») ; avec
+  # `failed_when: false`, la vérification ne vérifiait donc rien.
+  environment:
+    LIBVA_DRIVER_NAME: bc250
+    LIBVA_DRIVERS_PATH: "/usr/local/lib64/dri:/usr/lib64/dri"
+  register: bc250_vainfo
+  changed_when: false
+  failed_when: false
+
+- name: Diagnostic VA-API (sortie brute de vainfo)
+  # Volontairement sans logique : trois expressions conditionnelles successives
+  # ont suffi à faire échouer cette tâche cosmétique (attribut absent, liste
+  # paresseuse). On imprime la sortie, on la lit.
+  ansible.builtin.debug:
+    msg: "{{ bc250_vainfo.stdout | default('vainfo indisponible') }}"

@@ -1,0 +1,17 @@
+{
+  "host": "127.0.0.1",
+  "port": 18081,
+  "backend": "vulkan",
+  "lazy_load": true,
+  "max_loaded_models": 1,
+  "models": [
+    {
+      "id": "tts-fr",
+      "family": "kokoro_tts",
+      "path": "{{ bc250_audio_data_dir }}/kokoro-82m-multilingual-q8_0.gguf",
+      "task": "tts",
+      "mode": "offline",
+      "default_voice_preset": { "voice_id": "ff_siwis" }
+    }
+  ]
+}

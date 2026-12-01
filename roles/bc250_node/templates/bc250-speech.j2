@@ -1,0 +1,18 @@
+#!/bin/bash
+# Géré par Ansible (rôle bc250_node) — ne pas éditer à la main sur la carte.
+# Pilote l'unité utilisateur speech-to-speech pour bc250-gateway (démarrage à la demande).
+set -euo pipefail
+
+action="${1:-status}"
+case "$action" in
+  start|stop|restart|status|is-active) ;;
+  *)
+    echo "usage: $0 {start|stop|restart|status|is-active}" >&2
+    exit 2
+    ;;
+esac
+
+exec runuser -u "{{ bc250_s2s_user }}" -- env \
+  "XDG_RUNTIME_DIR=/run/user/{{ bc250_s2s_uid }}" \
+  "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{{ bc250_s2s_uid }}/bus" \
+  systemctl --user "$action" speech-to-speech.service

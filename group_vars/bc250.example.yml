@@ -1,0 +1,17 @@
+---
+# Example group_vars for your BC-250 node (copy to group_vars/bc250.yml)
+
+# Local desktop user on Bazzite (used for MQTT telemetry unit & optional speech-to-speech)
+bc250_desktop_user: "bazzite"
+bc250_desktop_uid: 1000
+
+# Optional: mask Bazzite automatic updates (uupd.timer) so reboots do not interrupt inference
+bc250_mask_auto_update: true
+
+# Optional: set to false if you do not have Home Assistant MQTT telemetry configured
+bc250_temp_enabled: true
+
+# Optional: wake-on-demand gateway (https://github.com/atostivint/bc250-gateway)
+# bc250_gateway_url: "https://bc250-gateway.example.ts.net"
+# bc250_keep_awake: true
+# bc250_wake_timeout: 240

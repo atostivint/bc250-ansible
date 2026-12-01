@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+# bc250-thermal-guard — filet de sécurité thermique au-dessus du gouverneur.
+#
+# Le gouverneur (cyan-skillfish-governor-smu) throttlle déjà à 85 °C / récupère à 75 °C.
+# Ce garde-fou est une seconde barrière, indépendante : si la température atteint le
+# seuil haut, il plafonne la fréquence GPU par D-Bus ; il la rétablit au retour au calme.
+# Il n'écrit que SetRange : jamais de fréquence fixe, jamais de tension.
+set -uo pipefail
+
+DBUS_NAME=com.cyanskillfish.Governor
+DBUS_PATH=/com/cyanskillfish/Governor
+DBUS_IFACE=com.cyanskillfish.Governor.PerformanceMode
+STATE=/run/bc250-thermal.state
+
+THROTTLE_C=${THROTTLE_C:-90}      # au-dessus : on plafonne
+RELEASE_C=${RELEASE_C:-80}        # en dessous : on rétablit (hystérésis)
+MIN_MHZ=${MIN_MHZ:-1000}
+MAX_NORMAL=${MAX_NORMAL:-1850}
+MAX_SAFE=${MAX_SAFE:-1200}
+INTERVAL=${INTERVAL:-15}
+ONCE=${1:-}
+
+log() { printf '%s %s\n' "$(date -Is)" "$*"; }
+
+find_hwmon() {
+  local f
+  for f in /sys/class/drm/card*/device/hwmon/hwmon*/temp1_input; do
+    [ -r "$f" ] && { printf '%s' "$f"; return 0; }
+  done
+  return 1
+}
+
+set_range() { # min max
+  busctl --system call "$DBUS_NAME" "$DBUS_PATH" "$DBUS_IFACE" SetRange uu "$1" "$2" >/dev/null 2>&1
+}
+
+HWMON=$(find_hwmon) || { log "ERREUR: aucun capteur hwmon lisible"; exit 1; }
+throttled=0
+
+evaluate() {
+  local raw temp_c range
+  raw=$(cat "$HWMON" 2>/dev/null) || { log "ERREUR: lecture $HWMON"; return; }
+  temp_c=$(( raw / 1000 ))
+
+  if [ "$throttled" -eq 0 ] && [ "$temp_c" -ge "$THROTTLE_C" ]; then
+    if set_range "$MIN_MHZ" "$MAX_SAFE"; then
+      throttled=1
+      log "THROTTLE ${temp_c} C >= ${THROTTLE_C} C -> plafond ${MAX_SAFE} MHz"
+    else
+      log "ERREUR: SetRange a echoue alors que ${temp_c} C"
+    fi
+  elif [ "$throttled" -eq 1 ] && [ "$temp_c" -le "$RELEASE_C" ]; then
+    if set_range "$MIN_MHZ" "$MAX_NORMAL"; then
+      throttled=0
+      log "RELEASE ${temp_c} C <= ${RELEASE_C} C -> plafond ${MAX_NORMAL} MHz"
+    else
+      log "ERREUR: SetRange de restauration a echoue"
+    fi
+  fi
+
+  printf 'temp_c=%s throttled=%s cap_mhz=%s updated=%s\n' \
+    "$temp_c" "$throttled" "$([ "$throttled" -eq 1 ] && echo "$MAX_SAFE" || echo "$MAX_NORMAL")" \
+    "$(date -Is)" > "$STATE" 2>/dev/null || true
+}
+
+if [ "$ONCE" = "--once" ]; then evaluate; exit 0; fi
+if [ "$ONCE" = "--restore" ]; then
+  if set_range "$MIN_MHZ" "$MAX_NORMAL"; then log "RESTORE manuel -> plafond ${MAX_NORMAL} MHz"; exit 0; fi
+  log "ERREUR: RESTORE a echoue"; exit 1
+fi
+
+log "demarrage (seuil ${THROTTLE_C} C, retour ${RELEASE_C} C, plafond sur ${MAX_SAFE} MHz)"
+while :; do
+  evaluate
+  sleep "$INTERVAL"
+done

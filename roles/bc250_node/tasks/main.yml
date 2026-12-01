@@ -1,0 +1,80 @@
+---
+# ── Entrée du rôle ─────────────────────────────────────────────────────────
+# Ordre imposé par la physique : la mémoire d'abord (les modèles en dépendent),
+# les 12 Go de poids ensuite, le binaire et le service après eux, et le rapport à la fin quoi
+# qu'il arrive (`always`).
+
+- name: Pré-vol
+  ansible.builtin.import_tasks: preflight.yml
+  tags: [always]
+
+- name: Arborescence de travail
+  ansible.builtin.import_tasks: dirs.yml
+  tags: [always]
+
+- name: Mémoire unifiée
+  ansible.builtin.import_tasks: memory.yml
+  tags: [memory]
+
+# Les poids AVANT le service : un service démarré sans GGUF ne sert à rien, et
+# `--tags models,inference` s'exécute dans l'ordre de ce fichier.
+- name: Poids des modèles
+  ansible.builtin.import_tasks: models.yml
+  tags: [models]
+
+- name: Pile d'inférence
+  ansible.builtin.import_tasks: inference.yml
+  tags: [inference]
+
+- name: Routeur vocal (llama-swap, remplace le routeur natif)
+  ansible.builtin.import_tasks: audio.yml
+  tags: [audio, inference]
+
+- name: Serveur d'embeddings multimodal Clipstral (CPU à la demande)
+  ansible.builtin.import_tasks: clipstral.yml
+  tags: [clipstral, audio, inference]
+
+- name: Serveur speech-to-speech (WebSocket Realtime pour Conduit)
+  ansible.builtin.import_tasks: speech_to_speech.yml
+  tags: [speech, audio]
+
+- name: Jeu et encodage
+  ansible.builtin.import_tasks: gaming.yml
+  tags: [gaming]
+
+- name: Ventilation et garde-fou thermique
+  ansible.builtin.import_tasks: cooling.yml
+  tags: [cooling]
+
+- name: Télémétrie GPU vers Home Assistant (MQTT)
+  ansible.builtin.import_tasks: telemetry.yml
+  tags: [telemetry]
+  when: bc250_temp_enabled | bool
+
+- name: Déblocage des CU (24 -> 40) et paquets en couche
+  ansible.builtin.import_tasks: cu.yml
+  tags: [cu, gpu]
+
+- name: Pas de veille (le firmware ne tient pas le S3)
+  ansible.builtin.import_tasks: power.yml
+  tags: [power]
+
+# Après power.yml : la bascule d'affichage suppose que la veille est neutralisée,
+# sinon GDM peut rejouer un minuteur de session juste après l'isolate.
+- name: Bascule bureau / console seule
+  ansible.builtin.import_tasks: mode.yml
+  tags: [mode]
+
+- name: Test de fumée (débit mesuré)
+  ansible.builtin.import_tasks: smoke.yml
+  tags: [smoke, never]
+
+# Les handlers (redémarrage du service, logind) tournent en fin de play : sans
+# ce vidage, le rapport décrirait l'état AVANT leur effet.
+- name: Appliquer les handlers en attente avant de rapporter
+  ansible.builtin.meta: flush_handlers
+  tags: [always]
+
+- name: Rapport
+  ansible.builtin.import_tasks: report.yml
+  tags: [always]

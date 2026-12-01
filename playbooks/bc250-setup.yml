@@ -1,0 +1,122 @@
+---
+# ── BC-250 : CONFIGURATION (écrit sur l'hôte) ──────────────────────────────
+#
+# À distinguer de `ansible/playbooks/bc250.yml`, qui ne fait que MESURER et doit
+# le rester (tests/test_bc250_node.py le verrouille).
+#
+# Ce playbook configure la carte en nœud d'inférence d'abord, poste de jeu
+# ensuite : mémoire unifiée (GTT + split CMOS), llama.cpp Vulkan et son service
+# systemd, poids des modèles, ventilation, déblocage des CU et pilote VA-API.
+#
+# ⚠️ LA CARTE DORT PAR DÉFAUT. Elle est éteinte par la passerelle k3s (coupure
+# de prise) dès qu'elle reste inactive. Ce playbook la réveille donc AVANT de
+# collecter les faits, et la retient allumée pendant tout le run : sans cela,
+# `gather_facts` échouerait sur un hôte éteint et une extinction d'inactivité
+# pourrait tomber au milieu d'un `rpm-ostree` ou d'un téléchargement de 100 Go.
+# Le réveil coûte ~50 s ; le `always` final rend la carte à sa veille, même si
+# une tâche échoue.
+#
+# Le compte de connexion `infra` porte un sudo NOPASSWD
+# (/etc/sudoers.d/50-infra-nopasswd) : aucun mot de passe n'est demandé,
+# et le playbook ne doit pas en réclamer un.
+#
+# Utilisation :
+#   .venv/bin/ansible-playbook -i ansible/inventory/cyberdeck.yml \
+#       ansible/playbooks/bc250-setup.yml
+#
+#   # sans tirer les 100 Go de poids :
+#   ... bc250-setup.yml --skip-tags models
+#
+#   # simulation, rien n'est écrit :
+#   ... bc250-setup.yml --check
+#
+#   # appliquer sur une carte qu'on garde allumée à la main :
+#   ... bc250-setup.yml -e bc250_keep_awake=false
+#
+# Ordre réel : réveil → pré-vol → mémoire → binaire + service → modèles →
+# ventilation → CU → encodage → rapport → relâche. Un redémarrage est
+# nécessaire après le premier passage (les paramètres ttm et le split CMOS ne
+# s'appliquent qu'au boot) ; le réglage du split déclenche un
+# `set_fact bc250_reboot_memory` que le rapport affiche.
+- name: BC-250 — nœud d'inférence et poste de jeu
+  hosts: bc250
+  # Volontairement false : la carte peut être éteinte, donc les faits ne sont
+  # collectés qu'après le réveil (voir la tâche « Faits de la carte »).
+  gather_facts: false
+  become: true
+
+  pre_tasks:
+    - name: État de la passerelle de démarrage à froid
+      ansible.builtin.uri:
+        url: "{{ bc250_gateway_url }}/health"
+        timeout: 15
+      delegate_to: localhost
+      become: false
+      register: bc250_gw_health
+      changed_when: false
+      # Passerelle injoignable : on continue, la carte est peut-être déjà
+      # allumée et joignable en SSH (c'est le `wait_for` qui tranchera).
+      failed_when: false
+      when: bc250_keep_awake | default(true) | bool
+
+    - name: Réveiller la carte si elle dort
+      ansible.builtin.uri:
+        url: "{{ bc250_gateway_url }}/admin/wake"
+        method: POST
+        status_code: [200, 202]
+        timeout: "{{ bc250_wake_timeout }}"
+      delegate_to: localhost
+      become: false
+      changed_when: true
+      when:
+        - bc250_keep_awake | default(true) | bool
+        - (bc250_gw_health.json.backend | default('')) != 'ready'
+
+    - name: Retenir la carte allumée pendant toute l'application
+      ansible.builtin.uri:
+        url: "{{ bc250_gateway_url }}/admin/keep-awake"
+        method: POST
+        body_format: json
+        body:
+          enabled: true
+        status_code: [200, 201]
+        timeout: 20
+      delegate_to: localhost
+      become: false
+      changed_when: false
+      when: bc250_keep_awake | default(true) | bool
+
+    - name: La carte répond en SSH
+      ansible.builtin.wait_for:
+        host: "{{ ansible_host }}"
+        port: 22
+        timeout: "{{ bc250_wake_timeout }}"
+      delegate_to: localhost
+      become: false
+      when: bc250_keep_awake | default(true) | bool
+
+    - name: Faits de la carte (après le réveil)
+      ansible.builtin.setup:
+
+  tasks:
+    - name: Configuration du nœud, carte retenue allumée
+      block:
+        - name: Rôle bc250_node
+          ansible.builtin.import_role:
+            name: bc250_node
+      always:
+        - name: Rendre la carte à sa veille d'inactivité
+          ansible.builtin.uri:
+            url: "{{ bc250_gateway_url }}/admin/keep-awake"
+            method: POST
+            body_format: json
+            body:
+              enabled: false
+            status_code: [200, 201]
+            timeout: 20
+          delegate_to: localhost
+          become: false
+          changed_when: false
+          # `always` : le relâchement doit avoir lieu même si le play échoue,
+          # sinon la carte resterait allumée (et facturée) pour rien.
+          when: bc250_keep_awake | default(true) | bool

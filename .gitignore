@@ -1,0 +1,7 @@
+*.retry
+*.pyc
+__pycache__/
+.venv/
+inventory.yml
+group_vars/bc250.yml
+.DS_Store

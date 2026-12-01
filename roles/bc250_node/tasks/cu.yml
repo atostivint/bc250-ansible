@@ -1,0 +1,64 @@
+---
+# ── Déblocage des CU du GPU (24 → 40) ──────────────────────────────────────
+# L'ASIC annonce 40 CU mais le firmware n'en route que 24 : les quatre shader
+# arrays sont à SPI 0x07 (6 CU sur 10) au boot. L'outil communautaire réécrit
+# la table SPI/RLC par UMR, à chaud puis à chaque démarrage.
+#
+# Mesuré le 13/11/2026 sur cette carte, même prompt, ctx 131k, ub 1024 :
+# prefill 508 → 741 tok/s (+46 %), génération 72 → 88 tok/s (+23 %),
+# 131 W et 85 °C en charge continue (le gouverneur throttle à 85 °C).
+#
+# Retour arrière immédiat : `bc250-cu-live-manager.sh --yes stock-dispatch`,
+# et `uninstall-service` pour retirer la persistance.
+#
+# Un outil tiers exécuté en root : il est épinglé à un commit, et son installeur
+# n'est appelé que si le service n'existe pas encore.
+
+- name: Paquets en couche demandés par le GPU (UMR, gouverneur)
+  ansible.builtin.command:
+    cmd: "rpm-ostree install --idempotent {{ item }}"
+  loop: "{{ bc250_rpm_layered_packages }}"
+  register: bc250_layering
+  changed_when: "'Added' in (bc250_layering.stdout | default(''))"
+  # L'installation en couche exige un redémarrage : on ne relance pas la carte
+  # depuis une tâche, le pré-vol signale déjà ce besoin.
+  failed_when: >-
+    bc250_layering.rc | default(0) != 0
+    and 'already requested' not in (bc250_layering.stderr | default(''))
+
+- name: Dépôt du gestionnaire CU (commit épinglé)
+  ansible.builtin.git:
+    repo: https://github.com/WinnieLV/bc250-cu-live-manager.git
+    dest: "{{ bc250_tools_dir }}/bc250-cu-live-manager"
+    version: "{{ bc250_cu_manager_commit }}"
+
+- name: Table de CU appliquée au démarrage
+  ansible.builtin.template:
+    src: bc250-cu-live-manager.conf.j2
+    dest: /etc/bc250-cu-live-manager.conf
+    owner: root
+    group: root
+    mode: "0644"
+
+# `install-service` dépose /usr/local/bin/bc250-cu-live-manager + l'unité, et
+# applique la table du fichier ci-dessus. `creates` rend l'appel idempotent :
+# l'outil n'a pas d'option de mise à jour séparée.
+- name: Service d'application des CU au démarrage
+  ansible.builtin.command:
+    cmd: ./bc250-cu-live-manager.sh --yes install-service
+    chdir: "{{ bc250_tools_dir }}/bc250-cu-live-manager"
+    creates: /etc/systemd/system/bc250-cu-live-manager.service
+  when: bc250_cu_unlock | bool
+
+- name: Service des CU actif au démarrage
+  ansible.builtin.systemd:
+    name: bc250-cu-live-manager.service
+    enabled: "{{ bc250_cu_unlock }}"
+    daemon_reload: true
+
+- name: Retour à la topologie du driver quand le déblocage est désactivé
+  ansible.builtin.command:
+    cmd: ./bc250-cu-live-manager.sh --yes stock-dispatch
+    chdir: "{{ bc250_tools_dir }}/bc250-cu-live-manager"
+  when: not (bc250_cu_unlock | bool)
+  changed_when: true

@@ -1,0 +1,286 @@
+---
+# ── Pile d'inférence : llama.cpp Vulkan + llama-server (API OpenAI) ────────
+# ROCm fonctionne sur gfx1013 avec un noyau patché mais reste plus compliqué et
+# plus lent ; vLLM n'existe pas pour cette puce. Vulkan/RADV est le seul chemin.
+
+- name: Archive llama.cpp épinglée (backend Vulkan)
+  ansible.builtin.get_url:
+    url: >-
+      https://github.com/ggml-org/llama.cpp/releases/download/{{ bc250_llama_version }}/llama-{{ bc250_llama_version }}-bin-ubuntu-vulkan-x64.tar.gz
+    dest: "{{ bc250_downloads_dir }}/llama-{{ bc250_llama_version }}-bin-ubuntu-vulkan-x64.tar.gz"
+    tmp_dest: "{{ bc250_downloads_dir }}"
+    checksum: "sha256:{{ bc250_llama_sha256 }}"
+    owner: root
+    group: root
+    mode: "0644"
+  when: not ansible_check_mode
+
+# `creates:` porte sur le répertoire versionné : monter de version télécharge et
+# déballe la nouvelle archive sans toucher à l'ancienne, donc un retour arrière
+# se fait en changeant `bc250_llama_version` — pas en réinstallant à la main.
+- name: Déballage de llama.cpp {{ bc250_llama_version }}
+  ansible.builtin.unarchive:
+    src: "{{ bc250_downloads_dir }}/llama-{{ bc250_llama_version }}-bin-ubuntu-vulkan-x64.tar.gz"
+    dest: "{{ bc250_llama_root }}"
+    remote_src: true
+    creates: "{{ bc250_llama_bin_dir }}/llama-server"
+
+- name: Le binaire et ses .so sont exécutables
+  ansible.builtin.file:
+    path: "{{ bc250_llama_bin_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+    recurse: true
+
+- name: Répertoire de configuration du service
+  ansible.builtin.file:
+    path: /etc/bc250
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+# Compte NORMAL, pas un compte système : une unité utilisateur a besoin d'un
+# gestionnaire d'utilisateur, donc d'un compte avec home et session. Un compte
+# système n'en obtient pas, et l'unité ne démarrerait jamais au boot.
+- name: Compte du service llama-server (unité utilisateur)
+  ansible.builtin.user:
+    name: "{{ bc250_llama_user }}"
+    create_home: true
+    home: "{{ bc250_llama_user_home }}"
+    shell: /usr/sbin/nologin
+    # Pas de groups: video/render — ces groupes n'existent pas sur Bazzite
+    # (`useradd: group 'render' does not exist`) et /dev/dri/renderD128 est
+    # `crw-rw-rw-`, donc le GPU est accessible sans appartenance.
+  register: bc250_llama_user_info
+
+- name: Identifiant du compte du service (pour joindre son bus utilisateur)
+  ansible.builtin.set_fact:
+    # `default(0)` : en `--check` sur une cible où le compte n'existe pas encore,
+    # le module user ne renvoie pas d'uid. Les tâches qui consomment cette valeur
+    # sont de toute façon désactivées en check mode.
+    bc250_llama_uid: "{{ bc250_llama_user_info.uid | default(0) }}"
+
+# Sans linger, l'unité utilisateur ne démarre qu'à l'ouverture d'une session :
+# au boot, la carte ne servirait aucun modèle. C'est le prix de l'unité
+# utilisateur (voir defaults/main.yml pour la raison SELinux).
+- name: Session persistante pour le compte du service
+  ansible.builtin.command:
+    argv: [loginctl, enable-linger, "{{ bc250_llama_user }}"]
+  changed_when: false
+  when: not ansible_check_mode
+
+- name: La persistance de session est réellement active
+  ansible.builtin.command:
+    argv: [loginctl, show-user, "{{ bc250_llama_user }}", -p, Linger]
+  register: bc250_linger
+  changed_when: false
+  failed_when: "'Linger=yes' not in bc250_linger.stdout"
+  when: not ansible_check_mode
+
+# `creates:` rend la génération idempotente : la clé n'est écrite qu'une fois et
+# survit aux exécutions suivantes. umask 077 : jamais lisible entre l'écriture
+# et le chmod.
+- name: Clé d'API de llama-server (générée sur la carte)
+  ansible.builtin.command:
+    argv:
+      - bash
+      - -c
+      - "umask 077; openssl rand -hex 32 > {{ bc250_api_key_file }}"
+    creates: "{{ bc250_api_key_file }}"
+  when: bc250_api_key_enabled | bool
+  notify: Redémarrer llama-server (unité utilisateur)
+
+# Lisible par le compte du service (il la lit lui-même), pas par les autres.
+- name: Droits de la clé d'API
+  ansible.builtin.file:
+    path: "{{ bc250_api_key_file }}"
+    owner: root
+    group: "{{ bc250_llama_user }}"
+    mode: "0640"
+  when:
+    - bc250_api_key_enabled | bool
+    - not ansible_check_mode
+
+- name: Environnement du service (bibliothèques à côté du binaire)
+  ansible.builtin.template:
+    src: llama-server.env.j2
+    dest: /etc/bc250/llama-server.env
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Redémarrer llama-server (unité utilisateur)
+
+- name: Répertoire des unités utilisateur du service
+  ansible.builtin.file:
+    path: "{{ bc250_llama_unit_dir }}"
+    state: directory
+    owner: "{{ bc250_llama_user }}"
+    group: "{{ bc250_llama_user }}"
+    mode: "0755"
+
+# Le .ini doit exister AVANT que l'unité ne démarre : la ligne de commande ne
+# porte plus de --ctx-size, donc un fichier absent ferait dimensionner chaque
+# modèle au maximum de ce qui rentre (jusqu'à 12,9 Gio), et la bascule entre
+# deux gros modèles échouerait au lieu de décharger.
+- name: Presets par modèle du routeur (.ini)
+  ansible.builtin.template:
+    src: models.ini.j2
+    dest: "{{ bc250_router_preset_path }}"
+    owner: "{{ bc250_llama_user }}"
+    group: "{{ bc250_llama_user }}"
+    mode: "0644"
+  when:
+    - bc250_router_mode | bool
+    - bc250_router_preset_enabled | bool
+  notify: Redémarrer llama-server (unité utilisateur)
+
+- name: Unité systemd llama-server (utilisateur)
+  ansible.builtin.template:
+    src: llama-server.service.j2
+    dest: "{{ bc250_llama_unit_dir }}/llama-server.service"
+    owner: "{{ bc250_llama_user }}"
+    group: "{{ bc250_llama_user }}"
+    mode: "0644"
+  notify:
+    - Recharger systemd (unité utilisateur)
+    - Redémarrer llama-server (unité utilisateur)
+
+# L'ancienne unité SYSTÈME doit disparaître : activée, elle prendrait le port
+# 8080 au boot avant l'unité utilisateur, et c'est elle qui tournait en init_t
+# avec un routeur incapable de joindre ses enfants.
+- name: Ancienne unité système de llama-server désactivée
+  ansible.builtin.systemd:
+    name: llama-server
+    enabled: false
+    state: stopped
+  failed_when: false
+
+- name: Ancien fichier d'unité système retiré
+  ansible.builtin.file:
+    path: /etc/systemd/system/llama-server.service
+    state: absent
+
+- name: GGUF présents dans le répertoire servi
+  ansible.builtin.find:
+    paths: "{{ bc250_models_dir }}"
+    patterns: "*.gguf"
+    file_type: file
+  register: bc250_ggufs
+
+# Pas d'échec ici : `--skip-tags models` (étape 2 de docs/bc250/setup-plan.md)
+# configure tout SAUF les poids. Le service est alors activé mais pas démarré.
+- name: Aucun poids présent — le service ne sera pas démarré
+  ansible.builtin.debug:
+    msg: >-
+      ⚠️  Aucun .gguf dans {{ bc250_models_dir }} : le service est activé mais
+      pas démarré. Lancer ensuite `--tags models,inference`.
+  when: bc250_ggufs.matched | int == 0
+
+- name: État du fichier de modèle attendu (mode mono-modèle)
+  ansible.builtin.stat:
+    path: "{{ bc250_models_dir }}/{{ bc250_llama_model_file }}"
+  register: bc250_model_stat
+
+- name: Un modèle absent n'empêche pas de configurer — mais pas de démarrer
+  ansible.builtin.debug:
+    msg: >-
+      ⚠️  {{ bc250_llama_model_file }} est absent de {{ bc250_models_dir }} :
+      le service est activé mais pas démarré. Lancer le playbook avec les tags
+      `models,inference` (ou télécharger le GGUF à la main) puis relancer.
+  when:
+    - not bc250_router_mode | bool
+    - not bc250_model_stat.stat.exists
+
+# `runuser` plutôt que `become_user` : Ansible refuse de devenir un compte non
+# privilégié sans autoriser des fichiers temporaires lisibles par tous, et le
+# chmod ACL qu'il tente alors échoue sur Bazzite (« invalid mode A+user:… »).
+# Ici on reste root et on adresse explicitement le bus de l'utilisateur.
+- name: llama-server activé au démarrage (unité utilisateur)
+  ansible.builtin.command:
+    argv:
+      - runuser
+      - -u
+      - "{{ bc250_llama_user }}"
+      - --
+      - env
+      - "XDG_RUNTIME_DIR=/run/user/{{ bc250_llama_uid }}"
+      - "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{{ bc250_llama_uid }}/bus"
+      - systemctl
+      - --user
+      - daemon-reload
+  changed_when: false
+  when: not ansible_check_mode
+
+- name: llama-server activé au démarrage (unité utilisateur) — enable
+  ansible.builtin.command:
+    argv:
+      - runuser
+      - -u
+      - "{{ bc250_llama_user }}"
+      - --
+      - env
+      - "XDG_RUNTIME_DIR=/run/user/{{ bc250_llama_uid }}"
+      - "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{{ bc250_llama_uid }}/bus"
+      - systemctl
+      - --user
+      - enable
+      - llama-server
+  register: bc250_enable
+  changed_when: "'Created symlink' in bc250_enable.stdout or 'Removed' in bc250_enable.stdout"
+  when:
+    - not ansible_check_mode
+    - not bc250_audio_router_enabled | bool
+
+- name: llama-server démarré (unité utilisateur)
+  ansible.builtin.command:
+    argv:
+      - runuser
+      - -u
+      - "{{ bc250_llama_user }}"
+      - --
+      - env
+      - "XDG_RUNTIME_DIR=/run/user/{{ bc250_llama_uid }}"
+      - "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{{ bc250_llama_uid }}/bus"
+      - systemctl
+      - --user
+      - start
+      - llama-server
+  changed_when: false
+  when:
+    - not ansible_check_mode
+    - bc250_ggufs.matched | int > 0
+    - (bc250_router_mode | bool) or bc250_model_stat.stat.exists
+    - not bc250_audio_router_enabled | bool
+
+# En mode routeur, aucun modèle n'est chargé au démarrage : /health reste muet
+# tant qu'aucune requête n'a désigné de modèle, donc on attend que le catalogue
+# réponde — c'est la preuve que le routeur est en vie, pas qu'un modèle est prêt.
+- name: Clé d'API lue pour le contrôle de santé
+  ansible.builtin.slurp:
+    src: "{{ bc250_api_key_file }}"
+  register: bc250_api_key_raw
+  no_log: true
+  when:
+    - bc250_api_key_enabled | bool
+    - not ansible_check_mode
+
+- name: Attendre que le serveur réponde
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ bc250_llama_port }}/{{ 'v1/models' if bc250_router_mode | bool else 'health' }}"
+    status_code: 200
+    headers: >-
+      {{ {'Authorization': 'Bearer ' ~ (bc250_api_key_raw.content | b64decode | trim)}
+         if (bc250_api_key_enabled | bool and bc250_api_key_raw.content is defined) else {} }}
+  register: bc250_health
+  until: bc250_health.status | default(0) == 200
+  retries: "{{ 12 if bc250_router_mode | bool else 60 }}"
+  delay: 5
+  # Pas de masquage d échec ici : un service qui ne répond jamais doit rendre le
+  # play rouge, pas un « ok » trompeur.
+  when:
+    - bc250_ggufs.matched | int > 0
+    - (bc250_router_mode | bool) or bc250_model_stat.stat.exists
+    - not bc250_audio_router_enabled | bool

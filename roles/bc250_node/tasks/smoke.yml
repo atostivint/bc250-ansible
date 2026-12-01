@@ -1,0 +1,45 @@
+---
+# ── Test de fumée : une vraie requête, un vrai débit ───────────────────────
+# Tag `smoke` + `never` : jamais lancé par défaut, il charge un modèle de 12 Go
+# (~19 s). À lancer après le redémarrage : `--tags smoke`.
+# `timings_per_token` est INDISPENSABLE : sans lui, llama-server n'émet pas le
+# champ `timings` et le débit ne se mesure plus. `max_tokens` large : un modèle
+# à raisonnement (gpt-oss) pense d'abord, un plafond de 200 rend `content` vide.
+
+- name: Clé d'API pour le test
+  ansible.builtin.slurp:
+    src: "{{ bc250_api_key_file }}"
+  register: bc250_smoke_key
+  no_log: true
+  when: bc250_api_key_enabled | bool
+
+- name: Requête de génération
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ bc250_llama_port }}/v1/chat/completions"
+    method: POST
+    body_format: json
+    body:
+      model: "{{ bc250_smoke_model }}"
+      messages:
+        - {role: user, content: "Réponds par une phrase : quelle est la capitale de la Bretagne ?"}
+      max_tokens: "{{ bc250_smoke_max_tokens | int }}"
+      timings_per_token: true
+    headers: >-
+      {{ {'Authorization': 'Bearer ' ~ (bc250_smoke_key.content | b64decode | trim)}
+         if (bc250_api_key_enabled | bool) else {} }}
+    timeout: 300
+    return_content: true
+  register: bc250_smoke
+  no_log: true
+
+- name: Le débit de génération dépasse le plancher
+  ansible.builtin.assert:
+    that:
+      - bc250_smoke.json.timings.predicted_per_second | float >= bc250_smoke_min_tps | float
+    success_msg: >-
+      génération {{ bc250_smoke.json.timings.predicted_per_second | round(1) }} tok/s
+      (plancher {{ bc250_smoke_min_tps }}), prefill
+      {{ bc250_smoke.json.timings.prompt_per_second | default(0) | round(1) }} tok/s
+    fail_msg: >-
+      Débit {{ bc250_smoke.json.timings.predicted_per_second | default('absent') }} tok/s
+      sous le plancher {{ bc250_smoke_min_tps }} : repli CPU (llvmpipe) ? GTT ? Voir `vulkaninfo --summary`.

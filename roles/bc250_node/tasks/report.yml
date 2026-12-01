@@ -1,0 +1,66 @@
+---
+# ── Rapport final : ce qui est vrai maintenant, et ce qui reste à faire ────
+# Un playbook qui « passe » sans rien dire laisse croire que tout est fini. Ici
+# les faits sont relus sur la cible, et les étapes non automatisables sont
+# listées explicitement.
+
+- name: VRAM exposée au GPU
+  ansible.builtin.slurp:
+    src: "/sys/class/drm/{{ bc250_drm_card }}/device/mem_info_vram_total"
+  register: bc250_vram_now
+  failed_when: false
+
+- name: GTT exposée au GPU
+  ansible.builtin.slurp:
+    src: "/sys/class/drm/{{ bc250_drm_card }}/device/mem_info_gtt_total"
+  register: bc250_gtt_now
+  failed_when: false
+
+- name: Paramètres ttm actifs
+  ansible.builtin.command:
+    cmd: "cat /sys/module/ttm/parameters/{{ item }}"
+  loop:
+    - pages_limit
+    - page_pool_size
+  register: bc250_ttm_now
+  changed_when: false
+  failed_when: false
+
+- name: Version de llama.cpp installée
+  ansible.builtin.command:
+    cmd: "{{ bc250_llama_bin }} --version"
+  register: bc250_llama_version_out
+  changed_when: false
+  failed_when: false
+
+- name: Santé du service llama-server
+  ansible.builtin.command:
+    cmd: systemctl is-active llama-server
+  register: bc250_service_state
+  changed_when: false
+  failed_when: false
+
+- name: Synthèse
+  ansible.builtin.debug:
+    msg:
+      - "── BC-250 ({{ inventory_hostname }}) ──────────────────────────────"
+      - "noyau        : {{ ansible_facts['kernel'] }} · {{ ansible_facts['distribution'] }} {{ ansible_facts['distribution_version'] }}"
+      - "VRAM / GTT   : {{ ((bc250_vram_now.content | b64decode | int) / 1073741824) | round(2) if bc250_vram_now.content is defined else 'n/a' }} Gio dédiés · {{ ((bc250_gtt_now.content | b64decode | int) / 1073741824) | round(1) if bc250_gtt_now.content is defined else 'n/a' }} Gio GTT"
+      - "ttm          : {{ bc250_ttm_now.results | map(attribute='stdout', default='n/a') | join(' / ') }} (pages_limit / page_pool_size)"
+      - "split CMOS   : UMA_SIZE={{ bc250_uma_current | default('n/a') }} Mo (cible {{ bc250_uma_size }})"
+      - "llama.cpp    : {{ bc250_llama_version }} → {{ (bc250_llama_version_out.stdout_lines | default([]) | join(' ')) or (bc250_llama_version_out.stderr_lines | default([]) | join(' ')) or 'n/a' }}"
+      - "llama-server : {{ bc250_service_state.stdout | default('inconnu') }} sur le port {{ bc250_llama_port }}"
+      - "télémétrie   : {{ 'activée' if bc250_temp_enabled | bool else 'désactivée' }} · {{ bc250_temp_interval }} · minuteur {{ ((bc250_temp_active | default({})).stdout | default('n/a')) if not ansible_check_mode else 'n/a (check)' }} fichier MQTT {{ 'présent' if (bc250_temp_env_stat is defined and bc250_temp_env_stat.stat.exists) else 'ABSENT' }}"
+      - "VA-API bc250 : {{ 'pilote présent' if bc250_vainfo is defined and 'bc250' in (bc250_vainfo.stdout | default('')) else 'à vérifier' }}"
+      - "redémarrage  : {{ 'REQUIS (mémoire)' if bc250_reboot_memory | default(false) | bool else 'non requis' }}"
+
+- name: Étapes qui restent manuelles (assumées, pas oubliées)
+  ansible.builtin.debug:
+    msg:
+      - "1. Redémarrer si la mémoire a changé : les paramètres ttm et le split CMOS ne s'appliquent qu'au boot."
+      - "2. Gouverneur GPU : le DPM reste à 1500 MHz sur l'image stock. Le gouverneur cyan-skillfish exige BIOS 3.00 (c'est le cas) et l'image patchée 62fixolab — rebascule rpm-ostree volontaire, non automatisée ici."
+      - "3. 40 CU : gain mesuré 1,32× en génération / 1,50× en prefill, +30 W. Outil vivant : WinnieLV/bc250-cu-live-manager. Non automatisé (écriture UMR)."
+      - "4. Réglages par jeu (UMA/VRAM, cœurs) : Necrosiak/bc250-tweaks + plugin Decky, à faire depuis l'interface Steam."
+      - "5. Vérifier l'encodage à la main : LIBVA_DRIVER_NAME=bc250 vainfo puis un ffmpeg -c:v h264_vaapi."
+      - "7. Après le redémarrage : `--tags smoke` envoie une vraie requête et vérifie le débit (plancher {{ bc250_smoke_min_tps }} tok/s)."
+      - "6. Clé d'API : {{ 'sudo cat ' ~ bc250_api_key_file ~ ' (clients : en-tête Authorization: Bearer <clé> ; /health reste public)' if bc250_api_key_enabled | bool else 'DÉSACTIVÉE — le serveur est ouvert à tout le réseau' }}"

@@ -1,0 +1,22 @@
+# Géré par Ansible (rôle bc250_node) — ne pas éditer à la main sur la carte.
+#
+# Le split UMA_SIZE ne survit pas à une coupure de secteur : la carte dort par
+# coupure de prise, donc chaque réveil repart sur la valeur du BIOS (8 Gio).
+# Ce service converge au démarrage, avant que le réseau et llama-server ne
+# montent, pour que le boot « perdu » coûte le moins possible.
+[Unit]
+Description=BC-250 VRAM split convergence (CMOS UMA_SIZE)
+DefaultDependencies=no
+After=local-fs.target systemd-remount-fs.service
+Before=network-pre.target multi-user.target
+ConditionPathExists=/etc/bc250/uma-size
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/bc250-uma-converge
+TimeoutStartSec=90
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

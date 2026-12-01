@@ -1,0 +1,52 @@
+# Géré par Ansible (rôle bc250_node) — ne pas éditer à la main sur la carte.
+# us
+[timing.intervals]
+sample = 250
+adjust = 100_000
+
+[gpu-usage]
+fix-metrics = true
+fix-freq = false
+method = "busy-flag"
+temp-read = "drm"
+flush-every = 10
+
+[gpu]
+set-method = "smu"
+
+[dbus]
+enabled = true
+
+[frequency-range]
+min = {{ bc250_governor_min_mhz }}
+max = {{ bc250_governor_max_mhz }}
+
+# MHz/ms
+[timing.ramp-rates]
+normal = 1
+burst = 50
+
+# number of samples
+[timing]
+burst-samples = 60
+down-events = 5
+
+# MHz
+[frequency-thresholds]
+adjust = 10
+
+# %
+[load-target]
+upper = {{ bc250_governor_load_upper }}
+lower = {{ bc250_governor_load_lower }}
+
+# °C
+[temperature]
+throttling = {{ bc250_governor_throttle_c }}
+throttling_recovery = {{ bc250_governor_recovery_c }}
+{% for sp in bc250_governor_safe_points %}
+
+[[safe-points]]
+frequency = {{ sp.frequency }}
+voltage = {{ sp.voltage }}
+{% endfor %}

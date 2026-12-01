@@ -1,0 +1,87 @@
+---
+# ── Serveur d'embeddings multimodal Clipstral (CPU via uv + PyTorch) ────────
+# L'architecture `mistral_contrastive` n'est pas encore supportée nativement par
+# llama.cpp ; ce mini-serveur FastAPI expose /v1/embeddings (texte + images)
+# derrière llama-swap, à la demande (ttl: 300, 0 Gio de GTT consommé).
+
+- name: Serveur Clipstral (runtime CPU à la demande)
+  when:
+    - bc250_audio_router_enabled | bool
+    - bc250_clipstral_enabled | bool
+  block:
+    - name: Répertoires Clipstral
+      ansible.builtin.file:
+        path: "{{ item.path }}"
+        state: directory
+        owner: "{{ item.owner }}"
+        group: "{{ item.owner }}"
+        mode: "0755"
+      loop:
+        - { path: "{{ bc250_clipstral_root }}", owner: root }
+        - { path: "{{ bc250_clipstral_model_dir }}", owner: "{{ bc250_llama_user }}" }
+
+    - name: Script serveur Clipstral
+      ansible.builtin.copy:
+        src: clipstral_server.py
+        dest: "{{ bc250_clipstral_root }}/clipstral_server.py"
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Poids GGUF Clipstral ({{ bc250_clipstral_gguf }})
+      ansible.builtin.get_url:
+        url: "{{ bc250_clipstral_repo_url }}/{{ bc250_clipstral_gguf }}"
+        dest: "{{ bc250_clipstral_model_dir }}/{{ bc250_clipstral_gguf }}"
+        tmp_dest: "{{ bc250_downloads_dir }}"
+        checksum: "sha256:{{ bc250_clipstral_sha256 }}"
+        owner: "{{ bc250_llama_user }}"
+        group: "{{ bc250_llama_user }}"
+        mode: "0644"
+      when: not ansible_check_mode
+
+    - name: Fichiers Python et tokenizer Clipstral
+      ansible.builtin.get_url:
+        url: "{{ bc250_clipstral_repo_url }}/{{ item.name }}"
+        dest: "{{ bc250_clipstral_model_dir }}/{{ item.name }}"
+        tmp_dest: "{{ bc250_downloads_dir }}"
+        checksum: "sha256:{{ item.sha256 }}"
+        owner: "{{ bc250_llama_user }}"
+        group: "{{ bc250_llama_user }}"
+        mode: "0644"
+      loop: "{{ bc250_clipstral_support_files }}"
+      when: not ansible_check_mode
+
+    - name: Environnement virtuel Python CPU pour Clipstral
+      ansible.builtin.command:
+        argv:
+          - "{{ bc250_s2s_home }}/.local/bin/uv"
+          - venv
+          - "{{ bc250_clipstral_root }}/.venv"
+          - --python
+          - "{{ bc250_s2s_python_version }}"
+        creates: "{{ bc250_clipstral_root }}/.venv/pyvenv.cfg"
+      environment:
+        UV_PYTHON_INSTALL_DIR: "{{ bc250_clipstral_root }}/python"
+      when: not ansible_check_mode
+
+    - name: Dépendances CPU Clipstral (PyTorch + transformers + gguf + FastAPI)
+      ansible.builtin.command:
+        argv:
+          - "{{ bc250_s2s_home }}/.local/bin/uv"
+          - pip
+          - install
+          - --python
+          - "{{ bc250_clipstral_root }}/.venv/bin/python"
+          - --extra-index-url
+          - https://download.pytorch.org/whl/cpu
+          - "torch==2.9.1"
+          - "torchvision==0.24.1"
+          - "transformers==5.17.0"
+          - "gguf==0.19.0"
+          - "pillow>=10"
+          - "numpy<2"
+          - "opencv-python-headless==4.11.0.86"
+          - fastapi
+          - uvicorn
+      changed_when: false
+      when: not ansible_check_mode

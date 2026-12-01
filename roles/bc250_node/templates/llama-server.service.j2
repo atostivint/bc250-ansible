@@ -1,0 +1,44 @@
+[Unit]
+Description=llama.cpp server (BC-250, Vulkan/RADV) — unité utilisateur
+Documentation=https://github.com/ggml-org/llama.cpp
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# Pas de User=/Group=/SupplementaryGroups= : une unité utilisateur tourne déjà
+# sous le compte propriétaire, et c'est précisément ce qui la place en
+# `unconfined_t`. Une unité SYSTÈME tourne en `init_t`, où le routeur intégré ne
+# peut pas connect()er aux ports éphémères de ses enfants (HTTP 500 sur toute
+# génération, alors que /v1/models répond). Voir defaults/main.yml.
+# /dev/dri/renderD128 est `crw-rw-rw-` : les groupes video/render sont inutiles.
+EnvironmentFile=/etc/bc250/llama-server.env
+WorkingDirectory={{ bc250_llama_bin_dir }}
+ExecStart={{ bc250_llama_bin }} \
+    {{ bc250_llama_target_args | join(' ') }} \
+    --host {{ bc250_llama_host }} \
+    --port {{ bc250_llama_port }} \
+{% if not (bc250_router_mode | bool and bc250_router_preset_enabled | bool) %}
+    --ctx-size {{ bc250_llama_ctx }} \
+{% endif %}
+{% if bc250_api_key_enabled | bool %}
+    --api-key-file {{ bc250_api_key_file }} \
+{% endif %}
+    {{ bc250_llama_args | join(' ') }}
+Restart=on-failure
+RestartSec=5
+# Le chargement d'un 12 Go prend des minutes : un arrêt doit être patient,
+# sinon systemd tue le processus en pleine relecture des poids.
+TimeoutStopSec=60
+LimitNOFILE=65535
+
+# Durcissement limité à ce qu'un gestionnaire UTILISATEUR accepte réellement.
+# Les options qui exigent des privilèges (ProtectSystem, ProtectKernelTunables,
+# ProtectControlGroups, RestrictSUIDSGID) ne peuvent pas être portées par une
+# unité utilisateur : les écrire ici donnerait une unité qui ne démarre pas,
+# c'est-à-dire un durcissement décoratif.
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=default.target

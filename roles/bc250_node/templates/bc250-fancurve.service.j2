@@ -1,0 +1,19 @@
+# Géré par Ansible (rôle bc250_node) — ne pas éditer à la main sur la carte.
+[Unit]
+Description=BC-250 quiet fan curve (NCT6686 PWM2)
+After=multi-user.target
+ConditionPathExists=/sys/class/hwmon/hwmon1/pwm2
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/bc250-fancurve.py
+# Filet obligatoire : un asservissement qui meurt en laissant le PWM en manuel
+# figerait le ventilateur à sa dernière consigne. 2 = mode automatique du
+# firmware sur ce Super I/O (vérifié le 13/11/2026).
+ExecStopPost=/bin/sh -c 'echo 2 > /sys/class/hwmon/hwmon1/pwm2_enable'
+Restart=on-failure
+RestartSec=5
+Nice=-5
+
+[Install]
+WantedBy=multi-user.target

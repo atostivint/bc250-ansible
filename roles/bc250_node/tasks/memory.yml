@@ -1,0 +1,173 @@
+---
+# ── Mémoire unifiée : GTT et split RAM/VRAM ────────────────────────────────
+# Deux réglages indépendants, tous deux dans le chemin critique de l'inférence.
+
+# Sur Bazzite, /etc/modprobe.d n'est PAS recopié dans l'initramfs préconstruit :
+# un `options ttm pages_limit=…` y est ignoré au boot (vérifié le 29/10/2026 —
+# fichier présent, `lsinitrd | grep bc250` = 0, et le module garde sa valeur par
+# défaut). Les paramètres de module doivent donc passer par la ligne de commande
+# noyau, que rpm-ostree sait éditer sans reconstruire l'initramfs.
+- name: Ligne de commande noyau courante
+  ansible.builtin.command:
+    cmd: rpm-ostree kargs
+  register: bc250_kargs_now
+  changed_when: false
+  check_mode: false
+
+# `--append-if-missing` est idempotent côté valeur, mais chaque appel stage un
+# nouveau déploiement : on ne l'appelle donc que si un paramètre manque.
+- name: Lever le plafond GTT d'amdgpu (paramètres de module sur la ligne de commande)
+  ansible.builtin.command:
+    cmd: >-
+      rpm-ostree kargs
+      --append-if-missing=ttm.pages_limit={{ bc250_ttm_pages_limit }}
+      --append-if-missing=ttm.page_pool_size={{ bc250_ttm_page_pool_size }}
+  when: >-
+    ('ttm.pages_limit=' ~ bc250_ttm_pages_limit) not in bc250_kargs_now.stdout
+    or ('ttm.page_pool_size=' ~ bc250_ttm_page_pool_size) not in bc250_kargs_now.stdout
+  register: bc250_kargs_write
+  changed_when: true
+
+- name: Outil bc250_memcfg (binaire précompilé de la release amont)
+  ansible.builtin.get_url:
+    url: "https://github.com/fanoush/bc250_memcfg/releases/download/{{ bc250_memcfg_version }}/bc250_memcfg.zip"
+    dest: "{{ bc250_downloads_dir }}/bc250_memcfg-{{ bc250_memcfg_version }}.zip"
+    checksum: "sha256:{{ bc250_memcfg_sha256 }}"
+    owner: root
+    group: root
+    mode: "0644"
+  # get_url en --check évalue la destination AVANT que les répertoires
+  # existent : la simulation échouerait sur un faux négatif.
+  when: not ansible_check_mode
+
+- name: Déballage de bc250_memcfg
+  ansible.builtin.unarchive:
+    src: "{{ bc250_downloads_dir }}/bc250_memcfg-{{ bc250_memcfg_version }}.zip"
+    dest: "{{ bc250_tools_dir }}"
+    remote_src: true
+    creates: "{{ bc250_tools_dir }}/bc250_memcfg/bc250memcfg"
+
+- name: Droits d'exécution sur l'outil (il fait de l'I/O port, donc root)
+  ansible.builtin.file:
+    path: "{{ bc250_tools_dir }}/bc250_memcfg/bc250memcfg"
+    owner: root
+    group: root
+    mode: "0755"
+
+# Sans argument, l'outil vide la configuration CMOS et affiche `UMA_SIZE=0512` :
+# c'est la seule façon idempotente de lire le split courant (la valeur VRAM de
+# sysfs reflète le split APRÈS redémarrage, pas celui qu'on vient d'écrire).
+- name: Split RAM/VRAM courant (lecture seule, dump CMOS)
+  ansible.builtin.command:
+    cmd: "{{ bc250_tools_dir }}/bc250_memcfg/bc250memcfg"
+  register: bc250_cmos_dump
+  changed_when: false
+  # Un dump CMOS ne modifie rien : il doit tourner en --check, sinon la
+  # comparaison qui décide de l'écriture n'a pas de valeur d'entrée.
+  check_mode: false
+
+- name: Split courant
+  ansible.builtin.set_fact:
+    bc250_uma_current: >-
+      {{ (bc250_cmos_dump.stdout | regex_findall('UMA_SIZE=0*([0-9]+)') | first | default('0')) | int }}
+
+- name: Régler le split VRAM à {{ bc250_uma_size }} Mo
+  ansible.builtin.command:
+    cmd: "{{ bc250_tools_dir }}/bc250_memcfg/bc250memcfg UMA_SIZE {{ bc250_uma_size }}"
+  when: bc250_uma_current != bc250_uma_size
+  register: bc250_uma_write
+  changed_when: true
+
+- name: VRAM exposée au GPU (état courant)
+  ansible.builtin.slurp:
+    src: "/sys/class/drm/{{ bc250_drm_card }}/device/mem_info_vram_total"
+  register: bc250_vram_raw
+  failed_when: false
+
+- name: GTT exposée au GPU (état courant)
+  ansible.builtin.slurp:
+    src: "/sys/class/drm/{{ bc250_drm_card }}/device/mem_info_gtt_total"
+  register: bc250_gtt_raw
+  failed_when: false
+
+# Le besoin de redémarrage se déduit de l'ÉTAT, pas de « cette exécution a
+# changé quelque chose » : relancer le playbook avant de redémarrer ferait
+# annoncer « non requis » alors que les kargs stagés et le split CMOS ne
+# s'appliquent encore qu'au prochain boot.
+- name: Ligne de commande du noyau EN COURS D'EXÉCUTION
+  ansible.builtin.command:
+    cmd: cat /proc/cmdline
+  register: bc250_cmdline
+  changed_when: false
+  check_mode: false
+
+- name: Un redémarrage est nécessaire pour appliquer la mémoire
+  ansible.builtin.set_fact:
+    bc250_reboot_memory: >-
+      {{ ('ttm.pages_limit=' ~ bc250_ttm_pages_limit) not in bc250_cmdline.stdout
+         or ('ttm.page_pool_size=' ~ bc250_ttm_page_pool_size) not in bc250_cmdline.stdout
+         or (bc250_uma_write.changed | default(false) | bool)
+         or (bc250_vram_raw.content is defined
+             and ((bc250_vram_raw.content | b64decode | int / 1048576) - bc250_uma_size | int) | abs > 64) }}
+
+# ── Convergence du split au démarrage ──────────────────────────────────────
+# Le rôle écrit le split quand on le lui demande, mais une COUPURE DE SECTEUR
+# ramène le CMOS à 8 Gio — et la veille de cette carte EST une coupure de
+# prise. Le réglage ne survit donc pas à un réveil. L'unité ci-dessous le rend
+# auto-correcteur au boot, sans dépendre d'un passage d'Ansible : elle compare
+# la taille obtenue par le noyau à /etc/bc250/uma-size, réécrit le CMOS et
+# redémarre une fois, avant les services, avec un garde-fou de 3 tentatives par
+# 30 minutes pour ne jamais boucler.
+
+# Copie et non lien : exécuter un binaire étiqueté var_lib_t depuis une unité
+# systemd échoue en 203/EXEC (même raison que pour le binaire de llama.cpp).
+- name: Outil memcfg exécutable depuis /usr/local
+  ansible.builtin.copy:
+    src: "{{ bc250_tools_dir }}/bc250_memcfg/bc250memcfg"
+    dest: /usr/local/sbin/bc250memcfg
+    remote_src: true
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Consigne de split relue à chaque démarrage
+  ansible.builtin.copy:
+    dest: /etc/bc250/uma-size
+    content: "{{ bc250_uma_size }}\n"
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Script de convergence du split
+  ansible.builtin.copy:
+    src: bc250-uma-converge
+    dest: /usr/local/sbin/bc250-uma-converge
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Unité de convergence du split
+  ansible.builtin.template:
+    src: bc250-uma-converge.service.j2
+    dest: /etc/systemd/system/bc250-uma-converge.service
+    owner: root
+    group: root
+    mode: "0644"
+
+# On l'ACTIVE, on ne la DÉMARRE jamais pendant un apply : si le split courant
+# ne correspond pas encore (c'est le cas juste après avoir écrit le CMOS), la
+# lancer redémarrerait la carte au milieu du playbook.
+- name: Convergence du split activée au démarrage
+  ansible.builtin.systemd:
+    name: bc250-uma-converge.service
+    enabled: true
+    daemon_reload: true
+  when: bc250_uma_converge | bool
+
+- name: Convergence du split désactivée
+  ansible.builtin.systemd:
+    name: bc250-uma-converge.service
+    enabled: false
+    state: stopped
+    daemon_reload: true
+  when: not (bc250_uma_converge | bool)

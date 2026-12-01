@@ -1,0 +1,12 @@
+# Géré par Ansible (rôle bc250_node) — ne pas éditer à la main.
+[Unit]
+Description=Publish BC-250 GPU temperature every {{ bc250_temp_interval }}
+
+[Timer]
+OnBootSec=40s
+OnUnitActiveSec={{ bc250_temp_interval }}
+AccuracySec=3s
+Persistent=true
+
+[Install]
+WantedBy=timers.target

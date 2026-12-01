@@ -1,0 +1,135 @@
+---
+# ── BC-250 : pré-vol, AVANT toute écriture ─────────────────────────────────
+# L'objectif est de refuser tôt et clairement, plutôt que d'écrire à moitié sur
+# une machine atomique où un `dnf` en succès ne persiste rien.
+
+# `ansible_facts['kernel']` vient de `uname -r` et porte TOUJOURS un suffixe
+# (`7.2.11-ogc4.1`, `6.15.6-201.fc41.x86_64`) : le comparer tel quel à la liste
+# noire (`6.15.6`) ne correspond jamais, et le garde-fou est du code mort. On
+# compare donc le triplet numérique extrait.
+- name: Version numérique du noyau (sans suffixe de distribution)
+  ansible.builtin.set_fact:
+    bc250_kernel_numeric: >-
+      {{ ansible_facts['kernel'] | regex_replace('^([0-9]+\\.[0-9]+\\.[0-9]+).*$', '\\1') }}
+
+- name: La cible est bien la BC-250 décrite par docs/bc250/
+  ansible.builtin.assert:
+    that:
+      - ansible_facts['distribution'] == 'Bazzite'
+      - ansible_facts['processor_vcpus'] | int in bc250_expected_vcpus
+      - bc250_kernel_numeric not in bc250_kernel_forbidden
+    fail_msg: >-
+      {{ inventory_hostname }} ne ressemble pas à la BC-250 attendue
+      ({{ ansible_facts['distribution'] }} {{ ansible_facts['distribution_version'] }},
+      {{ ansible_facts['processor_vcpus'] }} vCPU, noyau {{ ansible_facts['kernel'] }}, soit {{ bc250_kernel_numeric }}).
+      Noyaux qui cassent le pilote GPU : {{ bc250_kernel_forbidden | join(', ') }}.
+    success_msg: >-
+      {{ inventory_hostname }} : Bazzite {{ ansible_facts['distribution_version'] }},
+      {{ ansible_facts['processor_vcpus'] }} vCPU, noyau {{ ansible_facts['kernel'] }}.
+    quiet: true
+
+- name: L'image est atomique (rpm-ostree) — les décisions d'installation en dépendent
+  ansible.builtin.stat:
+    path: /run/ostree-booted
+  register: bc250_ostree
+
+- name: Une image non-atomique invaliderait ce rôle
+  ansible.builtin.assert:
+    that:
+      - bc250_ostree.stat.exists
+    fail_msg: >-
+      /run/ostree-booted est absent : cet hôte n'est pas une image atomique.
+      Le rôle suppose Bazzite (paquets non installables par dnf, /usr en lecture
+      seule, persistance par /var et /etc).
+    quiet: true
+
+- name: Vulkan/RADV est disponible (aucun backend d'inférence sinon)
+  ansible.builtin.command:
+    cmd: vulkaninfo --summary
+  register: bc250_vulkaninfo
+  changed_when: false
+  failed_when: false
+  # Lecture seule : doit tourner aussi en --check, sinon l'assertion qui suit
+  # n'a rien à examiner et la simulation échoue pour une mauvaise raison.
+  check_mode: false
+
+- name: Sans RADV, inutile d'aller plus loin
+  ansible.builtin.assert:
+    that:
+      - "'RADV' in (bc250_vulkaninfo.stdout | default(''))"
+    fail_msg: >-
+      vulkaninfo ne remonte pas RADV (rc={{ bc250_vulkaninfo.rc }}).
+      Sur cette carte, RADV est le seul backend d'inférence : Mesa ≥ 25.1.5 est
+      requis. Vérifier `vulkaninfo --summary` à la main avant de relancer.
+    quiet: true
+
+# Le numéro de `cardN` dépend de l'ordre d'énumération au boot (card0 est le
+# contrôleur d'affichage sur cette carte, card1 le GPU). On cherche le nœud
+# qui expose réellement la VRAM d'un périphérique AMD (vendeur 0x1002) au lieu
+# de le supposer : un renumérotage ferait lire un mauvais fichier sysfs, et
+# toutes les mesures du rapport seraient fausses sans erreur.
+- name: Nœud DRM du GPU AMD (celui qui expose la VRAM)
+  ansible.builtin.command:
+    argv:
+      - bash
+      - -c
+      - >-
+        for c in /sys/class/drm/card[0-9]*; do
+        case "$c" in *-*) continue;; esac;
+        if [ -r "$c/device/mem_info_vram_total" ] && [ "$(cat "$c/device/vendor")" = 0x1002 ];
+        then basename "$c"; break; fi; done
+  register: bc250_drm_probe
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Un GPU AMD doit exposer sa VRAM
+  ansible.builtin.assert:
+    that:
+      - bc250_drm_probe.stdout | trim | length > 0
+    fail_msg: >-
+      Aucun /sys/class/drm/card*/device/mem_info_vram_total avec vendeur AMD :
+      le pilote amdgpu n'est pas chargé, ou le GPU n'est pas vu. Inutile de
+      configurer l'inférence tant que `lspci -k` n'affiche pas amdgpu.
+    quiet: true
+
+- name: Nœud DRM retenu (détecté, pas supposé)
+  ansible.builtin.set_fact:
+    bc250_drm_card: "{{ bc250_drm_probe.stdout | trim }}"
+
+- name: Espace disque pour les modèles
+  ansible.builtin.assert:
+    that:
+      # `sum` sur une sélection vide vaut 0 : pas d'exception « No first item »,
+      # et la condition suivante dit explicitement ce qui manque.
+      - (ansible_facts['mounts'] | selectattr('mount', 'equalto', bc250_storage_mount) | list | count) > 0
+      # Comparaison en Gio des DEUX côtés, jamais `seuil * 1073741824` :
+      # `bc250_required_free_gib` est dérivé de `bc250_models` (chaîne
+      # templatée), et `chaîne * int` en Jinja répète la chaîne au lieu de
+      # multiplier — l'assertion passerait alors toujours.
+      - >-
+        ((ansible_facts['mounts'] | selectattr('mount', 'equalto', bc250_storage_mount)
+          | map(attribute='size_available') | sum | int) / 1073741824)
+        >= (bc250_required_free_gib | float)
+    fail_msg: >-
+      Il faut {{ bc250_required_free_gib }} Gio libres sur {{ bc250_storage_mount }}
+      ({{ bc250_models_total_gib }} Gio de poids déclarés dans bc250_models
+      + {{ bc250_free_headroom_gib }} Gio de marge) : un `--tags models` tire la
+      totalité du catalogue. Voir docs/bc250/setup-plan.md § « Budget disque ».
+    quiet: true
+
+- name: Le second nœud de la pile (port llama-server déjà pris ?)
+  ansible.builtin.command:
+    cmd: ss -ltnp
+  register: bc250_listen
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Port {{ bc250_llama_port }} déjà occupé
+  ansible.builtin.debug:
+    msg: >-
+      ⚠️  Le port {{ bc250_llama_port }} est déjà en écoute :
+      {{ bc250_listen.stdout_lines | select('search', ':' ~ bc250_llama_port) | join(' | ') }}
+      — changer `bc250_llama_port` avant de démarrer le service.
+  when: bc250_listen.stdout is search(':' ~ bc250_llama_port)

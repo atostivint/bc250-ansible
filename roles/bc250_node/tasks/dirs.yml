@@ -1,0 +1,22 @@
+---
+# ── Arborescence de travail ────────────────────────────────────────────────
+# Créée avant tout téléchargement : la mémoire (memcfg) et l'inférence
+# (llama.cpp, modèles) écrivent toutes deux sous /var/lib/bc250, et un get_url
+# vers un répertoire absent échoue au lieu de le créer.
+# /var est la partition de données sur Bazzite : /usr y est en lecture seule.
+
+- name: Répertoires de travail
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop:
+    - "{{ bc250_base_dir }}"
+    - "{{ bc250_downloads_dir }}"
+    - "{{ bc250_tools_dir }}"
+    - /usr/local/lib/bc250
+    - "{{ bc250_llama_root }}"
+    - "{{ bc250_models_dir }}"
+    - "{{ bc250_base_dir }}/vendor"

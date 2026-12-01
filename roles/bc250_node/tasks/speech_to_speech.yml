@@ -1,0 +1,288 @@
+---
+# Serveur speech-to-speech pour Conduit Local Live (WebSocket OpenAI Realtime).
+#
+# DEUX CHOSES À NE PAS CONFONDRE :
+#   - `audio.yml` pose llama-swap : du HTTP chat/STT/TTS sur le port 8080 ;
+#   - ce fichier pose `speech-to-speech` : un WebSocket Realtime sur 8765.
+# Conduit a besoin du second. La passerelle k3s relaie /v1/realtime vers 8765.
+#
+# AUCUN SECRET DANS LE DÉPÔT. La clé du serveur de voix vit sur la carte dans
+# {{ bc250_s2s_env_file }} (0600, utilisateur bureau), sous OPENAI_API_KEY : c'est
+# la variable que le SDK OpenAI lit quand --responses_api_api_key est absent.
+# Le rôle vérifie les MÉTADONNÉES seulement, jamais le contenu — un slurp
+# ferait entrer la clé dans les faits Ansible.
+#
+# Choix de modèles mesurés : Faster-Whisper `tiny` int8 + Kokoro `ff_siwis`.
+# Avec Whisper `small`, les deux pipelines épuisent les 7,5 Gio de RAM, le
+# routeur 8080 devient injoignable et la passerelle coupe la prise.
+- name: Serveur speech-to-speech
+  when: bc250_s2s_enabled | bool
+  block:
+    - name: Répertoires du serveur vocal
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: "{{ bc250_s2s_user }}"
+        group: "{{ bc250_s2s_user }}"
+        mode: "0755"
+      loop:
+        - "{{ bc250_s2s_root }}"
+        - "{{ bc250_s2s_unit_dir }}"
+        - "{{ bc250_s2s_env_file | dirname }}"
+
+    - name: Clé Conduit sur la carte (métadonnées seulement)
+      ansible.builtin.stat:
+        path: "{{ bc250_s2s_env_file }}"
+      register: bc250_s2s_env_stat
+
+    - name: Clé Conduit absente
+      ansible.builtin.fail:
+        msg: >-
+          {{ bc250_s2s_env_file }} est absent. Ce rôle ne stocke aucune clé :
+          créer ce fichier en 0600 pour {{ bc250_s2s_user }} avec
+          OPENAI_API_KEY=<clé Conduit Local Live> (Settings > Voice), puis
+          relancer le play. La clé ne doit jamais apparaître dans le dépôt.
+      when: not bc250_s2s_env_stat.stat.exists
+
+    - name: Clé Conduit lisible seulement par son propriétaire
+      ansible.builtin.assert:
+        that:
+          - bc250_s2s_env_stat.stat.mode == '0600'
+          - bc250_s2s_env_stat.stat.pw_name == bc250_s2s_user
+          - bc250_s2s_env_stat.stat.gr_name == bc250_s2s_user
+        fail_msg: >-
+          {{ bc250_s2s_env_file }} doit appartenir à {{ bc250_s2s_user }} et
+          être en 0600 ; trouvé {{ bc250_s2s_env_stat.stat.mode }}
+          {{ bc250_s2s_env_stat.stat.pw_name }}:{{ bc250_s2s_env_stat.stat.gr_name }}.
+      when: bc250_s2s_env_stat.stat.exists
+
+    - name: Linger du compte du serveur vocal
+      ansible.builtin.command:
+        argv: [loginctl, enable-linger, "{{ bc250_s2s_user }}"]
+      changed_when: false
+
+    - name: Installeur uv épinglé
+      ansible.builtin.get_url:
+        url: https://astral.sh/uv/install.sh
+        dest: "{{ bc250_downloads_dir }}/uv-install-{{ bc250_s2s_uv_version }}.sh"
+        mode: "0644"
+        checksum: "{{ bc250_s2s_uv_checksum | default(omit) }}"
+      when: not ansible_check_mode
+
+    - name: uv version {{ bc250_s2s_uv_version }}
+      ansible.builtin.command:
+        argv:
+          - bash
+          - "{{ bc250_downloads_dir }}/uv-install-{{ bc250_s2s_uv_version }}.sh"
+        environment:
+          UV_INSTALL_DIR: "{{ bc250_s2s_home }}/.local/bin"
+          UV_VERSION: "{{ bc250_s2s_uv_version }}"
+        creates: "{{ bc250_s2s_home }}/.local/bin/uv"
+      changed_when: false
+      when: not ansible_check_mode
+
+    - name: Vérification de la version de uv
+      ansible.builtin.command:
+        argv: ["{{ bc250_s2s_home }}/.local/bin/uv", --version]
+      register: bc250_s2s_uv_out
+      changed_when: false
+      when: not ansible_check_mode
+
+    - name: uv conforme à la version épinglée
+      ansible.builtin.assert:
+        that: bc250_s2s_uv_version in bc250_s2s_uv_out.stdout
+      when: not ansible_check_mode
+
+    - name: CPython autonome {{ bc250_s2s_python_version }}
+      ansible.builtin.command:
+        argv:
+          - "{{ bc250_s2s_home }}/.local/bin/uv"
+          - python
+          - install
+          - "{{ bc250_s2s_python_version }}"
+      register: bc250_s2s_python_out
+      changed_when: "'Installed Python' in bc250_s2s_python_out.stdout"
+      when: not ansible_check_mode
+
+    - name: Environnement virtuel du serveur vocal
+      ansible.builtin.command:
+        argv:
+          - "{{ bc250_s2s_home }}/.local/bin/uv"
+          - venv
+          - "{{ bc250_s2s_venv }}"
+          - --python
+          - "{{ bc250_s2s_python_version }}"
+        creates: "{{ bc250_s2s_venv }}/pyvenv.cfg"
+      when: not ansible_check_mode
+
+    - name: Wheel CPU qwentts épinglé
+      ansible.builtin.get_url:
+        url: "{{ bc250_s2s_qwentts_url }}"
+        dest: "{{ bc250_downloads_dir }}/{{ bc250_s2s_qwentts_wheel }}"
+        checksum: "sha256:{{ bc250_s2s_qwentts_sha256 }}"
+        mode: "0644"
+      when: not ansible_check_mode
+
+    - name: Torch CPU (évite ~3 Go de wheels CUDA inutiles sur gfx1013)
+      ansible.builtin.command:
+        argv:
+          - "{{ bc250_s2s_home }}/.local/bin/uv"
+          - pip
+          - install
+          - --python
+          - "{{ bc250_s2s_venv }}/bin/python"
+          - "torch=={{ bc250_s2s_torch_version }}"
+          - "torchaudio=={{ bc250_s2s_torchaudio_version }}"
+          - --index-url
+          - https://download.pytorch.org/whl/cpu
+      register: bc250_s2s_torch_install
+      changed_when: "'Installed' in bc250_s2s_torch_install.stdout or 'Prepared' in bc250_s2s_torch_install.stdout"
+      when: not ansible_check_mode
+
+    - name: Wheel CPU installé avant le paquet (le wheel PyPI est CUDA-only)
+      ansible.builtin.command:
+        argv:
+          - "{{ bc250_s2s_home }}/.local/bin/uv"
+          - pip
+          - install
+          - --python
+          - "{{ bc250_s2s_venv }}/bin/python"
+          - "--reinstall"
+          - "{{ bc250_downloads_dir }}/{{ bc250_s2s_qwentts_wheel }}"
+      register: bc250_s2s_qwentts_install
+      changed_when: "'Installed' in bc250_s2s_qwentts_install.stdout"
+      when: not ansible_check_mode
+
+    - name: Paquet speech-to-speech et backends épinglés
+      ansible.builtin.command:
+        argv:
+          - "{{ bc250_s2s_home }}/.local/bin/uv"
+          - pip
+          - install
+          - --python
+          - "{{ bc250_s2s_venv }}/bin/python"
+          - "speech-to-speech=={{ bc250_s2s_package_version }}"
+          - "faster-whisper=={{ bc250_s2s_faster_whisper_version }}"
+          - "kokoro=={{ bc250_s2s_kokoro_version }}"
+      register: bc250_s2s_pip_install
+      changed_when: "'Installed' in bc250_s2s_pip_install.stdout or 'Prepared' in bc250_s2s_pip_install.stdout"
+      when: not ansible_check_mode
+
+    - name: Unité systemd du serveur vocal
+      ansible.builtin.template:
+        src: speech-to-speech.service.j2
+        dest: "{{ bc250_s2s_unit_dir }}/speech-to-speech.service"
+        owner: "{{ bc250_s2s_user }}"
+        group: "{{ bc250_s2s_user }}"
+        mode: "0644"
+      notify:
+        - Recharger systemd (serveur vocal)
+        - Redémarrer le serveur vocal
+
+    - name: Recharger systemd avant d'activer l'unité
+      ansible.builtin.command:
+        argv:
+          - runuser
+          - -u
+          - "{{ bc250_s2s_user }}"
+          - --
+          - env
+          - "XDG_RUNTIME_DIR=/run/user/{{ bc250_s2s_uid }}"
+          - "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{{ bc250_s2s_uid }}/bus"
+          - systemctl
+          - --user
+          - daemon-reload
+      changed_when: false
+      when: not ansible_check_mode
+
+    - name: Utilitaire de pilotage du serveur vocal (démarrage à la demande)
+      ansible.builtin.template:
+        src: bc250-speech.j2
+        dest: /usr/local/bin/bc250-speech
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Droit sudo étroit pour le pilotage du serveur vocal
+      ansible.builtin.copy:
+        dest: /etc/sudoers.d/51-infra-bc250-speech
+        content: |
+          # Géré par Ansible (rôle bc250_node) — ne pas éditer à la main.
+          infra ALL=(root) NOPASSWD: /usr/local/bin/bc250-speech start, /usr/local/bin/bc250-speech stop, /usr/local/bin/bc250-speech status, /usr/local/bin/bc250-speech is-active
+        owner: root
+        group: root
+        mode: "0440"
+        validate: /usr/sbin/visudo -cf %s
+
+    - name: État du serveur vocal
+      ansible.builtin.command:
+        argv:
+          - runuser
+          - -u
+          - "{{ bc250_s2s_user }}"
+          - --
+          - env
+          - "XDG_RUNTIME_DIR=/run/user/{{ bc250_s2s_uid }}"
+          - "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{{ bc250_s2s_uid }}/bus"
+          - systemctl
+          - --user
+          - "{{ item }}"
+          - speech-to-speech.service
+      loop: [is-active, is-enabled]
+      register: bc250_s2s_state
+      changed_when: false
+      failed_when: false
+      when: not ansible_check_mode
+
+    - name: Serveur vocal désactivé au boot (démarré à la demande)
+      ansible.builtin.command:
+        argv:
+          - runuser
+          - -u
+          - "{{ bc250_s2s_user }}"
+          - --
+          - env
+          - "XDG_RUNTIME_DIR=/run/user/{{ bc250_s2s_uid }}"
+          - "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{{ bc250_s2s_uid }}/bus"
+          - systemctl
+          - --user
+          - disable
+          - --now
+          - speech-to-speech.service
+      register: bc250_s2s_disable
+      changed_when: "'Removed' in bc250_s2s_disable.stdout"
+      failed_when: false
+      when:
+        - not ansible_check_mode
+        - bc250_s2s_on_demand | bool
+        - bc250_s2s_state.results | selectattr('stdout', 'search', '^(active|enabled)$') | list | length > 0
+
+    - name: Serveur vocal activé au démarrage
+      ansible.builtin.command:
+        argv:
+          - runuser
+          - -u
+          - "{{ bc250_s2s_user }}"
+          - --
+          - env
+          - "XDG_RUNTIME_DIR=/run/user/{{ bc250_s2s_uid }}"
+          - "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{{ bc250_s2s_uid }}/bus"
+          - systemctl
+          - --user
+          - enable
+          - --now
+          - speech-to-speech.service
+      register: bc250_s2s_enable
+      changed_when: "'Created symlink' in bc250_s2s_enable.stdout"
+      when:
+        - not ansible_check_mode
+        - not (bc250_s2s_on_demand | bool)
+
+    - name: Port Realtime à l'écoute
+      ansible.builtin.wait_for:
+        host: "{{ bc250_s2s_host }}"
+        port: "{{ bc250_s2s_port }}"
+        timeout: 180
+      when:
+        - not ansible_check_mode
+        - not (bc250_s2s_on_demand | bool)

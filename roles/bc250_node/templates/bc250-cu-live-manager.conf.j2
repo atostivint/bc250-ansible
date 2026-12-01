@@ -1,0 +1,8 @@
+# Géré par Ansible (rôle bc250_node) — ne pas éditer à la main sur la carte.
+# Format: SE0.SH0,SE0.SH1,SE1.SH0,SE1.SH1 SPI WGP masks.
+# 0x1f = les 10 CU de chaque shader array routés (contre 0x07, soit 6, au boot).
+BC250_WGP_MASKS={{ bc250_cu_wgp_masks }}
+UMR_ASIC=cyan_skillfish.gfx1013
+# Vide : apply-service détecte l'instance DRI à chaque démarrage.
+UMR_INSTANCE=
+UMR=/usr/bin/umr

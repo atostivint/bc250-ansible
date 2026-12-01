@@ -1,0 +1,18 @@
+---
+galaxy_info:
+  role_name: bc250_node
+  author: Alexandre Tostivint
+  description: >-
+    Nœud d'inférence LLM (llama.cpp Vulkan) et poste de jeu 1080p sur carte AMD
+    BC-250 (APU Cyan Skillfish, Bazzite atomique).
+  license: MIT
+  min_ansible_version: "2.14"
+  platforms:
+    - name: Fedora
+      versions:
+        - all
+  galaxy_tags:
+    - bc250
+    - llama.cpp
+    - vulkan
+dependencies: []

@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# bc250-mode — bascule entre bureau et console seule sur la BC-250.
+#
+# Pourquoi : le bureau GNOME occupe 1 à 2 Gio de RAM et un peu de GPU pour rien
+# quand la carte sert de nœud d'inférence. `systemctl isolate` change de cible
+# SANS redémarrage et sans toucher au CMOS : c'est réversible en une commande.
+#
+#   bc250-mode status          état courant (cible par défaut, cible active, RAM)
+#   bc250-mode tty             coupe le bureau maintenant (console seule)
+#   bc250-mode gui             rallume le bureau maintenant
+#   bc250-mode toggle          inverse l'état courant
+#   bc250-mode default gui|tty choix persistant (survit au reboot)
+#
+# `status` ne demande aucun privilège. Les autres sous-commandes passent par le
+# droit sudo étroit posé par le rôle (NOPASSWD sur ce seul script).
+set -u
+PATH=/usr/bin:/bin:/usr/sbin:/sbin
+
+active_target() {
+  if systemctl is-active --quiet graphical.target; then echo graphical; else echo multi-user; fi
+}
+
+mem_line() {
+  free -m | awk '/^Mem:/ {printf "%d Mio utilisés, %d Mio disponibles", $3, $7}'
+}
+
+usage() {
+  echo "usage: bc250-mode [status|gui|tty|toggle|default gui|tty]" >&2
+  exit 2
+}
+
+case "${1:-status}" in
+  status)
+    echo "cible par défaut : $(systemctl get-default)"
+    echo "cible active     : $(active_target)"
+    echo "mémoire          : $(mem_line)"
+    ;;
+  tty)
+    systemctl isolate multi-user.target || exit 1
+    echo "bureau coupé — cible active : $(active_target)"
+    echo "mémoire : $(mem_line)"
+    ;;
+  gui)
+    systemctl isolate graphical.target || exit 1
+    echo "bureau relancé — cible active : $(active_target)"
+    echo "mémoire : $(mem_line)"
+    ;;
+  toggle)
+    if [ "$(active_target)" = "graphical" ]; then exec "$0" tty; else exec "$0" gui; fi
+    ;;
+  default)
+    case "${2:-}" in
+      gui) systemctl set-default graphical.target ;;
+      tty) systemctl set-default multi-user.target ;;
+      *) usage ;;
+    esac
+    echo "cible par défaut : $(systemctl get-default) (prend effet au prochain démarrage)"
+    ;;
+  *) usage ;;
+esac

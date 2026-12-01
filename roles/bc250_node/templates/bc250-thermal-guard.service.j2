@@ -1,0 +1,15 @@
+# Géré par Ansible (rôle bc250_node) — ne pas éditer à la main sur la carte.
+[Unit]
+Description=BC-250 thermal backstop (caps GPU clock above threshold)
+After=cyan-skillfish-governor-smu.service
+Wants=cyan-skillfish-governor-smu.service
+
+[Service]
+Type=simple
+Environment=THROTTLE_C={{ bc250_thermal_guard_throttle_c }} RELEASE_C={{ bc250_thermal_guard_release_c }} MIN_MHZ={{ bc250_thermal_guard_min_mhz }} MAX_NORMAL={{ bc250_thermal_guard_max_mhz }} MAX_SAFE={{ bc250_thermal_guard_safe_mhz }} INTERVAL={{ bc250_thermal_guard_interval }}
+ExecStart=/usr/local/bin/bc250-thermal-guard
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

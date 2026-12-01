@@ -1,0 +1,138 @@
+---
+# llama-server tourne en UNITÉ UTILISATEUR (voir defaults/main.yml : une unité
+# système tourne en init_t et le routeur ne peut pas joindre ses enfants). Les
+# handlers doivent donc parler au gestionnaire de l'utilisateur, pas à celui de
+# root — sinon ils rechargent une unité système qui n'existe plus.
+#
+# `runuser` plutôt que `become_user` : Ansible refuse de devenir un compte non
+# privilégié sans fichiers temporaires lisibles par tous, et le chmod ACL qu'il
+# tente alors échoue sur Bazzite (« invalid mode A+user:… »).
+- name: Recharger systemd (unité utilisateur)
+  ansible.builtin.command:
+    argv:
+      - runuser
+      - -u
+      - "{{ bc250_llama_user }}"
+      - --
+      - env
+      - "XDG_RUNTIME_DIR=/run/user/{{ bc250_llama_uid }}"
+      - "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{{ bc250_llama_uid }}/bus"
+      - systemctl
+      - --user
+      - daemon-reload
+  changed_when: false
+
+- name: Redémarrer llama-server (unité utilisateur)
+  ansible.builtin.command:
+    argv:
+      - runuser
+      - -u
+      - "{{ bc250_llama_user }}"
+      - --
+      - env
+      - "XDG_RUNTIME_DIR=/run/user/{{ bc250_llama_uid }}"
+      - "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{{ bc250_llama_uid }}/bus"
+      - systemctl
+      - --user
+      - restart
+      - llama-server
+  changed_when: true
+  when: not bc250_audio_router_enabled | bool
+
+- name: Redémarrer llama-swap (unité utilisateur)
+  ansible.builtin.command:
+    argv:
+      - runuser
+      - -u
+      - "{{ bc250_llama_user }}"
+      - --
+      - env
+      - "XDG_RUNTIME_DIR=/run/user/{{ bc250_llama_uid }}"
+      - "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{{ bc250_llama_uid }}/bus"
+      - systemctl
+      - --user
+      - restart
+      - llama-swap
+  changed_when: true
+  when: bc250_audio_router_enabled | bool
+
+# SIGHUP relit la configuration sans relancer logind : un redémarrage de
+# systemd-logind peut fermer la session graphique d'une image bureau.
+- name: Recharger logind
+  ansible.builtin.command:
+    cmd: systemctl kill --signal=SIGHUP systemd-logind
+  changed_when: true
+
+# Le compte de télémétrie est bureau, pas bc250-llm : son bus utilisateur est
+# différent, donc le handler générique ci-dessus ne peut pas servir.
+- name: Recharger systemd (unité utilisateur télémétrie)
+  ansible.builtin.command:
+    argv:
+      - runuser
+      - -u
+      - "{{ bc250_temp_user }}"
+      - --
+      - env
+      - "XDG_RUNTIME_DIR=/run/user/{{ bc250_temp_uid }}"
+      - "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{{ bc250_temp_uid }}/bus"
+      - systemctl
+      - --user
+      - daemon-reload
+  changed_when: false
+
+- name: Redémarrer le minuteur de télémétrie
+  ansible.builtin.command:
+    argv:
+      - runuser
+      - -u
+      - "{{ bc250_temp_user }}"
+      - --
+      - env
+      - "XDG_RUNTIME_DIR=/run/user/{{ bc250_temp_uid }}"
+      - "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{{ bc250_temp_uid }}/bus"
+      - systemctl
+      - --user
+      - restart
+      - bc250-temp.timer
+  changed_when: true
+
+- name: Recharger systemd (serveur vocal)
+  ansible.builtin.command:
+    argv:
+      - runuser
+      - -u
+      - "{{ bc250_s2s_user }}"
+      - --
+      - env
+      - "XDG_RUNTIME_DIR=/run/user/{{ bc250_s2s_uid }}"
+      - "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{{ bc250_s2s_uid }}/bus"
+      - systemctl
+      - --user
+      - daemon-reload
+  changed_when: false
+
+- name: Redémarrer le serveur vocal
+  ansible.builtin.command:
+    argv:
+      - runuser
+      - -u
+      - "{{ bc250_s2s_user }}"
+      - --
+      - env
+      - "XDG_RUNTIME_DIR=/run/user/{{ bc250_s2s_uid }}"
+      - "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{{ bc250_s2s_uid }}/bus"
+      - systemctl
+      - --user
+      - try-restart
+      - speech-to-speech.service
+  changed_when: true
+
+- name: Redémarrer la courbe de ventilation
+  ansible.builtin.systemd:
+    name: bc250-fancurve.service
+    state: restarted
+
+- name: Redémarrer cyan-skillfish-governor-smu
+  ansible.builtin.systemd:
+    name: cyan-skillfish-governor-smu.service
+    state: restarted
