@@ -704,3 +704,34 @@ class ReconciliationEtOptimisations(unittest.TestCase):
         self.assertIn("--cache-reuse {{ bc250_prompt_cache_reuse }}", self.swap)
         self.assertIn("--spec-type ngram-mod", self.swap)
         self.assertIn("--ubatch-size {{ bc250_fast_ubatch }}", self.swap)
+
+
+class GenerationImagesZImageTurbo(unittest.TestCase):
+    """Serveur sd-server (Vulkan) + Z-Image-Turbo opt-in derrière llama-swap."""
+
+    def setUp(self) -> None:
+        self.defauts = _lire(ROLE / "defaults/main.yml")
+        self.main = _lire(ROLE / "tasks/main.yml")
+        self.image_gen = _lire(ROLE / "tasks/image_gen.yml")
+        self.swap = _lire(ROLE / "templates/llama-swap.yaml.j2")
+
+    def test_opt_in_par_defaut_et_binaire_sous_usr_local(self):
+        self.assertIn("bc250_image_gen_enabled: false", self.defauts)
+        m = re.search(r'bc250_sd_root:\s*"([^"]+)"', self.defauts)
+        self.assertIsNotNone(m)
+        self.assertTrue(m.group(1).startswith("/usr/local/"))
+
+    def test_tache_importee_et_telechargements_epingles(self):
+        self.assertIn("import_tasks: image_gen.yml", self.main)
+        self.assertIn("bc250_image_gen_enabled | bool", self.image_gen)
+        self.assertIn('tmp_dest: "{{ bc250_downloads_dir }}"', self.image_gen)
+        get_urls = self.image_gen.count("ansible.builtin.get_url:")
+        checksums = len(re.findall(r'checksum:\s*"sha256:\{\{', self.image_gen))
+        self.assertEqual(get_urls, 4)
+        self.assertEqual(checksums, get_urls)
+
+    def test_entree_llama_swap_conditionnelle_et_sans_health(self):
+        self.assertIn("{% if bc250_image_gen_enabled | bool %}", self.swap)
+        self.assertIn("Z-Image-Turbo:", self.swap)
+        self.assertIn("LD_LIBRARY_PATH={{ bc250_sd_install_dir }}", self.swap)
+        self.assertIn("checkEndpoint: /v1/models", self.swap)

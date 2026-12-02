@@ -605,6 +605,24 @@ models:
     unloadTimeout: 30
 {% endif %}
 
+{% if bc250_image_gen_enabled | bool %}
+  Z-Image-Turbo:
+    name: Z-Image-Turbo (Q4_K, Vulkan, /v1/images/generations)
+    proxy: http://127.0.0.1:${PORT}
+    cmd: >-
+      env LD_LIBRARY_PATH={{ bc250_sd_install_dir }}
+      {{ bc250_sd_bin }}
+      --listen-ip 127.0.0.1 --listen-port ${PORT}
+      --diffusion-model {{ bc250_sd_models_dir }}/{{ bc250_zimage_diffusion_file }}
+      --vae {{ bc250_sd_models_dir }}/{{ bc250_zimage_vae_file }}
+      --llm {{ bc250_sd_models_dir }}/{{ bc250_zimage_llm_file }}
+      --diffusion-fa
+      --cfg-scale 1 --steps 9 --sampling-method euler
+    checkEndpoint: /v1/models
+    ttl: {{ bc250_sd_ttl_seconds }}
+    unloadTimeout: 60
+{% endif %}
+
 
   stt-fr:
     name: Whisper large-v3-turbo (FR)

@@ -1,0 +1,84 @@
+---
+# ── Serveur de génération d'images (stable-diffusion.cpp Vulkan + Z-Image-Turbo) ──
+# Exposé derrière llama-swap dans le groupe par défaut (un seul backend lourd
+# résident à la fois sur les 16 Gio unifiés).
+- name: Serveur de génération d'images (sd-server Vulkan)
+  when:
+    - bc250_audio_router_enabled | bool
+    - bc250_image_gen_enabled | bool
+  block:
+    - name: Répertoires stable-diffusion.cpp et modèles image
+      ansible.builtin.file:
+        path: "{{ item.path }}"
+        state: directory
+        owner: "{{ item.owner }}"
+        group: "{{ item.owner }}"
+        mode: "0755"
+      loop:
+        - { path: "{{ bc250_sd_root }}", owner: root }
+        - { path: "{{ bc250_sd_install_dir }}", owner: root }
+        - { path: "{{ bc250_sd_models_dir }}", owner: "{{ bc250_llama_user }}" }
+
+    - name: Archive stable-diffusion.cpp (Vulkan) épinglée
+      ansible.builtin.get_url:
+        url: "{{ bc250_sd_url }}"
+        dest: "{{ bc250_downloads_dir }}/{{ bc250_sd_asset }}"
+        tmp_dest: "{{ bc250_downloads_dir }}"
+        checksum: "sha256:{{ bc250_sd_sha256 }}"
+        owner: root
+        group: root
+        mode: "0644"
+      when: not ansible_check_mode
+
+    - name: Extraction de sd-server (Vulkan)
+      ansible.builtin.unarchive:
+        src: "{{ bc250_downloads_dir }}/{{ bc250_sd_asset }}"
+        dest: "{{ bc250_sd_install_dir }}"
+        remote_src: true
+        creates: "{{ bc250_sd_bin }}"
+      notify: Redémarrer llama-swap (unité utilisateur)
+      when: not ansible_check_mode
+
+    - name: Droits exécutables sur sd-server
+      ansible.builtin.file:
+        path: "{{ bc250_sd_bin }}"
+        owner: root
+        group: root
+        mode: "0755"
+      when: not ansible_check_mode
+
+    - name: Modèle de diffusion Z-Image-Turbo ({{ bc250_zimage_diffusion_file }})
+      ansible.builtin.get_url:
+        url: "{{ bc250_zimage_diffusion_url }}"
+        dest: "{{ bc250_sd_models_dir }}/{{ bc250_zimage_diffusion_file }}"
+        tmp_dest: "{{ bc250_downloads_dir }}"
+        checksum: "sha256:{{ bc250_zimage_diffusion_sha256 }}"
+        owner: "{{ bc250_llama_user }}"
+        group: "{{ bc250_llama_user }}"
+        mode: "0644"
+      notify: Redémarrer llama-swap (unité utilisateur)
+      when: not ansible_check_mode
+
+    - name: VAE FLUX/Z-Image ({{ bc250_zimage_vae_file }})
+      ansible.builtin.get_url:
+        url: "{{ bc250_zimage_vae_url }}"
+        dest: "{{ bc250_sd_models_dir }}/{{ bc250_zimage_vae_file }}"
+        tmp_dest: "{{ bc250_downloads_dir }}"
+        checksum: "sha256:{{ bc250_zimage_vae_sha256 }}"
+        owner: "{{ bc250_llama_user }}"
+        group: "{{ bc250_llama_user }}"
+        mode: "0644"
+      notify: Redémarrer llama-swap (unité utilisateur)
+      when: not ansible_check_mode
+
+    - name: Encodeur texte Qwen3-4B ({{ bc250_zimage_llm_file }})
+      ansible.builtin.get_url:
+        url: "{{ bc250_zimage_llm_url }}"
+        dest: "{{ bc250_sd_models_dir }}/{{ bc250_zimage_llm_file }}"
+        tmp_dest: "{{ bc250_downloads_dir }}"
+        checksum: "sha256:{{ bc250_zimage_llm_sha256 }}"
+        owner: "{{ bc250_llama_user }}"
+        group: "{{ bc250_llama_user }}"
+        mode: "0644"
+      notify: Redémarrer llama-swap (unité utilisateur)
+      when: not ansible_check_mode

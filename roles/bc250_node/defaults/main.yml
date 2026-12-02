@@ -830,3 +830,28 @@ bc250_olala_ctx: 32768
 # rappel d'un code a 2831 tokens valide. Le preset 16k ajoute plus tot est retire.
 bc250_olala_lazy_cache: "3G"
 bc250_olala_cache_type: "q4_0"
+
+# ── Génération d'images (stable-diffusion.cpp Vulkan + Z-Image-Turbo) ────────
+# Opt-in par défaut : active ~6,24 Gio de téléchargements (Z-Image-Turbo Q4_K +
+# VAE FLUX + encodeur Qwen3-4B). Exposé derrière llama-swap dans le groupe par
+# défaut (swap exclusif avec les LLM texte et l'audio sur les 16 Gio unifiés).
+bc250_image_gen_enabled: false
+bc250_sd_version: "master-1173-95bb623"
+bc250_sd_asset: "sd-master-95bb623-bin-Linux-Ubuntu-26.04-x86_64-vulkan.zip"
+bc250_sd_url: "https://github.com/leejet/stable-diffusion.cpp/releases/download/{{ bc250_sd_version }}/{{ bc250_sd_asset }}"
+bc250_sd_sha256: "8338d2e3b24091a808519b0fa468896b45faf685f96659357bb435ea47399632"
+bc250_sd_root: "/usr/local/lib/bc250/stable-diffusion.cpp"
+bc250_sd_install_dir: "{{ bc250_sd_root }}/sd-{{ bc250_sd_version }}"
+bc250_sd_bin: "{{ bc250_sd_install_dir }}/sd-server"
+bc250_sd_models_dir: "{{ bc250_models_dir }}/image"
+bc250_sd_ttl_seconds: 300
+
+bc250_zimage_diffusion_file: "z_image_turbo-Q4_K.gguf"
+bc250_zimage_diffusion_url: "https://huggingface.co/leejet/Z-Image-Turbo-GGUF/resolve/main/z_image_turbo-Q4_K.gguf"
+bc250_zimage_diffusion_sha256: "14b375ab4f226bc5378f68f37e899ef3c2242b8541e61e2bc1aff40976086fbd"
+bc250_zimage_vae_file: "ae.safetensors"
+bc250_zimage_vae_url: "https://huggingface.co/Comfy-Org/z_image_turbo/resolve/main/split_files/vae/ae.safetensors"
+bc250_zimage_vae_sha256: "afc8e28272cd15db3919bacdb6918ce9c1ed22e96cb12c4d5ed0fba823529e38"
+bc250_zimage_llm_file: "Qwen3-4B-Instruct-2507-Q4_K_M.gguf"
+bc250_zimage_llm_url: "https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF/resolve/main/Qwen3-4B-Instruct-2507-Q4_K_M.gguf"
+bc250_zimage_llm_sha256: "3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597"

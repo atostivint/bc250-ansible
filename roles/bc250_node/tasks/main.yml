@@ -34,6 +34,10 @@
   ansible.builtin.import_tasks: clipstral.yml
   tags: [clipstral, audio, inference]
 
+- name: Serveur de génération d'images (stable-diffusion.cpp Vulkan + Z-Image-Turbo)
+  ansible.builtin.import_tasks: image_gen.yml
+  tags: [image_gen, audio, inference]
+
 - name: Serveur speech-to-speech (WebSocket Realtime pour Conduit)
   ansible.builtin.import_tasks: speech_to_speech.yml
   tags: [speech, audio]
