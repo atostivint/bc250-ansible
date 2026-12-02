@@ -799,3 +799,19 @@ class InklingEtArchitecturesExotiques(unittest.TestCase):
             self.assertIn(f"{name}:", self.swap)
         bitnet_bloc = self.swap.split("BitNet-b1.58-2B-4T-i2_s:")[1].split("unloadTimeout:")[0]
         self.assertIn("--n-gpu-layers 0", bitnet_bloc)
+
+    def test_tous_les_modeles_chat_ont_cache_reuse_et_slot_save_path(self):
+        blocks = re.split(r"(?m)(?=^  [A-Za-z0-9_{][^:\n]*:\s*$)", self.swap)
+        checked = 0
+        for blk in blocks:
+            m = re.match(r"^  ([^:\n]+):\s*$", blk, re.M)
+            if not m or "{{ bc250_llama_bin }}" not in blk:
+                continue
+            name = m.group(1).strip()
+            if name in ("Qwen3-Embedding-4B-Q4_K_M", "bge-m3-q8_0"):
+                continue
+            checked += 1
+            self.assertIn("--slot-save-path {{ bc250_slot_save_path }}", blk, msg=name)
+            if not name.startswith("rwkv7-"):
+                self.assertIn("--cache-reuse {{ bc250_prompt_cache_reuse }}", blk, msg=name)
+        self.assertGreaterEqual(checked, 25)
