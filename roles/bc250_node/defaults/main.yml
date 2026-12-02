@@ -537,6 +537,16 @@ bc250_models:
     url: "https://huggingface.co/ggml-org/bge-m3-Q8_0-GGUF/resolve/main/bge-m3-q8_0.gguf"
     sha256: "aa473d51f451a22f0fcf39ba3330c14bed38a385712b1113440f69df4047a173"
     size_gib: 0.59
+  # Bench du 02/12/2026 : hybride Mamba-2/MoE (140,9 tok/s gen, 474,6 tok/s prefill).
+  - name: "granite-4.0-h-tiny-Q4_K_M.gguf"
+    url: "https://huggingface.co/ibm-granite/granite-4.0-h-tiny-GGUF/resolve/main/granite-4.0-h-tiny-Q4_K_M.gguf"
+    sha256: "5a38b08c441ae1adbafb1d2b8a7167e0d48734d83af68b268cefea1eec553dcd"
+    size_gib: 3.94
+  # Bench du 02/12/2026 : francais natif 24B (25,8 tok/s gen, 138 tok/s prefill, 4/4 faits FR, 0 bruit).
+  - name: "mistralai_Mistral-Small-3.2-24B-Instruct-2506-IQ3_XS.gguf"
+    url: "https://huggingface.co/bartowski/mistralai_Mistral-Small-3.2-24B-Instruct-2506-GGUF/resolve/main/mistralai_Mistral-Small-3.2-24B-Instruct-2506-IQ3_XS.gguf"
+    sha256: "a473aa7ba6fe482fec25c80bd732f00a224db87a4c38abb32fc11de4d0f08b6c"
+    size_gib: 9.23
 bc250_download_models: true
 
 # ── Clipstral (Mistral Multimodal Embed 1B, CPU à la demande) ────────────────
