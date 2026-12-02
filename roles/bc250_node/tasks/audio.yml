@@ -14,8 +14,10 @@
         mode: "0755"
       loop:
         - "{{ bc250_audio_root }}"
+        - "{{ bc250_audio_cpp_dir }}"
         - "{{ bc250_audio_root }}/whisper"
         - "{{ bc250_audio_data_dir }}"
+        - "{{ bc250_audio_data_dir }}/pocket-tts/french/embeddings"
 
     - name: Archive llama-swap épinglée
       ansible.builtin.get_url:
@@ -51,9 +53,10 @@
     - name: Serveur TTS audio.cpp
       ansible.builtin.unarchive:
         src: "{{ bc250_downloads_dir }}/audio-{{ bc250_audio_cpp_version }}-bin-ubuntu-x64-vulkan-portable.tar.gz"
-        dest: "{{ bc250_audio_root }}"
+        dest: "{{ bc250_audio_cpp_dir }}"
         remote_src: true
-        creates: "{{ bc250_audio_root }}/audiocpp_server"
+        creates: "{{ bc250_audio_cpp_dir }}/audiocpp_server"
+      notify: Redémarrer llama-swap (unité utilisateur)
 
     - name: Archive whisper.cpp épinglée
       ansible.builtin.get_url:
@@ -95,6 +98,35 @@
         group: "{{ bc250_llama_user }}"
         mode: "0644"
       when: not ansible_check_mode
+
+    - name: Modèles audio étendus (STT + TTS Vulkan)
+      ansible.builtin.get_url:
+        url: "{{ item.url }}"
+        dest: "{{ bc250_audio_data_dir }}/{{ item.file }}"
+        tmp_dest: "{{ bc250_downloads_dir }}"
+        checksum: "sha256:{{ item.sha256 }}"
+        owner: "{{ bc250_llama_user }}"
+        group: "{{ bc250_llama_user }}"
+        mode: "0644"
+      loop: "{{ bc250_audio_extra_models }}"
+      notify: Redémarrer llama-swap (unité utilisateur)
+      when:
+        - not ansible_check_mode
+        - bc250_audio_extra_models_enabled | bool
+
+    - name: Voix françaises PocketTTS (embeddings)
+      ansible.builtin.get_url:
+        url: "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/main/PocketTTS-GGUF/french/embeddings/{{ item.name }}"
+        dest: "{{ bc250_audio_data_dir }}/pocket-tts/french/embeddings/{{ item.name }}"
+        tmp_dest: "{{ bc250_downloads_dir }}"
+        checksum: "sha256:{{ item.sha256 }}"
+        owner: "{{ bc250_llama_user }}"
+        group: "{{ bc250_llama_user }}"
+        mode: "0644"
+      loop: "{{ bc250_pocket_tts_fr_embeddings }}"
+      when:
+        - not ansible_check_mode
+        - bc250_audio_extra_models_enabled | bool
 
     - name: Configuration llama-swap
       ansible.builtin.template:

@@ -640,12 +640,18 @@ models:
     unloadTimeout: 30
 
   tts-fr:
-    name: Kokoro 82M - ff_siwis (FR)
-    capabilities: { in: [text], out: [audio] }
+    name: audio.cpp Vulkan (Kokoro + pack STT/TTS)
+    capabilities: { in: [text, audio], out: [audio, text] }
+{% if bc250_audio_extra_models_enabled | bool %}
+    aliases:
+{% for m in bc250_audio_extra_models %}
+      - {{ m.id }}
+{% endfor %}
+{% endif %}
     proxy: http://127.0.0.1:18081
     cmd: >-
-      env LD_LIBRARY_PATH={{ bc250_audio_root }}
-      {{ bc250_audio_root }}/audiocpp_server
+      env LD_LIBRARY_PATH={{ bc250_audio_cpp_dir }}
+      {{ bc250_audio_cpp_dir }}/audiocpp_server
       --config {{ bc250_audio_data_dir }}/kokoro-server.json
       --no-ui
     checkEndpoint: /health

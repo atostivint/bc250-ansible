@@ -12,6 +12,15 @@
       "task": "tts",
       "mode": "offline",
       "default_voice_preset": { "voice_id": "ff_siwis" }
-    }
+    }{% if bc250_audio_extra_models_enabled | bool %}{% for m in bc250_audio_extra_models %},
+    {
+      "id": {{ m.id | to_json }},
+      "family": {{ m.family | to_json }},
+      "path": {{ (bc250_audio_data_dir ~ '/' ~ m.file) | to_json }},
+      "task": {{ m.task | to_json }},
+      "mode": {{ m.mode | to_json }}{% if m.load_options is defined %},
+      "load_options": {{ m.load_options | to_json }}{% endif %}{% if m.default_voice_preset is defined %},
+      "default_voice_preset": {{ m.default_voice_preset | to_json }}{% endif %}
+    }{% endfor %}{% endif %}
   ]
 }
