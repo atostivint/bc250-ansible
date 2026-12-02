@@ -4,6 +4,19 @@ Idempotent Ansible role (`bc250_node`) and playbook to turn an **AMD BC-250** (C
 
 Pairs with [`atostivint/bc250-gateway`](https://github.com/atostivint/bc250-gateway) for smart-plug wake-on-demand, priority queuing, and idle sleep.
 
+## Easy Install with an AI Agent
+
+Open [**AGENT_INSTALL.md**](AGENT_INSTALL.md) in Claude Code, Codex, Antigravity,
+Cursor, or any agent with shell access, or paste this prompt:
+
+> Read https://raw.githubusercontent.com/atostivint/bc250-ansible/main/AGENT_INSTALL.md and follow it to install bc250-ansible on my AMD BC-250 running Bazzite. Ask me every question in its checklist before running anything. Do not invent IPs, usernames, credentials, or smart-plug details, and stop if a prerequisite is missing.
+
+The agent asks for your board's address, your Bazzite login, whether you want the
+full 33-model catalog, and whether you want the optional
+[`bc250-gateway`](https://github.com/atostivint/bc250-gateway) with off-peak
+scheduling. It then runs the playbook, reboots, and verifies `/v1/models`,
+`/v1/chat/completions`, `/v1/embeddings`, and (with the gateway) `/admin/status`.
+
 ## Features
 
 - **Unified Memory & GPU Unlock**:
@@ -31,8 +44,8 @@ Pairs with [`atostivint/bc250-gateway`](https://github.com/atostivint/bc250-gate
    cp inventory.example.yml inventory.yml
    cp group_vars/bc250.example.yml group_vars/bc250.yml
    ```
-2. Edit `inventory.yml` and `group_vars/bc250.yml` with your BC-250 IP and local Bazzite user (`bc250_desktop_user`).
-3. Run the playbook (use `--skip-tags models` to configure services without downloading ~95 GiB of GGUF weights):
+2. Edit `inventory.yml` and `group_vars/bc250.yml` with your BC-250 IP and local Bazzite user (`bc250_desktop_user`). Without a gateway, also set `bc250_keep_awake: false`.
+3. Run the playbook (use `--skip-tags models` to configure services without downloading ~200 GiB of GGUF weights):
    ```bash
    ansible-playbook -i inventory.yml playbooks/bc250-setup.yml
    ```
