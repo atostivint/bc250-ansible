@@ -32,9 +32,6 @@ bc250_memcfg_sha256: "bad02948484a6204010f2573a74cfd086e046f40df4d48bff556faf9e8
 # ── Correctif d'encodage VA-API (VCN eFusé en usine) ─────────────────────────
 bc250_vaapi_version: "v0.5.4"
 bc250_vaapi_sha256: "05244b4e3361802750f2e0a0d83897d9df5c7a6ca45411f9e81dc7dfe0aa8ce2"
-# Le module DKMS « horloge audio DP/HDMI » est déprécié sur les noyaux récents
-# et exige kernel-devel sur une image atomique : désactivé par défaut.
-bc250_vaapi_audio_fix: false
 
 # ── Emplacements ────────────────────────────────────────────────────────────
 # /var est inscriptible et persistant sur Bazzite (contrairement à /usr).
@@ -58,15 +55,8 @@ bc250_llama_bin: "{{ bc250_llama_bin_dir }}/llama-server"
 # b12591 (commit épinglé ci-dessous), sans release publiée au 20/11/2026.
 # Ce runtime est donc construit à part, comme le fork SenseNova-Loop, et ne
 # remplace pas le llama.cpp des autres modèles. Recette : docs/bc250/etat-2026-11-20.md.
-bc250_inkling_enabled: true
 bc250_inkling_commit: "29b52d398b294509746ec0a3f28948a3107c0213"
 bc250_inkling_runtime_dir: "/usr/local/lib/bc250/llama.cpp/inkling-29b52d3"
-# Mesuré le 28/11/2026 sur le routeur jetable : à contexte égal, passer l'ubatch
-# de 256 à 128 et annuler les checkpoints de contexte libère ~1,6 Gio à 64k.
-# Appliqué au preset de production désormais servi en IQ2_XXS 131k, où il
-# laisse ~2,4 Gio de marge Vulkan après chargement.
-bc250_inkling_ubatch: 128
-bc250_inkling_ctx_checkpoints: 0
 # Lot 3 (28/11) : cinq presets mesurés à 32k avec ubatch 128 et checkpoints 0.
 bc250_chat_ubatch: 128
 bc250_chat_ctx_checkpoints: 0
@@ -674,7 +664,6 @@ bc250_governor_safe_points:
 # pour les charges CPU (Olala, Whisper/Kokoro). Désactivé par défaut (décision
 # explicite requise en raison de la marge thermique partagée CPU+GPU).
 bc250_cpu_oc_enabled: false
-bc250_cpu_oc_mhz: 3700
 
 # ── Télémétrie GPU -> Home Assistant (MQTT) ────────────────────────────────
 # Capteur `sensor.bc_250_gpu_temperature`, topic retained `bc250/bc250/gpu_temp`.

@@ -224,7 +224,7 @@ class TelemetrieMqtt(unittest.TestCase):
         # valeur codée en dur contournerait bc250_temp_env_file et risquerait
         # d'écraser les identifiants.
         lignes_actives = "\n".join(
-            l for l in self.taches.splitlines() if not l.lstrip().startswith("#")
+            line for line in self.taches.splitlines() if not line.lstrip().startswith("#")
         )
         self.assertNotIn("mqtt.env", lignes_actives.replace("bc250_temp_env_file", ""))
         # Le rôle ne fait QUE statuer sur la présence du fichier : pas de slurp,
