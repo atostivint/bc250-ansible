@@ -541,6 +541,38 @@ models:
     ttl: 300
     unloadTimeout: 60
 
+  Ministral-3-8B-Instruct-2512-UD-Q4_K_XL:
+    name: Ministral 3 8B Instruct (UD-Q4_K_XL, FR natif, 32k q8_0)
+    proxy: http://127.0.0.1:${PORT}
+    cmd: >-
+      {{ bc250_llama_bin }}
+      --host 127.0.0.1 --port ${PORT}
+      --alias Ministral-3-8B-Instruct-2512-UD-Q4_K_XL
+      --model {{ bc250_models_dir }}/Ministral-3-8B-Instruct-2512-UD-Q4_K_XL.gguf
+      --ctx-size 32768 --parallel 1 --cache-ram 0
+      --cache-type-k q8_0 --cache-type-v q8_0
+      --flash-attn on --n-gpu-layers 999 --jinja
+      --ubatch-size {{ bc250_fast_ubatch }} --ctx-checkpoints {{ bc250_chat_ctx_checkpoints }}
+    checkEndpoint: /health
+    ttl: 300
+    unloadTimeout: 60
+
+  Ministral-3-14B-Instruct-2512-UD-Q4_K_XL:
+    name: Ministral 3 14B Instruct (UD-Q4_K_XL, FR natif, 32k q8_0)
+    proxy: http://127.0.0.1:${PORT}
+    cmd: >-
+      {{ bc250_llama_bin }}
+      --host 127.0.0.1 --port ${PORT}
+      --alias Ministral-3-14B-Instruct-2512-UD-Q4_K_XL
+      --model {{ bc250_models_dir }}/Ministral-3-14B-Instruct-2512-UD-Q4_K_XL.gguf
+      --ctx-size 32768 --parallel 1 --cache-ram 0
+      --cache-type-k q8_0 --cache-type-v q8_0
+      --flash-attn on --n-gpu-layers 999 --jinja
+      --ubatch-size {{ bc250_chat_ubatch }} --ctx-checkpoints {{ bc250_chat_ctx_checkpoints }}
+    checkEndpoint: /health
+    ttl: 300
+    unloadTimeout: 60
+
   bge-m3-q8_0:
     name: BGE-M3 (Q8_0, /v1/embeddings)
     proxy: http://127.0.0.1:${PORT}

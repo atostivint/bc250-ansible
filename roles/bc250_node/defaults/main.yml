@@ -549,6 +549,16 @@ bc250_models:
     url: "https://huggingface.co/bartowski/mistralai_Mistral-Small-3.2-24B-Instruct-2506-GGUF/resolve/main/mistralai_Mistral-Small-3.2-24B-Instruct-2506-IQ3_XS.gguf"
     sha256: "a473aa7ba6fe482fec25c80bd732f00a224db87a4c38abb32fc11de4d0f08b6c"
     size_gib: 9.23
+  # Bench du 02/12/2026 : Ministral 3 8B FR natif (48,7 tok/s gen, 454 tok/s prefill, 4/4 faits FR, 0 bruit, 32k q8_0).
+  - name: "Ministral-3-8B-Instruct-2512-UD-Q4_K_XL.gguf"
+    url: "https://huggingface.co/unsloth/Ministral-3-8B-Instruct-2512-GGUF/resolve/main/Ministral-3-8B-Instruct-2512-UD-Q4_K_XL.gguf"
+    sha256: "186230396b630ebd43fbc3bf8c14def57033c53ae0a43d0f52d11e87ff60f4eb"
+    size_gib: 4.92
+  # Bench du 02/12/2026 : Ministral 3 14B FR natif (31,2 tok/s gen, 268 tok/s prefill, 4/4 faits FR, 0 bruit, 32k q8_0).
+  - name: "Ministral-3-14B-Instruct-2512-UD-Q4_K_XL.gguf"
+    url: "https://huggingface.co/unsloth/Ministral-3-14B-Instruct-2512-GGUF/resolve/main/Ministral-3-14B-Instruct-2512-UD-Q4_K_XL.gguf"
+    sha256: "70b28fa330d8b4231f772ae557badabe68a648db1d9c6c9d509a1cde4df39a6e"
+    size_gib: 7.79
 bc250_download_models: true
 
 # ── Clipstral (Mistral Multimodal Embed 1B, CPU à la demande) ────────────────
