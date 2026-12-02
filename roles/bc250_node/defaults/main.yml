@@ -22,8 +22,8 @@
 # mode routeur, son proxy échoue (HTTP 500 « Could not establish connection »)
 # même quand le domaine SELinux du service est correct.
 # Pour monter de version : changer les deux lignes (tag + sha256) ensemble.
-bc250_llama_version: "b12870"
-bc250_llama_sha256: "a572bb330e1a3cd617648a5d76f9691af2a222a93f9deee7415a8a5d5cbb4cb9"
+bc250_llama_version: "b12931"
+bc250_llama_sha256: "d537f88bfa1118837ca27cd73d5e6e2db3497133425b080376e24352a25e2b08"
 
 # ── bc250_memcfg (split RAM/VRAM, écrit dans le CMOS, BIOS stock accepté) ────
 bc250_memcfg_version: "v0.1"
@@ -559,6 +559,23 @@ bc250_models:
     url: "https://huggingface.co/unsloth/Ministral-3-14B-Instruct-2512-GGUF/resolve/main/Ministral-3-14B-Instruct-2512-UD-Q4_K_XL.gguf"
     sha256: "70b28fa330d8b4231f772ae557badabe68a648db1d9c6c9d509a1cde4df39a6e"
     size_gib: 7.79
+  # Architectures exotiques (02/12/2026) : RNN pur, hybrides Mamba-2 + Attention, ternaire 1.58-bit.
+  - name: "rwkv7-g1h-7.2b-20260710-ctx10240.i1-Q6_K.gguf"
+    url: "https://huggingface.co/RemySkye/rwkv7-g1h-7.2b-i1-GGUF/resolve/main/rwkv7-g1h-7.2b-20260710-ctx10240.i1-Q6_K.gguf"
+    sha256: "5457ddd1c2c705db450f3b589c027938ee913d01c286c1b1b4d53999a644d21a"
+    size_gib: 5.81
+  - name: "Falcon-H1-7B-Instruct-Q6_K.gguf"
+    url: "https://huggingface.co/tiiuae/Falcon-H1-7B-Instruct-GGUF/resolve/main/Falcon-H1-7B-Instruct-Q6_K.gguf"
+    sha256: "7a22361bc33f774be0cdc92f89cbf68ffd8cf05d20e3fa44dd636ce1412ff061"
+    size_gib: 5.80
+  - name: "nvidia_NVIDIA-Nemotron-Nano-9B-v2-Q4_K_M.gguf"
+    url: "https://huggingface.co/bartowski/nvidia_NVIDIA-Nemotron-Nano-9B-v2-GGUF/resolve/main/nvidia_NVIDIA-Nemotron-Nano-9B-v2-Q4_K_M.gguf"
+    sha256: "be84528231457f766a35612386e2638d9af10beb10a9d8d23f0cc73c20818da7"
+    size_gib: 6.08
+  - name: "BitNet-b1.58-2B-4T-i2_s.gguf"
+    url: "https://huggingface.co/microsoft/bitnet-b1.58-2B-4T-gguf/resolve/main/ggml-model-i2_s.gguf"
+    sha256: "4221b252fdd5fd25e15847adfeb5ee88886506ba50b8a34548374492884c2162"
+    size_gib: 1.11
 bc250_download_models: true
 
 # ── Clipstral (Mistral Multimodal Embed 1B, CPU à la demande) ────────────────

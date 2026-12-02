@@ -771,3 +771,31 @@ class PackAudioEtendu(unittest.TestCase):
         self.assertIn("bc250_audio_extra_models", self.kokoro)
         self.assertIn("aliases:", self.swap)
         self.assertIn("{% for m in bc250_audio_extra_models %}", self.swap)
+
+
+class InklingEtArchitecturesExotiques(unittest.TestCase):
+    """Inkling 2 Mini optimisé (b12931 + 2 quants + cache) et architectures exotiques."""
+
+    def setUp(self) -> None:
+        self.defauts = _lire(ROLE / "defaults/main.yml")
+        self.swap = _lire(ROLE / "templates/llama-swap.yaml.j2")
+
+    def test_inkling_deux_quants_et_cache_prompt_amont(self):
+        self.assertIn('bc250_llama_version: "b12931"', self.defauts)
+        for alias in ("Inkling-2-Mini-UD-IQ2_XXS:", "Inkling-2-Mini-UD-IQ3_XXS:"):
+            self.assertIn(alias, self.swap)
+            bloc = self.swap.split(alias)[1].split("unloadTimeout:")[0]
+            self.assertIn("{{ bc250_llama_bin }}", bloc)
+            self.assertIn("--cache-reuse {{ bc250_prompt_cache_reuse }}", bloc)
+
+    def test_architectures_exotiques_catalogue_et_routeur(self):
+        for name in (
+            "rwkv7-g1h-7.2b-20260710-ctx10240.i1-Q6_K",
+            "Falcon-H1-7B-Instruct-Q6_K",
+            "nvidia_NVIDIA-Nemotron-Nano-9B-v2-Q4_K_M",
+            "BitNet-b1.58-2B-4T-i2_s",
+        ):
+            self.assertIn(f'name: "{name}.gguf"', self.defauts)
+            self.assertIn(f"{name}:", self.swap)
+        bitnet_bloc = self.swap.split("BitNet-b1.58-2B-4T-i2_s:")[1].split("unloadTimeout:")[0]
+        self.assertIn("--n-gpu-layers 0", bitnet_bloc)
