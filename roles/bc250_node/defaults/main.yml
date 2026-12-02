@@ -57,6 +57,8 @@ bc250_llama_bin: "{{ bc250_llama_bin_dir }}/llama-server"
 # remplace pas le llama.cpp des autres modèles. Recette : docs/bc250/etat-2026-11-20.md.
 bc250_inkling_commit: "29b52d398b294509746ec0a3f28948a3107c0213"
 bc250_inkling_runtime_dir: "/usr/local/lib/bc250/llama.cpp/inkling-29b52d3"
+bc250_inkling_ubatch: 128
+bc250_inkling_ctx_checkpoints: 0
 # Lot 3 (28/11) : cinq presets mesurés à 32k avec ubatch 128 et checkpoints 0.
 bc250_chat_ubatch: 128
 bc250_chat_ctx_checkpoints: 0
