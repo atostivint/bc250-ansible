@@ -576,6 +576,15 @@ bc250_models:
     url: "https://huggingface.co/microsoft/bitnet-b1.58-2B-4T-gguf/resolve/main/ggml-model-i2_s.gguf"
     sha256: "4221b252fdd5fd25e15847adfeb5ee88886506ba50b8a34548374492884c2162"
     size_gib: 1.11
+  # Qwen3.8-27B GSQ-RCO IQ2_S (ISTA DASLab, 03/12/2026) : quantification
+  # non uniforme 2,75 bpw. Arch `qwen35`, 64 couches dont 16 à attention pleine
+  # (full_attention_interval=4) : le KV est ~2,3 Gio à 64k en q8_0, pas celui
+  # d'un 27B dense. 8,63 Gio de poids, sha256 = lfs.oid de l'API HuggingFace.
+  # 131072 a chargé mais a OOM-killé llama-swap en production : rester à 64k.
+  - name: "Qwen3.8-27B-GSQ-RCO-IQ2_S.gguf"
+    url: "https://huggingface.co/ISTA-DASLab/Qwen3.8-27B-GSQ-RCO-GGUF/resolve/main/Qwen3.8-27B-GSQ-RCO-IQ2_S.gguf"
+    sha256: "16c9802111aa9ef3acde465188d6d601f8db128ee3d828ad983a5caca4135ecb"
+    size_gib: 8.63
 bc250_download_models: true
 
 # ── Clipstral (Mistral Multimodal Embed 1B, CPU à la demande) ────────────────
