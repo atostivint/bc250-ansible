@@ -56,6 +56,20 @@ scheduling. It then runs the playbook, reboots, and verifies `/v1/models`,
 python3 -m unittest -v tests.test_bc250_setup
 ```
 
+## Banc d'un nouveau modèle
+
+Tout ajout au catalogue passe par le banc de production avant d'être annoncé :
+
+```bash
+python3 scripts/bench_modele.py <id_du_modele> --out /tmp/bench-<id>.json
+```
+
+Le script utilise le preset déjà appliqué sur la carte, mesure trois générations
+fixes, le prefill, la mémoire consommée, puis le tool call, le français et le JSON
+strict. Il pose et rend le `keep-awake` si celui-ci n'était pas déjà actif.
+Recopier les chiffres dans le commentaire de `bc250_models` et dans
+`docs/bc250/etat-<date>.md` du dépôt parent.
+
 ## License
 
 [MIT](LICENSE)
