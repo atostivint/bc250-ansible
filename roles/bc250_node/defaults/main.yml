@@ -22,8 +22,12 @@
 # mode routeur, son proxy échoue (HTTP 500 « Could not establish connection »)
 # même quand le domaine SELinux du service est correct.
 # Pour monter de version : changer les deux lignes (tag + sha256) ensemble.
-bc250_llama_version: "b12931"
-bc250_llama_sha256: "d537f88bfa1118837ca27cd73d5e6e2db3497133425b080376e24352a25e2b08"
+# b12977 (2026-12-04) ajoute le tokenizer Qwen4 : b12931 connaissait l'arch
+# `qwen4exp` mais refusait le GGUF avec `unknown pre-tokenizer type: 'qwen4'`.
+# Banc du 04/12 valide sur ce tag : Qwen4-35B-A3B-UD-IQ1_S à 32k, médiane
+# 56,0 tok/s sur 3×256 jetons et prefill 354 tok/s à 7,7k.
+bc250_llama_version: "b12977"
+bc250_llama_sha256: "0c594d3959fc30b3bec61f7a6a488552bc78d97f3793ebd9e96400a4c168381a"
 
 # ── bc250_memcfg (split RAM/VRAM, écrit dans le CMOS, BIOS stock accepté) ────
 bc250_memcfg_version: "v0.1"
@@ -272,6 +276,18 @@ bc250_router_presets:
     mmproj: "/var/lib/bc250/models/mmproj-Qwen2.5-VL-7B-Instruct-f16.gguf"
     c: 32768
     parallel: 1
+  # Qwen4-35B-A3B (04/12/2026) : MoE 35B / ~3,8B actifs + table PLE de 20B
+  # paramètres maintenue sur SSD. Les poids IQ1_S tiennent dans 16 Gio, mais
+  # `MemAvailable` est descendu à 184 Mio pendant le banc : rester à 32k et
+  # parallel 1, KV q4_0, table CPU. Ne pas monter le contexte sans nouvelle mesure.
+  Qwen4-35B-A3B-UD-IQ1_S:
+    c: 32768
+    parallel: 1
+    cache-type-k: q4_0
+    cache-type-v: q4_0
+    load-mode: mmap
+    lazy-mode: on
+    override-tensor: per_layer_token_embd=CPU
 
 # Modèle actif — utilisé UNIQUEMENT si bc250_router_mode est false.
 # Abliterated : gpt-oss-20b « NEOPlus » IQ4_NL (DavidAU), même architecture que
@@ -589,6 +605,20 @@ bc250_models:
     url: "https://huggingface.co/ISTA-DASLab/Qwen3.8-27B-GSQ-RCO-GGUF/resolve/main/Qwen3.8-27B-GSQ-RCO-IQ2_S.gguf"
     sha256: "16c9802111aa9ef3acde465188d6d601f8db128ee3d828ad983a5caca4135ecb"
     size_gib: 8.63
+  # Qwen4-35B-A3B UD-IQ1_S (04/12/2026) : GGUF en deux fichiers, le second
+  # contenant la table PLE de 20B paramètres lue à la demande depuis le SSD.
+  # Arch `qwen4exp` supportée par b12977 (b12931 refusait le tokenizer).
+  # Banc 04/12 à 32k : 63,0 / 56,0 / 41,5 tok/s sur 3×256 jetons (médiane
+  # 56,0), prefill 354 tok/s à 7 711 jetons, code rappelé, tool call, JSON
+  # strict et français valides ; MemAvailable minimal 184 Mio, d'où 32k.
+  - name: "Qwen4-35B-A3B-UD-IQ1_S-00001-of-00002.gguf"
+    url: "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/main/UD-IQ1_S/Qwen4-35B-A3B-UD-IQ1_S-00001-of-00002.gguf"
+    sha256: "83f6df72874c45d9340bb44a4de493a20484422035cb1c9b25cbf36d807a9a96"
+    size_gib: 9.08
+  - name: "Qwen4-35B-A3B-UD-IQ1_S-00002-of-00002.gguf"
+    url: "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/main/UD-IQ1_S/Qwen4-35B-A3B-UD-IQ1_S-00002-of-00002.gguf"
+    sha256: "419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4"
+    size_gib: 10.73
 bc250_download_models: true
 
 # ── Clipstral (Mistral Multimodal Embed 1B, CPU à la demande) ────────────────
