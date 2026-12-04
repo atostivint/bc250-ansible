@@ -774,14 +774,14 @@ class PackAudioEtendu(unittest.TestCase):
 
 
 class InklingEtArchitecturesExotiques(unittest.TestCase):
-    """Inkling 2 Mini optimisé (b12931 + 2 quants + cache) et architectures exotiques."""
+    """Inkling 2 Mini et architectures exotiques, binaire b12977 (Qwen4 inclus)."""
 
     def setUp(self) -> None:
         self.defauts = _lire(ROLE / "defaults/main.yml")
         self.swap = _lire(ROLE / "templates/llama-swap.yaml.j2")
 
     def test_inkling_deux_quants_et_cache_prompt_amont(self):
-        self.assertIn('bc250_llama_version: "b12931"', self.defauts)
+        self.assertIn('bc250_llama_version: "b12977"', self.defauts)
         for alias in ("Inkling-2-Mini-UD-IQ2_XXS:", "Inkling-2-Mini-UD-IQ3_XXS:"):
             self.assertIn(alias, self.swap)
             bloc = self.swap.split(alias)[1].split("unloadTimeout:")[0]
@@ -815,3 +815,51 @@ class InklingEtArchitecturesExotiques(unittest.TestCase):
             if not name.startswith("rwkv7-"):
                 self.assertIn("--cache-reuse {{ bc250_prompt_cache_reuse }}", blk, msg=name)
         self.assertGreaterEqual(checked, 25)
+
+
+class Qwen4Promotion32k(unittest.TestCase):
+    """Qwen4-35B-A3B IQ1_S servi à 32k avec la table PLE sur SSD."""
+
+    def setUp(self) -> None:
+        self.defauts = _lire(ROLE / "defaults/main.yml")
+        self.swap = _lire(ROLE / "templates/llama-swap.yaml.j2")
+
+    def test_binaire_avec_tokenizer_qwen4(self):
+        self.assertIn('bc250_llama_version: "b12977"', self.defauts)
+        self.assertIn(
+            'bc250_llama_sha256: "0c594d3959fc30b3bec61f7a6a488552bc78d97f3793ebd9e96400a4c168381a"',
+            self.defauts,
+        )
+
+    def test_deux_shards_catalogues_avec_leurs_oid(self):
+        for name, oid in (
+            (
+                "Qwen4-35B-A3B-UD-IQ1_S-00001-of-00002.gguf",
+                "83f6df72874c45d9340bb44a4de493a20484422035cb1c9b25cbf36d807a9a96",
+            ),
+            (
+                "Qwen4-35B-A3B-UD-IQ1_S-00002-of-00002.gguf",
+                "419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4",
+            ),
+        ):
+            self.assertIn(f'name: "{name}"', self.defauts)
+            self.assertIn(f'sha256: "{oid}"', self.defauts)
+
+    def test_preset_llama_swap_32k_ple_cpu(self):
+        alias = "Qwen4-35B-A3B-UD-IQ1_S:"
+        self.assertIn(alias, self.swap)
+        bloc = self.swap.split(alias)[1].split("unloadTimeout:")[0]
+        for arg in (
+            "--ctx-size 32768",
+            "--parallel 1",
+            "--cache-type-k q4_0",
+            "--cache-type-v q4_0",
+            "--load-mode mmap",
+            "--lazy-mode on",
+            "--override-tensor per_layer_token_embd=CPU",
+            "-00001-of-00002.gguf",
+        ):
+            self.assertIn(arg, bloc)
+
+    def test_preset_routeur_natif_reste_a_32k(self):
+        self.assertIn("  Qwen4-35B-A3B-UD-IQ1_S:\n    c: 32768\n", self.defauts)

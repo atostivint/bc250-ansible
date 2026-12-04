@@ -329,6 +329,23 @@ models:
     ttl: 300
     unloadTimeout: 60
 
+  Qwen4-35B-A3B-UD-IQ1_S:
+    name: Qwen4-35B-A3B (IQ1_S, 32k, PLE sur SSD)
+    proxy: http://127.0.0.1:${PORT}
+    cmd: >-
+      {{ bc250_llama_bin }}
+      --host 127.0.0.1 --port ${PORT}
+      --alias Qwen4-35B-A3B-UD-IQ1_S
+      --model {{ bc250_models_dir }}/Qwen4-35B-A3B-UD-IQ1_S-00001-of-00002.gguf
+      --ctx-size 32768 --parallel 1 --cache-ram 0
+      --ubatch-size {{ bc250_chat_ubatch }} --ctx-checkpoints {{ bc250_chat_ctx_checkpoints }}
+      --cache-type-k q4_0 --cache-type-v q4_0
+      --load-mode mmap --lazy-mode on --override-tensor per_layer_token_embd=CPU
+      --flash-attn on --n-gpu-layers 999 --jinja{% if bc250_spec_ngram_enabled | bool %} --spec-type ngram-mod{% endif %}{% if bc250_prompt_cache_reuse | int > 0 %} --cache-reuse {{ bc250_prompt_cache_reuse }}{% endif %}{% if bc250_slot_save_path | length > 0 %} --slot-save-path {{ bc250_slot_save_path }}{% endif %} 
+    checkEndpoint: /health
+    ttl: 300
+    unloadTimeout: 60
+
   Spark-X2.6-4B-Q4_K_M:
     name: Spark-X2.6-4B (Q4_K_M)
     proxy: http://127.0.0.1:${PORT}
