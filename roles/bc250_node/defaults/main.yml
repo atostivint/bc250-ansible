@@ -703,8 +703,8 @@ bc250_kernel_forbidden:
 # tient la consigne avec le régime MINIMAL : ~875 tr/min au repos pour 65-70 °C,
 # et 100 % au-delà de 88 °C. Voir tasks/cooling.yml.
 bc250_fan_curve_enabled: true
-# Consigne relevée pour tenir 2000 MHz avec marge thermique (pâte changée,
-# bruit toléré par l'opérateur).
+# Consigne maintenue à 65 °C après le retour au plafond 1850 MHz du 05/12 :
+# la courbe n'est pas le levier des pics (ventilateur déjà à 100 % avant 90 °C).
 bc250_fan_target_c: 65.0
 # Plancher PWM (0-255) : 130 ≈ 51 % pour éviter les pics près du throttle 85 °C.
 bc250_fan_floor: 130
@@ -717,17 +717,18 @@ bc250_thermal_guard_enabled: true
 bc250_thermal_guard_throttle_c: 90
 bc250_thermal_guard_release_c: 80
 bc250_thermal_guard_min_mhz: 1000
-bc250_thermal_guard_max_mhz: 2000
+bc250_thermal_guard_max_mhz: 1850
 bc250_thermal_guard_safe_mhz: 1200
 bc250_thermal_guard_interval: 15
 
 # ── Gouverneur GPU SMU (cyan-skillfish-governor-smu) et OC CPU opt-in ───────
 # Table fréquence/tension mesurée sur la carte (relevée le 01/12/2026) :
-# plafond relevé à 2000 MHz @ 960 mV après banc thermique (< 80 °C en charge),
-# throttle à 85 °C / reprise à 75 °C.
+# plafond ramené de 2000 à 1850 MHz @ 930 mV le 05/12/2026 (48 throttles en
+# une journée, pics à 101 °C ; le banc du 01/12 à 2000 MHz ne montrait que
+# 75-80 °C en charge soutenue). Throttle à 85 °C / reprise à 75 °C.
 bc250_governor_managed: true
 bc250_governor_min_mhz: 1000
-bc250_governor_max_mhz: 2000
+bc250_governor_max_mhz: 1850
 bc250_governor_throttle_c: 85
 bc250_governor_recovery_c: 75
 bc250_governor_load_upper: 0.65
