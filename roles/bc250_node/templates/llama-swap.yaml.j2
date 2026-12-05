@@ -236,12 +236,16 @@ models:
   NVIDIA-Nemotron-3.5-Bolt-E4B-UD-Q4_K_XL:
     name: NVIDIA-Nemotron-3.5-Bolt-E4B (Q4_K_XL)
     proxy: http://127.0.0.1:${PORT}
+    # 2026-12-05 : parallel 2 (2 slots de 32k avec ctx 65536). Le KV total ne
+    # change pas : llama.cpp divise ctx par le nombre de slots. Hindsight envoie
+    # jusqu'a 8 appels de fond vers une passerelle qui n'admettait qu'un appel
+    # low ; deux slots servent deux appels de 32k sans cout memoire supplementaire.
     cmd: >-
       {{ bc250_llama_bin }}
       --host 127.0.0.1 --port ${PORT}
       --alias NVIDIA-Nemotron-3.5-Bolt-E4B-UD-Q4_K_XL
       --model {{ bc250_models_dir }}/NVIDIA-Nemotron-3.5-Bolt-E4B-UD-Q4_K_XL.gguf
-      --ctx-size 65536 --parallel 1 --cache-ram 0
+      --ctx-size 65536 --parallel 2 --cache-ram 0
       --ubatch-size {{ bc250_fast_ubatch }} --ctx-checkpoints {{ bc250_chat_ctx_checkpoints }}
       --cache-type-k q8_0 --cache-type-v q8_0
       --flash-attn on --n-gpu-layers 999 --jinja{% if bc250_prompt_cache_reuse | int > 0 %} --cache-reuse {{ bc250_prompt_cache_reuse }}{% endif %}{% if bc250_slot_save_path | length > 0 %} --slot-save-path {{ bc250_slot_save_path }}{% endif %} 

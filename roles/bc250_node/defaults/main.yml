@@ -363,8 +363,11 @@ bc250_models:
     sha256: "3793e1e6e2266919d6e015287221b41100175a98eddaba92e111aed3b05c93c4"
     size_gib: 1.02
   # Nemotron-3.5-Bolt-E4B : le nom commercial ne dit rien de l'arch — c'est un
-  # GGUF `gemma4` (42 couches, 2 têtes KV, key_length 512). 48,5 tok/s, 6,55 Go
-  # à 32k. Multimodal en amont (mmproj disponible) mais même limite que gemma-3.
+  # GGUF `gemma4` (42 couches, 2 têtes KV, key_length 512, natif 131072).
+  # 48,5 tok/s, 6,55 Go à 32k. 2026-12-05 : servi avec --parallel 2 et
+  # --ctx-size 65536, soit 2 slots de 32k pour la même empreinte (~8,4 Go) ;
+  # ne pas monter ctx à 128k sans mesure (KV ~12 Go avec les poids de 4,71 Go).
+  # Multimodal en amont (mmproj disponible) mais même limite que gemma-3.
   - name: "NVIDIA-Nemotron-3.5-Bolt-E4B-UD-Q4_K_XL.gguf"
     url: "https://huggingface.co/unsloth/NVIDIA-Nemotron-3.5-Bolt-E4B-GGUF/resolve/main/NVIDIA-Nemotron-3.5-Bolt-E4B-UD-Q4_K_XL.gguf"
     sha256: "84ff34f5834b929043f5ae74799e8d562d4056998f6a5923ceb44831e8ad84d6"
