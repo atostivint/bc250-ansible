@@ -4,9 +4,16 @@
 Usage :
   python3 scripts/bench_modele.py <id_du_modele> [--out rapport.json]
 
-Mesure : 3 generations fixes de 256 jetons, prefill sur ~800 jetons,
-tool call deux tours, francais, JSON strict, memoire disponible avant/apres
-chargement. Priorite basse sur la passerelle ; keep-awake pose puis rendu.
+Mesure : 3 generations fixes de 256 jetons, prefill sur ~800 jetons, tool call
+deux tours, francais, JSON strict, memoire disponible avant/apres chargement.
+Priorite basse sur la passerelle ; keep-awake pose puis rendu.
+
+Le rapport ajoute ce qui se compare d'un modele a l'autre : `load_s` (temps de
+cold swap), `median_ttft_ms` avec `prompt_ms` / `predicted_ms` par mesure (le
+TTFT est le prefill, insensible au reseau), `cache_reuse` = ratio de prefill
+entre deux appels au meme prefixe (mesure du gain `--cache-reuse 256`) et un
+snapshot `gpu` (carte DRM detectee, temperature, frequence) quand le noyau
+l'expose. La sonde DRM cherche la carte AMD par `vendor`, jamais `card0` en dur.
 
 Le ventilateur de qualite depend du format de sortie : prompts et drapeaux
 sont enregistres avec les resultats. Ne pas publier un tok/s unique.
@@ -24,6 +31,41 @@ from datetime import datetime, timezone
 GW = os.environ.get("BC250_GATEWAY", "https://bc250.blue-avior.ts.net")
 SSH = os.environ.get("BC250_SSH", "infra@100.117.29.118")
 EVICT = "LFM3-1.7B-Q4_K_M"
+
+#: Sonde distante : mémoire vive + GPU, en `clé=valeur` sur la sortie standard.
+#:
+#: Le GPU BC-250 n'est pas toujours `card0` : l'ordre d'énumération DRM dépend
+#: des pilotes chargés, et le banc lisait `gtt_used` sur une carte absente (donc
+#: un zéro silencieux). On cherche donc la première carte DRM dont le `vendor`
+#: vaut 0x1002 (AMD), puis on lit sa mémoire GTT et son hwmon amdgpu.
+#: Une mesure absente n'émet rien : le champ disparaît du rapport plutôt que de
+#: mentir avec une valeur inventée.
+PROBE = """\
+d=
+for c in /sys/class/drm/card[0-9]*/device; do
+  [ -r "$c/vendor" ] || continue
+  [ "$(cat "$c/vendor" 2>/dev/null)" = "0x1002" ] || continue
+  d=$c
+  break
+done
+awk '/MemAvailable/{print "avail_mib=" int($2/1024)}' /proc/meminfo
+[ -n "$d" ] || exit 0
+echo "card=$(basename "$(dirname "$d")")"
+[ -r "$d/mem_info_gtt_used" ] && echo "gtt_used=$(cat "$d/mem_info_gtt_used")"
+for h in "$d"/hwmon/hwmon*; do
+  [ -r "$h/temp1_input" ] && { echo "gpu_temp_milli=$(cat "$h/temp1_input")"; break; }
+done
+f=
+for h in "$d"/hwmon/hwmon*; do
+  [ -r "$h/freq1_input" ] && { f=$(( $(cat "$h/freq1_input") / 1000000 )); break; }
+done
+if [ -n "$f" ]; then
+  echo "gpu_sclk_mhz=$f"
+elif [ -r "$d/pp_dpm_sclk" ]; then
+  echo "gpu_sclk_mhz=$(awk '/\\*/{print $2+0; exit}' "$d/pp_dpm_sclk")"
+fi
+"""
+
 SYSTEM = {"role": "system", "content": "Tu réponds en français. Sois bref et précis."}
 SPEED_USER = (
     "Écris un paragraphe de français sur la quantification des modèles de langage."
@@ -48,12 +90,21 @@ EN_WORDS = {"the", "is", "in", "of", "and", "a", "to", "for", "it", "city",
             "tower", "eiffel", "located"}
 
 
-def api(path, payload=None):
+def api(path, payload=None, method=None):
+    """Appel des routes `/admin/*` du routeur.
+
+    `POST` dès qu'un corps est fourni — même vide (`{}`), et c'est le cas de
+    `/admin/wake`, qui n'accepte que `POST` : sans corps, l'appel partait en
+    GET, le routeur répondait 405 et le modèle n'était jamais chargé. `GET`
+    reste le défaut des routes sans corps (`/admin/status`).
+    """
     data = json.dumps(payload).encode() if payload is not None else None
+    if method is None:
+        method = "POST" if data is not None else "GET"
     req = urllib.request.Request(
         GW + path, data=data,
         headers={"Content-Type": "application/json"},
-        method="POST" if data else "GET",
+        method=method,
     )
     with urllib.request.urlopen(req, timeout=60) as r:
         return json.load(r)
@@ -76,15 +127,54 @@ def generate(model, messages, max_tokens, **extra):
         return {"error": e.read().decode("utf-8", "replace")[:300]}, round(time.time() - t, 2)
 
 
-def memory():
-    cmd = "awk '/MemAvailable/{print int($2/1024)}' /proc/meminfo; " \
-          "cat /sys/class/drm/card0/device/mem_info_gtt_used 2>/dev/null || echo 0"
-    p = subprocess.run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8",
-                        SSH, cmd], capture_output=True, text=True, timeout=30, check=False)
-    parts = p.stdout.split()
-    if len(parts) < 2:
+def _as_int(value):
+    """Entier ou `None` — une mesure illisible ne casse pas tout le rapport."""
+    try:
+        return int(str(value).strip())
+    except (TypeError, ValueError):
         return None
-    return {"avail_mib": int(parts[0]), "gtt_used": int(parts[1])}
+
+
+def parse_probe(text):
+    """Lit la sortie `clé=valeur` de `PROBE`.
+
+    Renvoie `None` quand la mémoire vive manque (SSH en échec : sonde muette),
+    sinon `{"avail_mib", "gtt_used", "gpu"?}`. Le bloc `gpu` n'apparaît que si
+    au moins une mesure GPU a été lue : `card`, `temp_c` (float, °C) et
+    `sclk_mhz` (int, MHz) selon ce que le noyau expose.
+    """
+    fields = {}
+    for line in (text or "").splitlines():
+        key, sep, value = line.partition("=")
+        key, value = key.strip(), value.strip()
+        if sep and key and value:
+            fields[key] = value
+
+    avail = _as_int(fields.get("avail_mib"))
+    if avail is None:
+        return None
+
+    gpu = {}
+    if fields.get("card"):
+        gpu["card"] = fields["card"]
+    temp_milli = _as_int(fields.get("gpu_temp_milli"))
+    if temp_milli is not None:
+        gpu["temp_c"] = round(temp_milli / 1000, 1)
+    sclk = _as_int(fields.get("gpu_sclk_mhz"))
+    if sclk is not None:
+        gpu["sclk_mhz"] = sclk
+
+    out = {"avail_mib": avail, "gtt_used": _as_int(fields.get("gtt_used")) or 0}
+    if gpu:
+        out["gpu"] = gpu
+    return out
+
+
+def memory():
+    p = subprocess.run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8",
+                        SSH, PROBE], capture_output=True, text=True, timeout=30,
+                       check=False)
+    return parse_probe(p.stdout)
 
 
 def fr_score(text):
@@ -107,6 +197,20 @@ def content(resp):
     return (ch.get("message") or {}).get("content") or ""
 
 
+def timings(resp):
+    """Bloc `timings` de llama.cpp, aplati en durées exploitables.
+
+    `prompt_ms` = temps de traitement du préfixe, donc le TTFT de l'appel ;
+    `predicted_ms` = temps de génération. Les deux sont en millisecondes
+    mesurées côté serveur, insensibles au réseau — c'est ce qui rend le ratio
+    de cache-reuse comparable d'un run à l'autre.
+    """
+    t = (resp or {}).get("timings") or {}
+    return {k: t.get(k) for k in (
+        "prompt_n", "prompt_ms", "prompt_per_second",
+        "predicted_n", "predicted_ms", "predicted_per_second")}
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("model")
@@ -116,37 +220,60 @@ def main():
     status = api("/admin/status")
     owned = not status.get("keep_awake", False)
     if status.get("state") != "ready":
-        api("/admin/wake")
+        api("/admin/wake", {})
     if owned:
         api("/admin/keep-awake", {"enabled": True})
 
     out = {"model": args.model, "ts": datetime.now(timezone.utc).isoformat(),
            "gateway": GW, "baseline": None, "loaded": None, "speed": [],
-           "prefill": None, "tool": None, "fr": None, "json": None}
+           "prefill": None, "cache_reuse": None, "load_s": None,
+           "median_ttft_ms": None, "tool": None, "fr": None, "json": None}
     try:
         generate(EVICT, [{"role": "user", "content": "Réponds par OK."}], 8)
         out["baseline"] = memory()
 
-        r, _ = generate(args.model, [SYSTEM, {"role": "user", "content": "Réponds par OK."}], 8)
+        # Cold swap : le premier appel du modele cible paie le chargement des
+        # poids, donc l'elapsed de cet appel EST le temps de chargement.
+        r, load_s = generate(args.model, [SYSTEM, {"role": "user", "content": "Réponds par OK."}], 8)
         out["load_error"] = r.get("error")
+        out["load_s"] = load_s
         out["loaded"] = memory()
 
+        ttfts = []
         for _ in range(3):
             r, elapsed = generate(
                 args.model, [SYSTEM, {"role": "user", "content": SPEED_USER}], 256,
                 ignore_eos=True, timings_per_token=True)
-            t = r.get("timings") or {}
+            t = timings(r)
+            if t.get("prompt_ms") is not None:
+                ttfts.append(t["prompt_ms"])
             out["speed"].append({"elapsed": elapsed, "gen_tok_s": t.get("predicted_per_second"),
-                                 "tok": t.get("predicted_n"), "finish": (r.get("choices") or [{}])[0].get("finish_reason")})
+                                 "tok": t.get("predicted_n"),
+                                 "prompt_ms": t.get("prompt_ms"),
+                                 "predicted_ms": t.get("predicted_ms"),
+                                 "ttft_ms": t.get("prompt_ms"),
+                                 "finish": (r.get("choices") or [{}])[0].get("finish_reason")})
 
         filler = ("Le routeur d inference gere la memoire, la file, le cache et le contexte. ") * 45
-        r, elapsed = generate(args.model,
-                              [SYSTEM, {"role": "user", "content": filler + " Quelle est la capitale de la France ?"}],
-                              16, timings_per_token=True)
-        t = r.get("timings") or {}
+        prefix = [SYSTEM, {"role": "user", "content": filler + " Quelle est la capitale de la France ?"}]
+        r, elapsed = generate(args.model, prefix, 16, timings_per_token=True)
+        t = timings(r)
         out["prefill"] = {"elapsed": elapsed, "prompt_tok": t.get("prompt_n"),
+                          "prompt_ms": t.get("prompt_ms"), "ttft_ms": t.get("prompt_ms"),
+                          "predicted_ms": t.get("predicted_ms"),
                           "prefill_tok_s": t.get("prompt_per_second"),
                           "gen_tok_s": t.get("predicted_per_second")}
+
+        # Meme prefixe, deuxieme appel : sans cache-reuse le prefill est repaye
+        # plein tarif, avec `--cache-reuse 256` il doit s'effondrer. Le ratio
+        # first/second mesure le gain reel du banc, pas un tok/s isole.
+        r, elapsed2 = generate(args.model, prefix, 16, timings_per_token=True)
+        t2 = timings(r)
+        first_ms = t.get("prompt_ms") or round(elapsed * 1000)
+        second_ms = t2.get("prompt_ms") or round(elapsed2 * 1000)
+        out["cache_reuse"] = {"first_ms": first_ms, "second_ms": second_ms,
+                              "first_elapsed": elapsed, "second_elapsed": elapsed2,
+                              "gain": round(first_ms / second_ms, 2) if second_ms else None}
 
         r, _ = generate(args.model, [SYSTEM, {"role": "user", "content": "Quel temps fait-il à Rennes aujourd'hui ?"}],
                         512, tools=[TOOL])
@@ -176,8 +303,17 @@ def main():
 
         vals = [s["gen_tok_s"] for s in out["speed"] if s.get("gen_tok_s")]
         out["median_gen_tok_s"] = round(statistics.median(vals), 1) if vals else None
+        out["median_ttft_ms"] = round(statistics.median(ttfts), 1) if ttfts else None
         b, a = out["baseline"], out["loaded"]
         out["mem_delta_mib"] = (b["avail_mib"] - a["avail_mib"]) if b and a else None
+
+        # Snapshot GPU en fin de banc, quand la carte a travaille : temperature
+        # et frequence lues par la meme detection DRM. Bloc absent si le noyau
+        # n'expose rien — on ne fabrique pas de valeur.
+        final = memory()
+        if final and final.get("gpu"):
+            out["gpu"] = final["gpu"]
+
         out["verdict"] = {
             "gen_ok": bool(out["median_gen_tok_s"] and out["median_gen_tok_s"] >= 10),
             "tool_ok": bool(out["tool"] and out["tool"]["args_ok"] and out["tool"]["final"]),
@@ -195,7 +331,10 @@ def main():
         json.dump(out, f, ensure_ascii=False, indent=2)
     print(json.dumps({"rapport": path, "median_gen_tok_s": out.get("median_gen_tok_s"),
                       "prefill_tok_s": (out.get("prefill") or {}).get("prefill_tok_s"),
-                      "verdict": out.get("verdict")}, ensure_ascii=False))
+                      "load_s": out.get("load_s"), "ttft_ms": out.get("median_ttft_ms"),
+                      "cache_gain": (out.get("cache_reuse") or {}).get("gain"),
+                      "gpu": out.get("gpu"), "verdict": out.get("verdict")},
+                     ensure_ascii=False))
 
 
 if __name__ == "__main__":
