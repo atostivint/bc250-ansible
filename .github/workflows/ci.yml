@@ -15,7 +15,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Run bc250_node structural & security tests
-        run: python3 -m unittest -v tests.test_bc250_setup
+        run: python3 -m unittest discover -s tests -v
 
   ansible-lint:
     runs-on: ubuntu-latest

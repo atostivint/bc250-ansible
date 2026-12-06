@@ -35,7 +35,7 @@ scheduling. It then runs the playbook, reboots, and verifies `/v1/models`,
   - `bc250-speech` wrapper + narrow sudoers rule so `bc250-gateway` can start/stop `speech-to-speech.service` on demand.
 - **Security & Integrity**:
   - Every downloaded binary and GGUF weight is pinned by **SHA256**.
-  - `tests/test_bc250_setup.py` verifies all invariants (SHA256 pinning, SELinux paths, user-bus handlers, zero hardcoded secrets).
+  - `tests/` verifies all invariants (SHA256 pinning, SELinux paths, user-bus handlers, zero hardcoded secrets), split by domain: `test_atomic_and_pins.py`, `test_inference_and_presets.py`, `test_audio_and_s2s.py`, `test_telemetry.py`, `test_power_and_cooling.py`, `test_playbook.py`.
 
 ## Quick Start
 
@@ -52,9 +52,14 @@ scheduling. It then runs the playbook, reboots, and verifies `/v1/models`,
 
 ## Tests
 
+Les tests lisent le dépôt en texte : ni Ansible ni PyYAML ne sont requis.
+
 ```bash
-python3 -m unittest -v tests.test_bc250_setup
+python3 -m unittest discover -s tests -v
 ```
+
+`python3 -m unittest -v tests.test_bc250_setup` reste valable : ce module agrège
+tous les modules de domaine.
 
 ## Banc d'un nouveau modèle
 
