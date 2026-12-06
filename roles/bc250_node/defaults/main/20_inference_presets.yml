@@ -11,6 +11,35 @@ bc250_chat_ctx_checkpoints: 0
 bc250_fast_ubatch: 512
 bc250_prompt_cache_reuse: 256
 bc250_spec_ngram_enabled: true
+
+# ── Threads CPU ────────────────────────────────────────────────────────────
+# Une seule valeur pour tous les moteurs qui tournent sur le CPU : Olala
+# (`--threads`/`--threads-batch` du bloc en dur du gabarit), Clipstral et
+# Whisper (`--threads`), et BitNet (i2_s ternaire, CPU seul, via `extra_args`).
+# La carte a 6 cœurs Zen 2 : au-delà, les threads SMT se disputent le même
+# cœur et volent des cycles au thread de soumission Vulkan. Les presets du
+# llama.cpp du chat, eux, ne posent PAS `--threads` : llama-server dimensionne
+# sur les cœurs physiques, ce qui reste juste sur cette APU.
+bc250_cpu_threads: 6
+
+# ── Chat 4B du routeur vocal ───────────────────────────────────────────────
+# Ubatch dédié, plus large que `bc250_chat_ubatch` (128) : ce modèle ne sert
+# que des commandes vocales courtes et un seul slot (ttl 0, jamais déchargé) ;
+# 1024 raccourcit le prefill sans consommer la marge des gros presets, absents
+# en même temps que lui. `bc250_fast_ubatch` (512) reste pour les modèles du
+# catalogue qui ont de la marge.
+bc250_audio_chat_ubatch: 1024
+
+# ── Cache de slots KV (`--slot-save-path`) ─────────────────────────────────
+# Désactivé par défaut : llama-server n'écrit les fichiers de slot que si le
+# répertoire existe ET appartient au compte du service. Pour l'activer, une
+# seule ligne suffit — le répertoire est alors créé par `tasks/dirs.yml` :
+#
+#   bc250_slot_save_path: "{{ bc250_slot_cache_dir }}"
+#
+# ⚠️ Comme la clé d'API, c'est un changement COORDONNÉ (mise à jour du
+# gabarit llama-swap + redémarrage du routeur), jamais un effet de bord.
+bc250_slot_cache_dir: "{{ bc250_base_dir }}/slot-cache"
 bc250_slot_save_path: ""
 
 # Contexte : ne s'applique plus qu'au mode MONO-MODÈLE. En mode routeur, le

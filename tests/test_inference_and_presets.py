@@ -12,7 +12,7 @@ from __future__ import annotations
 import re
 import unittest
 
-from tests._helpers import DEFAUTS, ROLE, _lire, _lire_defauts
+from tests._helpers import DEFAUTS, ROLE, _fichiers_taches, _lire, _lire_defauts
 
 #: Source de vérité des blocs `models:` de llama-swap pour le llama.cpp du chat
 #: (les moteurs spéciaux — SenseNova, Olala, Clipstral, Z-Image, STT/TTS —
@@ -399,7 +399,13 @@ class InklingEtArchitecturesExotiques(unittest.TestCase):
         # données et le gabarit ne doit pas le figer pour tout le monde.
         bitnet = entrees["BitNet-b1.58-2B-4T-i2_s"]
         self.assertEqual(bitnet["gpu_layers"], "0")
-        self.assertEqual(bitnet["extra_args"], ["--threads 6", "--threads-batch 6"])
+        self.assertEqual(
+            bitnet["extra_args"],
+            [
+                "--threads {{ bc250_cpu_threads }}",
+                "--threads-batch {{ bc250_cpu_threads }}",
+            ],
+        )
         self.assertIn("{{ m.gpu_layers | default(999) }}", self.swap)
         # Même règle pour le bloc spécial Olala (CPU, en dur) : seuls les blocs
         # standards viennent des données, donc le gabarit ne fige aucun ngl.
@@ -572,3 +578,160 @@ class EnvironnementHeriteParLlamaSwap(unittest.TestCase):
         self.assertEqual(len(cibles), 1, f"une seule tâche doit écrire {self.ENV_FILE}")
         self.assertIn(self.HANDLER_SWAP, cibles[0], "le routeur doit être relancé lui aussi")
         self.assertIn("Redémarrer llama-server (unité utilisateur)", cibles[0])
+
+
+def _boucle_swap() -> str:
+    """Segment du gabarit rendu par la boucle `bc250_swap_models`.
+
+    Entre `{% for m in bc250_swap_models %}` et son `{% endfor %}` : c'est le
+    seul endroit où les blocs llama-server sont PARAMÉTRÉS. Les moteurs
+    spéciaux (SenseNova, Olala, Clipstral, Z-Image, STT/TTS) restent écrits en
+    dur en dessous, avec leur propre ligne de commande.
+    """
+    swap = _lire(ROLE / "templates/llama-swap.yaml.j2")
+    debut = swap.index("{% for m in bc250_swap_models %}")
+    # Le `{% endfor %}` de la boucle est le seul en colonne 0 : ceux des boucles
+    # imbriquées (`m.env`, `m.extra_args`) sont en milieu de ligne.
+    return swap[debut : swap.index("\n{% endfor %}", debut)]
+
+
+#: Exceptions assumées de l'harmonisation n-gram, avec leur raison : les
+#: serveurs d'embeddings ne décodent pas, une transcription d'image ne recopie
+#: pas son prompt, et BitNet n'a que 4 096 de contexte sur CPU pour amorcer une
+#: table de n-grammes.
+SANS_NGRAM = frozenset(
+    {
+        "Qwen3-Embedding-4B-Q4_K_M",
+        "bge-m3-q8_0",
+        "LightOnOCR-3-4B-Q4_K_M",
+        "BitNet-b1.58-2B-4T-i2_s",
+    }
+)
+
+#: Modèles passés à deux slots : petits poids ou serveurs d'embeddings, donc
+#: assez de marge VRAM pour deux fenêtres simultanées.
+PARALLEL_DEUX = (
+    "LFM3-1.7B-Q4_K_M",
+    "Nanbeige4.2-3B-Q4_K_M",
+    "Spark-X2.6-4B-Q4_K_M",
+    "Qwen3-Embedding-4B-Q4_K_M",
+    "bge-m3-q8_0",
+)
+
+
+class PresetsSwapOptimises(unittest.TestCase):
+    """Observabilité, threads, ubatch dédié, n-gram et slots (TASK-006).
+
+    Quatre réglages qui étaient codés en dur (`6` threads, `1024` d'ubatch) ou
+    absents (`--metrics`, `--spec-type ngram-mod`, `--parallel 2`) passent par
+    des variables ou par les données. Ce qui est verrouillé ici est le lien
+    entre les deux : une valeur en dur dans le gabarit échappe à l'inventaire et
+    ne se règle plus sans éditer le rôle.
+    """
+
+    def setUp(self) -> None:
+        self.defauts = _lire_defauts()
+        self.swap = _lire(ROLE / "templates/llama-swap.yaml.j2")
+        self.donnees = _lire(SWAP_MODELS)
+        self.dirs = _lire(ROLE / "tasks/dirs.yml")
+        self.entrees = {str(e["id"]): e for e in _entrees_swap()}
+
+    def test_metrics_sur_tous_les_presets_de_la_boucle(self):
+        # `--metrics` = /metrics Prometheus sur chaque enfant. Sans lui, seul le
+        # routeur natif est instrumenté (cf. `bc250_llama_args`) et llama-swap
+        # reste une boîte noire pour Grafana.
+        boucle = _boucle_swap()
+        self.assertIn("--cache-ram 0 --metrics", boucle)
+        self.assertEqual(boucle.count("--metrics"), 1, "une seule ligne de commande par modèle")
+        # Hors boucle, rien : les moteurs spéciaux ne parlent pas ce protocole.
+        hors = "\n".join(
+            ligne
+            for ligne in self.swap.replace(boucle, "").splitlines()
+            if not ligne.lstrip().startswith("#")
+        )
+        self.assertNotIn("--metrics", hors)
+
+    def test_threads_cpu_tenus_par_une_variable(self):
+        self.assertRegex(self.defauts, r"bc250_cpu_threads:\s*6\b")
+        # Le gabarit (Olala, Clipstral, Whisper) et les `extra_args` de BitNet
+        # passent par la MÊME variable : un `6` en dur reviendrait à figer le
+        # nombre de cœurs de la carte dans deux fichiers.
+        motif = re.compile(r"--threads(?:-batch)?\s+(\{\{ bc250_cpu_threads \}\}|\d+)")
+        for nom, texte in (("gabarit", self.swap), ("bc250_swap_models", self.donnees)):
+            valeurs = motif.findall(texte)
+            self.assertGreaterEqual(len(valeurs), 1, f"{nom} : aucun --threads trouve")
+            for valeur in valeurs:
+                self.assertEqual(valeur, "{{ bc250_cpu_threads }}", f"{nom} : threads en dur")
+        self.assertEqual(self.swap.count("{{ bc250_cpu_threads }}"), 4)
+        self.assertEqual(self.donnees.count("{{ bc250_cpu_threads }}"), 2)
+
+    def test_ubatch_dedie_au_chat_vocal(self):
+        self.assertRegex(self.defauts, r"bc250_audio_chat_ubatch:\s*1024\b")
+        chat = self.entrees["{{ bc250_audio_chat_model }}"]
+        self.assertEqual(chat["ubatch"], "{{ bc250_audio_chat_ubatch }}")
+        self.assertNotIn("ubatch: 1024", self.donnees)
+
+    def test_spec_ngram_harmonise_sur_les_modeles_eligibles(self):
+        for ident, entree in self.entrees.items():
+            if ident in SANS_NGRAM or ident.startswith("rwkv7-"):
+                self.assertFalse(
+                    _actif(entree, "spec_ngram", defaut=False),
+                    msg=f"{ident} ne peut pas decoder en n-gram",
+                )
+                continue
+            self.assertTrue(
+                _actif(entree, "spec_ngram", defaut=False),
+                msg=f"{ident} : --spec-type ngram-mod manquant",
+            )
+        # Le flag reste dans la boucle et sous la garde globale.
+        self.assertIn(
+            "{% if m.spec_ngram | default(false) | bool and bc250_spec_ngram_enabled | bool %}"
+            " --spec-type ngram-mod{% endif %}",
+            _boucle_swap(),
+        )
+
+    def test_parallel_deux_sur_les_petits_modeles_et_embeddings(self):
+        for ident in PARALLEL_DEUX:
+            entree = self.entrees[ident]
+            self.assertEqual(str(entree["parallel"]), "2", msg=ident)
+            # `parallel` DIVISE le contexte : la fenêtre par slot vaut ctx/2, et
+            # le KV suit `ctx` (donc coût mémoire inchangé). Un slot sous 4 096
+            # tokens refuserait les documents que ces serveurs reçoivent.
+            self.assertGreaterEqual(int(str(entree["ctx"])) // 2, 4096, msg=ident)
+        self.assertIn("--ctx-size {{ m.ctx }} --parallel {{ m.parallel }}", self.swap)
+
+    def test_slot_save_path_facilement_activable(self):
+        # Une ligne suffit à activer `--slot-save-path` : pointer la variable
+        # sur le répertoire de cache du rôle, créé par `tasks/dirs.yml`.
+        self.assertIn('bc250_slot_cache_dir: "{{ bc250_base_dir }}/slot-cache"', self.defauts)
+        self.assertRegex(self.defauts, r'bc250_slot_save_path:\s*""')
+        self.assertIn('path: "{{ bc250_slot_save_path }}"', self.dirs)
+        self.assertIn("bc250_slot_save_path | length > 0", self.dirs)
+        bloc = self.dirs.split("Cache des slots KV")[1]
+        # Écrit par les llama-server enfants, donc propriété du compte du
+        # service — pas de root:root qui rendrait la sauvegarde inopérante.
+        self.assertIn('owner: "{{ bc250_llama_user }}"', bloc)
+        self.assertIn('mode: "0750"', bloc)
+        # Ce compte n'existe qu'après `inference.yml` : la tâche vérifie sa
+        # présence au lieu d'échouer le premier run.
+        self.assertIn("ansible.builtin.getent", bloc)
+        self.assertIn("bc250_slot_cache_owner.failed | default(true)", bloc)
+        # La garde du gabarit reste : sans chemin, aucun `--slot-save-path`.
+        self.assertIn(
+            "{% if m.slot_save | default(true) | bool and "
+            "bc250_slot_save_path | length > 0 %}",
+            self.swap,
+        )
+
+    def test_variables_mortes_jamais_referencees(self):
+        # `bc250_inkling_commit` et `bc250_inkling_runtime_dir` ne sont lus par
+        # aucun gabarit ni aucune tâche : le runtime Inkling est le llama.cpp du
+        # chat, pas un fork dédié (les deux entrées Inkling de
+        # `bc250_swap_models` n'ont qu'un `env`). Ils restent déclarés dans
+        # `defaults/main/00_core.yml`, hors périmètre de cette tâche : ce test
+        # empêche de les remettre en service sans le faire exprès.
+        textes = dict(_fichiers_taches())
+        textes.update({p.name: _lire(p) for p in sorted((ROLE / "templates").glob("*.j2"))})
+        for nom in ("bc250_inkling_commit", "bc250_inkling_runtime_dir"):
+            for fichier, texte in textes.items():
+                self.assertNotIn(nom, texte, msg=f"{nom} référencee dans {fichier}")
