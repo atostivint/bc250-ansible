@@ -1,0 +1,411 @@
+# ── Domaine « inférence » : modèles llama-server servis par llama-swap ──────
+#
+# Source de VÉRITÉ unique des blocs `models:` de `llama-swap.yaml.j2` écrits
+# pour le llama.cpp du chat (binaire `bc250_llama_bin`). Le gabarit boucle sur
+# cette liste (`{% for m in bc250_swap_models %}`) : il ne reste en dur dans le
+# `.j2` que les moteurs SPÉCIAUX — SenseNova-Loop, Olala, Clipstral,
+# Z-Image-Turbo, stt-fr et tts-fr — qui ont leur propre runtime et leur propre
+# ligne de commande.
+#
+# Champs (tous optionnels sauf `id`, `name`, `file`, `ctx`) :
+#   id              clé du bloc `models:` (et `--alias` du serveur)
+#   name            libellé lisible affiché par llama-swap
+#   file            fichier GGUF sous `bc250_models_dir` (un shard suffit)
+#   mmproj          projecteur multimodal, sous `bc250_models_dir` aussi
+#   ctx             `--ctx-size` (budget MESURÉ par modèle, pas une globale)
+#   parallel        `--parallel` (nombre de slots ; divise le contexte utile)
+#   ubatch          `--ubatch-size` ; absent = `bc250_fast_ubatch` (prefill
+#                   accéléré), `false` = pas de `--ubatch-size` du tout
+#   ctx_checkpoints `--ctx-checkpoints` ; absent = `bc250_chat_ctx_checkpoints`,
+#                   `false` = pas de checkpoints (modèles sans KV classique)
+#   kv_type         type KV des deux côtés (`--cache-type-k` ET `-v`)
+#   spec_ngram      ajoute `--spec-type ngram-mod` sous garde
+#                   `bc250_spec_ngram_enabled`
+#   cache_reuse     `--cache-reuse bc250_prompt_cache_reuse` (défaut : true)
+#   slot_save       `--slot-save-path` (défaut : true ; `--slot-save-path`
+#                   n'est posé que si `bc250_slot_save_path` n'est pas vide)
+#   flash_attn      `--flash-attn on` (défaut : true)
+#   gpu_layers      `--n-gpu-layers` (défaut : 999 ; 0 = CPU seul)
+#   jinja           `--jinja` (défaut : true ; les serveurs d'embeddings n'en
+#                   veulent pas)
+#   env             dict `KEY: value` rendu en préfixe `env KEY=value`
+#   extra_args      liste de fragments ajoutés à la fin de la ligne de commande
+#   ttl             `ttl:` du bloc (défaut : 300 ; 0 = jamais déchargé)
+#
+# `--host 127.0.0.1 --port ${PORT}` et `--cache-ram 0` ne sont pas paramétrables :
+# ils sont identiques pour les trente-neuf modèles et le cache RAM hôte reste
+# interdit sur 16 Go partagés (OOM après quelques appels). Le reste du bloc
+# (`proxy`, `checkEndpoint: /health`, `unloadTimeout: 60`) est fixe lui aussi.
+bc250_swap_models:
+  # Chat 4B du routeur vocal : membre du groupe `chat`, donc jamais déchargé
+  # (ttl 0) tant que llama-swap tourne. Contexte large et un seul slot : ce
+  # modèle répond aux commandes vocales, il ne sert pas d'agent.
+  - id: "{{ bc250_audio_chat_model }}"
+    name: "{{ bc250_audio_chat_model }}"
+    file: "{{ bc250_audio_chat_model }}.gguf"
+    ctx: 131072
+    parallel: 1
+    ubatch: 1024
+    kv_type: q8_0
+    ttl: 0
+
+  # ── Catalogue local des GGUF déjà présents sur la carte ───────────────────
+  # Contextes mesurés le 28/11 : 32k à 131k selon le poids ; parallel 1 pour les
+  # backends agentiques (la fenêtre utile n'est pas divisée). KV q8_0, cache-ram
+  # 0, un seul modèle texte résident à la fois (groupes swap/exclusive).
+  - id: flint-UD-IQ2_XXS
+    name: flint 39.8B-A2.5B (IQ2_XXS)
+    file: flint-UD-IQ2_XXS.gguf
+    ctx: 32768
+    parallel: 1
+    ubatch: "{{ bc250_chat_ubatch }}"
+    kv_type: q8_0
+    spec_ngram: true
+
+  - id: gpt-oss-20b-MXFP4
+    name: gpt-oss-20b (MXFP4)
+    file: gpt-oss-20b-MXFP4.gguf
+    ctx: 65536
+    parallel: 1
+    kv_type: q4_0
+    spec_ngram: true
+
+  - id: LFM2.5-24B-A2B-UD-Q3_K_XL
+    name: LFM2.5-24B-A2B (Q3_K_XL)
+    file: LFM2.5-24B-A2B-UD-Q3_K_XL.gguf
+    ctx: 49152
+    parallel: 1
+    ubatch: "{{ bc250_chat_ubatch }}"
+    kv_type: q8_0
+    spec_ngram: true
+
+  - id: LFM2-8B-A1B-Q4_K_M
+    name: LFM2-8B-A1B (Q4_K_M)
+    file: LFM2-8B-A1B-Q4_K_M.gguf
+    ctx: 65536
+    parallel: 1
+    kv_type: q8_0
+
+  # Inkling 2 Mini : runtime bouclé, arch `inkling2`. Les deux quants gardent
+  # `GGML_VK_DISABLE_HOST_VISIBLE_VIDMEM=1` : sans lui, le pilote Vulkan réserve
+  # la mémoire hôte visible et le chargement échoue sur 16 Go partagés.
+  - id: Inkling-2-Mini-UD-IQ2_XXS
+    name: Inkling 2 Mini (UD-IQ2_XXS, 131k, cache-reuse)
+    file: Inkling-2-Mini-UD-IQ2_XXS.gguf
+    ctx: 131072
+    parallel: 1
+    ubatch: "{{ bc250_inkling_ubatch }}"
+    ctx_checkpoints: "{{ bc250_inkling_ctx_checkpoints }}"
+    kv_type: q8_0
+    spec_ngram: true
+    env:
+      GGML_VK_DISABLE_HOST_VISIBLE_VIDMEM: 1
+
+  - id: Inkling-2-Mini-UD-IQ3_XXS
+    name: Inkling 2 Mini (UD-IQ3_XXS, 64k, qualite + cache-reuse)
+    file: Inkling-2-Mini-UD-IQ3_XXS.gguf
+    ctx: 65536
+    parallel: 1
+    ubatch: "{{ bc250_inkling_ubatch }}"
+    ctx_checkpoints: "{{ bc250_inkling_ctx_checkpoints }}"
+    kv_type: q8_0
+    spec_ngram: true
+    env:
+      GGML_VK_DISABLE_HOST_VISIBLE_VIDMEM: 1
+
+  - id: LFM3-1.7B-Q4_K_M
+    name: LFM3-1.7B (Q4_K_M)
+    file: LFM3-1.7B-Q4_K_M.gguf
+    ctx: 65536
+    parallel: 1
+    kv_type: q8_0
+
+  # Mellum2 12B-A2.5B : modèle de CODE du nœud (JetBrains), meilleur prefill du
+  # catalogue. Le preset .ini le laisse à 131 072 / 1 slot.
+  - id: Mellum2-12B-A2.5B-Instruct-Q4_K_M
+    name: Mellum2-12B-A2.5B-Instruct (Q4_K_M)
+    file: Mellum2-12B-A2.5B-Instruct-Q4_K_M.gguf
+    ctx: 131072
+    parallel: 1
+    kv_type: q8_0
+    spec_ngram: true
+
+  - id: Nanbeige4.2-3B-Q4_K_M
+    name: Nanbeige4.2-3B (Q4_K_M)
+    file: Nanbeige4.2-3B-Q4_K_M.gguf
+    ctx: 65536
+    parallel: 1
+    kv_type: q8_0
+
+  # 2026-12-05 : parallel 2 (2 slots de 32k avec ctx 65536). Le KV total ne
+  # change pas : llama.cpp divise ctx par le nombre de slots. Hindsight envoie
+  # jusqu'à 8 appels de fond vers une passerelle qui n'admettait qu'un appel
+  # low ; deux slots servent deux appels de 32k sans coût mémoire
+  # supplémentaire.
+  - id: NVIDIA-Nemotron-3.5-Bolt-E4B-UD-Q4_K_XL
+    name: NVIDIA-Nemotron-3.5-Bolt-E4B (Q4_K_XL)
+    file: NVIDIA-Nemotron-3.5-Bolt-E4B-UD-Q4_K_XL.gguf
+    ctx: 65536
+    parallel: 2
+    kv_type: q8_0
+
+  - id: OpenAI-20B-NEOPlus-Uncensored-IQ4_NL
+    name: OpenAI-20B NEOPlus Uncensored (IQ4_NL)
+    file: OpenAI-20B-NEOPlus-Uncensored-IQ4_NL.gguf
+    ctx: 98304
+    parallel: 1
+    kv_type: q4_0
+    spec_ngram: true
+
+  - id: Ornith-1.5-35B-A3B-IQ2_S
+    name: Ornith-1.5-35B-A3B (IQ2_S)
+    file: Ornith-1.5-35B-A3B-IQ2_S.gguf
+    ctx: 49152
+    parallel: 1
+    ubatch: "{{ bc250_chat_ubatch }}"
+    kv_type: q8_0
+    spec_ngram: true
+
+  # Vision : premier GGUF multimodal du nœud (projecteur `mmproj`).
+  - id: Qwen2.5-VL-7B-Instruct-Q4_K_M
+    name: Qwen2.5-VL-7B-Instruct (Q4_K_M + mmproj)
+    file: Qwen2.5-VL-7B-Instruct-Q4_K_M.gguf
+    mmproj: mmproj-Qwen2.5-VL-7B-Instruct-f16.gguf
+    ctx: 32768
+    parallel: 1
+    kv_type: q8_0
+
+  - id: Qwen3.6-35B-A3B-UD-IQ2_XXS
+    name: Qwen3.6-35B-A3B (IQ2_XXS)
+    file: Qwen3.6-35B-A3B-UD-IQ2_XXS.gguf
+    ctx: 131072
+    parallel: 1
+    kv_type: q8_0
+    spec_ngram: true
+
+  - id: Qwen3.8-27B-GSQ-RCO-IQ2_S
+    name: Qwen3.8-27B GSQ-RCO (IQ2_S, 64k)
+    file: Qwen3.8-27B-GSQ-RCO-IQ2_S.gguf
+    ctx: 65536
+    parallel: 1
+    ubatch: "{{ bc250_chat_ubatch }}"
+    kv_type: q8_0
+    spec_ngram: true
+
+  # Qwen4-35B-A3B : MoE 35B / ~3,8B actifs + table PLE de 20B paramètres
+  # maintenue sur SSD. Les poids IQ1_S tiennent dans 16 Gio, mais `MemAvailable`
+  # est descendu à 184 Mio pendant le banc : rester à 32k et parallel 1, KV
+  # q4_0, table CPU. Ne pas monter le contexte sans nouvelle mesure.
+  - id: Qwen4-35B-A3B-UD-IQ1_S
+    name: Qwen4-35B-A3B (IQ1_S, 32k, PLE sur SSD)
+    file: Qwen4-35B-A3B-UD-IQ1_S-00001-of-00002.gguf
+    ctx: 32768
+    parallel: 1
+    ubatch: "{{ bc250_chat_ubatch }}"
+    kv_type: q4_0
+    spec_ngram: true
+    extra_args:
+      - "--load-mode mmap"
+      - "--lazy-mode on"
+      - "--override-tensor per_layer_token_embd=CPU"
+
+  - id: Spark-X2.6-4B-Q4_K_M
+    name: Spark-X2.6-4B (Q4_K_M)
+    file: Spark-X2.6-4B-Q4_K_M.gguf
+    ctx: 131072
+    parallel: 1
+    kv_type: q8_0
+
+  - id: Ternary-Bonsai-2-27B-Q2_0
+    name: Ternary-Bonsai-2-27B (Q2_0)
+    file: Ternary-Bonsai-2-27B-Q2_0.gguf
+    ctx: 65536
+    parallel: 1
+    ubatch: "{{ bc250_chat_ubatch }}"
+    kv_type: q8_0
+
+  - id: Ternary-Bonsai-2-9B-Q2_0
+    name: Ternary-Bonsai-2-9B (Q2_0)
+    file: Ternary-Bonsai-2-9B-Q2_0.gguf
+    ctx: 32768
+    parallel: 1
+    kv_type: q8_0
+
+  - id: gemma-4-12b-it-Q4_K_M
+    name: Gemma 4 12B (Q4_K_M)
+    file: gemma-4-12b-it-Q4_K_M.gguf
+    ctx: 131072
+    parallel: 1
+    kv_type: q8_0
+    spec_ngram: true
+
+  - id: Qwen3.5-9B-Q4_K_M
+    name: Qwen3.5 9B (Q4_K_M)
+    file: Qwen3.5-9B-Q4_K_M.gguf
+    ctx: 131072
+    parallel: 1
+    kv_type: q8_0
+    spec_ngram: true
+
+  - id: Mellum2.1-12B-A2.5B-Thinking-Q4_K_M
+    name: Mellum2.1 12B A2.5B Thinking (Q4_K_M)
+    file: Mellum2.1-12B-A2.5B-Thinking-Q4_K_M.gguf
+    ctx: 131072
+    parallel: 1
+    kv_type: q8_0
+    spec_ngram: true
+
+  - id: gemma-4-26B-A4B-it-UD-Q3_K_XL
+    name: Gemma 4 26B A4B (UD-Q3_K_XL)
+    file: gemma-4-26B-A4B-it-UD-Q3_K_XL.gguf
+    ctx: 131072
+    parallel: 1
+    ubatch: "{{ bc250_chat_ubatch }}"
+    kv_type: q4_0
+    spec_ngram: true
+
+  # Veille Reddit/HF du 28/11 : Bonsai 2.5 remplace l'intérêt de Bonsai 2 sans
+  # retirer ce dernier. CCORE est spécialisé HTML/React, tool-calling non fiable.
+  - id: Ternary-Bonsai-2.5-27B-Q2_0
+    name: Ternary Bonsai 2.5 27B (Q2_0, 131k)
+    file: Ternary-Bonsai-2.5-27B-Q2_0.gguf
+    ctx: 131072
+    parallel: 1
+    kv_type: q4_0
+    spec_ngram: true
+
+  - id: ccore-web-coder-Q4_K_M
+    name: CCORE Web Coder 4B (Q4_K_M, 262k)
+    file: ccore-web-coder-Q4_K_M.gguf
+    ctx: 262144
+    parallel: 1
+    kv_type: q4_0
+    spec_ngram: true
+
+  - id: DaisyRose-27B-Q2_K_XL
+    name: DaisyRose 27B (Q2_K_XL + mmproj, 64k)
+    file: DaisyRose-27B-Q2_K_XL.gguf
+    mmproj: mmproj-DaisyRose-27B-BF16.gguf
+    ctx: 65536
+    parallel: 1
+    ubatch: "{{ bc250_chat_ubatch }}"
+    kv_type: q4_0
+
+  - id: LightOnOCR-3-4B-Q4_K_M
+    name: LightOnOCR-3 4B (Q4_K_M + mmproj)
+    file: LightOnOCR-3-4B.Q4_K_M.gguf
+    mmproj: LightOnOCR-3-4B.mmproj-bf16.gguf
+    ctx: 32768
+    parallel: 1
+    kv_type: q8_0
+
+  - id: MiniCPM-V-4.7-1B-Q8_0
+    name: MiniCPM-V 4.7 1B (Q8_0 + mmproj)
+    file: MiniCPM-V-4_7-1B-Q8_0.gguf
+    mmproj: mmproj-MiniCPM-V-4_7-1B-f16-4x.gguf
+    ctx: 65536
+    parallel: 1
+    kv_type: q8_0
+
+  # Serveurs d'EMBEDDINGS : pas de `--jinja`, pas de KV local, pas de cache de
+  # prompt ni de slot sauvegardé — d'où les trois booléens à false.
+  - id: Qwen3-Embedding-4B-Q4_K_M
+    name: Qwen3 Embedding 4B (Q4_K_M, /v1/embeddings)
+    file: Qwen3-Embedding-4B-Q4_K_M.gguf
+    ctx: 32768
+    parallel: 1
+    ctx_checkpoints: false
+    cache_reuse: false
+    slot_save: false
+    jinja: false
+    extra_args:
+      - "--embeddings"
+      - "--pooling last"
+      - "--batch-size 2048"
+
+  - id: granite-4.0-h-tiny-Q4_K_M
+    name: Granite 4.0-H Tiny (Q4_K_M, hybride Mamba-2/MoE, 32k)
+    file: granite-4.0-h-tiny-Q4_K_M.gguf
+    ctx: 32768
+    parallel: 1
+    kv_type: q8_0
+
+  - id: Mistral-Small-3.2-24B-Instruct-2506-IQ3_XS
+    name: Mistral Small 3.2 24B (IQ3_XS, FR natif, 16k q4_0)
+    file: mistralai_Mistral-Small-3.2-24B-Instruct-2506-IQ3_XS.gguf
+    ctx: 16384
+    parallel: 1
+    ubatch: "{{ bc250_chat_ubatch }}"
+    kv_type: q4_0
+    spec_ngram: true
+
+  - id: Ministral-3-8B-Instruct-2512-UD-Q4_K_XL
+    name: Ministral 3 8B Instruct (UD-Q4_K_XL, FR natif, 32k q8_0)
+    file: Ministral-3-8B-Instruct-2512-UD-Q4_K_XL.gguf
+    ctx: 32768
+    parallel: 1
+    kv_type: q8_0
+    spec_ngram: true
+
+  - id: Ministral-3-14B-Instruct-2512-UD-Q4_K_XL
+    name: Ministral 3 14B Instruct (UD-Q4_K_XL, FR natif, 32k q8_0)
+    file: Ministral-3-14B-Instruct-2512-UD-Q4_K_XL.gguf
+    ctx: 32768
+    parallel: 1
+    ubatch: "{{ bc250_chat_ubatch }}"
+    kv_type: q8_0
+    spec_ngram: true
+
+  # RWKV-7 : RNN pur, état O(1) — ni flash-attn ni cache-reuse n'ont de sens
+  # (pas de KV par token à réutiliser), mais le slot reste sauvegardable.
+  - id: rwkv7-g1h-7.2b-20260710-ctx10240.i1-Q6_K
+    name: RWKV-7 G1h 7.2B (Q6_K, RNN pur, etat O(1))
+    file: rwkv7-g1h-7.2b-20260710-ctx10240.i1-Q6_K.gguf
+    ctx: 65536
+    parallel: 1
+    ctx_checkpoints: false
+    flash_attn: false
+    cache_reuse: false
+
+  - id: Falcon-H1-7B-Instruct-Q6_K
+    name: Falcon-H1 7B Instruct (Q6_K, hybride Mamba-2 + Attention)
+    file: Falcon-H1-7B-Instruct-Q6_K.gguf
+    ctx: 65536
+    parallel: 1
+    kv_type: q8_0
+
+  - id: nvidia_NVIDIA-Nemotron-Nano-9B-v2-Q4_K_M
+    name: Nemotron-Nano-9B-v2 (Q4_K_M, hybride Mamba-2 + Attention)
+    file: nvidia_NVIDIA-Nemotron-Nano-9B-v2-Q4_K_M.gguf
+    ctx: 65536
+    parallel: 1
+    kv_type: q8_0
+
+  # BitNet : i2_s ternaire natif, CPU SEUL (les noyaux Vulkan n'existent pas) —
+  # d'où `gpu_layers: 0`, pas de flash-attn, pas de KV local ni de checkpoints.
+  - id: BitNet-b1.58-2B-4T-i2_s
+    name: BitNet b1.58 2B-4T (i2_s ternaire natif, CPU)
+    file: BitNet-b1.58-2B-4T-i2_s.gguf
+    ctx: 4096
+    parallel: 1
+    ubatch: false
+    ctx_checkpoints: false
+    flash_attn: false
+    gpu_layers: 0
+    extra_args:
+      - "--threads 6"
+      - "--threads-batch 6"
+
+  - id: bge-m3-q8_0
+    name: BGE-M3 (Q8_0, /v1/embeddings)
+    file: bge-m3-q8_0.gguf
+    ctx: 8192
+    parallel: 1
+    ctx_checkpoints: false
+    cache_reuse: false
+    slot_save: false
+    jinja: false
+    extra_args:
+      - "--embeddings"
+      - "--pooling cls"
+      - "--batch-size 2048"
