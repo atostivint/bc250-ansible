@@ -51,16 +51,8 @@ bc250_llama_root: "/usr/local/lib/bc250/llama.cpp"
 bc250_llama_bin_dir: "{{ bc250_llama_root }}/llama-{{ bc250_llama_version }}"
 bc250_llama_bin: "{{ bc250_llama_bin_dir }}/llama-server"
 
-# ── Inkling 2 Mini : runtime bouclé dédié ─────────────────────────────────────
-# L'arch `inkling2` du GGUF Unsloth stocke 24 couches PHYSIQUES et 3 passes de
-# boucle (48 visites). Les releases b125xx (b12020 compris) attendent
-# 48 couches physiques et échouent en `check_tensor_dims: blk.24.attn_q.weight
-# not found`. Le support des 24 couches + boucles est arrivé sur master après
-# b12591 (commit épinglé ci-dessous), sans release publiée au 20/11/2026.
-# Ce runtime est donc construit à part, comme le fork SenseNova-Loop, et ne
-# remplace pas le llama.cpp des autres modèles. Recette : docs/bc250/etat-2026-11-20.md.
-bc250_inkling_commit: "29b52d398b294509746ec0a3f28948a3107c0213"
-bc250_inkling_runtime_dir: "/usr/local/lib/bc250/llama.cpp/inkling-29b52d3"
+# ── Inkling 2 Mini : arch `inkling2` bouclée ─────────────────────────────────
+# Le GGUF Unsloth stocke 24 couches PHYSIQUES et 3 passes de boucle (48 visites).
 bc250_inkling_ubatch: 128
 bc250_inkling_ctx_checkpoints: 0
 
