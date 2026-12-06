@@ -33,12 +33,41 @@
   changed_when: false
   failed_when: false
 
-- name: Santé du service llama-server
+# L'unité SYSTÈME `llama-server` a été supprimée par inference.yml (elle prenait
+# le port 8080 en init_t avant l'unité utilisateur). `systemctl is-active` sans
+# `--user` ne peut donc plus répondre qu'« inactive » : le rapport annonçait un
+# service mort alors que la carte servait ses modèles. L'unité qui tient
+# réellement le port dépend du mode : `llama-swap` (routeur vocal, audio.yml)
+# quand `bc250_audio_router_enabled`, sinon `llama-server` — les deux sont des
+# unités UTILISATEUR, jointes via runuser (même motif que inference.yml/audio.yml).
+- name: Unité d'inférence à interroger selon le mode
+  ansible.builtin.set_fact:
+    bc250_service_unit: "{{ 'llama-swap' if bc250_audio_router_enabled | bool else 'llama-server' }}"
+
+- name: Santé du service d'inférence (unité utilisateur)
   ansible.builtin.command:
-    cmd: systemctl is-active llama-server
+    argv:
+      - runuser
+      - -u
+      - "{{ bc250_llama_user }}"
+      - --
+      - env
+      - "XDG_RUNTIME_DIR=/run/user/{{ bc250_llama_uid }}"
+      - "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{{ bc250_llama_uid }}/bus"
+      - systemctl
+      - --user
+      - is-active
+      - "{{ bc250_service_unit }}"
   register: bc250_service_state
   changed_when: false
   failed_when: false
+  # `bc250_llama_uid` vient de inference.yml : avec `--tags smoke` (ou tout run
+  # qui saute l'inférence) elle n'existe pas, et en `--check` l'uid vaut 0. Dans
+  # ces deux cas il n'y a pas de bus utilisateur à interroger, donc on saute —
+  # la synthèse affiche alors « inconnu » au lieu d'un faux « inactive ».
+  when:
+    - not ansible_check_mode
+    - bc250_llama_uid is defined
 
 - name: Synthèse
   ansible.builtin.debug:
@@ -49,7 +78,7 @@
       - "ttm          : {{ bc250_ttm_now.results | map(attribute='stdout', default='n/a') | join(' / ') }} (pages_limit / page_pool_size)"
       - "split CMOS   : UMA_SIZE={{ bc250_uma_current | default('n/a') }} Mo (cible {{ bc250_uma_size }})"
       - "llama.cpp    : {{ bc250_llama_version }} → {{ (bc250_llama_version_out.stdout_lines | default([]) | join(' ')) or (bc250_llama_version_out.stderr_lines | default([]) | join(' ')) or 'n/a' }}"
-      - "llama-server : {{ bc250_service_state.stdout | default('inconnu') }} sur le port {{ bc250_llama_port }}"
+      - "inférence    : {{ bc250_service_unit | default('llama-server') }} (unité utilisateur) {{ bc250_service_state.stdout | default('inconnu') }} · port {{ bc250_llama_port }}"
       - "télémétrie   : {{ 'activée' if bc250_temp_enabled | bool else 'désactivée' }} · {{ bc250_temp_interval }} · minuteur {{ ((bc250_temp_active | default({})).stdout | default('n/a')) if not ansible_check_mode else 'n/a (check)' }} fichier MQTT {{ 'présent' if (bc250_temp_env_stat is defined and bc250_temp_env_stat.stat.exists) else 'ABSENT' }}"
       - "VA-API bc250 : {{ 'pilote présent' if bc250_vainfo is defined and 'bc250' in (bc250_vainfo.stdout | default('')) else 'à vérifier' }}"
       - "redémarrage  : {{ 'REQUIS (mémoire)' if bc250_reboot_memory | default(false) | bool else 'non requis' }}"

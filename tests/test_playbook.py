@@ -4,13 +4,18 @@ La carte dort par défaut : sans réveil, `gather_facts` échoue sur un hôte
 éteint. Sans keep-awake, une extinction d'inactivité peut tomber au milieu d'un
 `rpm-ostree` ou d'un téléchargement de 100 Go. Sans relâche, la carte reste
 allumée pour rien.
+
+Le playbook se termine par le rapport du rôle (`tasks/report.yml`) : c'est la
+seule surface que l'opérateur lit vraiment, donc son check de service est
+verrouillé ici aussi — un rapport qui interroge la mauvaise unité annonce
+« service mort » sur une carte qui sert des modèles.
 """
 
 from __future__ import annotations
 
 import unittest
 
-from tests._helpers import PLAYBOOK, _lire
+from tests._helpers import PLAYBOOK, ROLE, _lire
 
 
 class PlaybookDeConfiguration(unittest.TestCase):
@@ -84,3 +89,54 @@ class KeepAwakePendantLApplication(unittest.TestCase):
     def test_desactivable_pour_une_carte_deja_allumee(self):
         self.assertRegex(self.texte, r"bc250_keep_awake \| default\(true\) \| bool")
         self.assertIn("bc250_keep_awake=false", self.texte)
+
+
+class CheckDeServiceDuRapport(unittest.TestCase):
+    """Le rapport interroge l'unité qui sert réellement le port 8080.
+
+    `inference.yml` supprime l'unité SYSTÈME `llama-server` : `systemctl
+    is-active llama-server` sans `--user` ne peut plus répondre qu'« inactive »
+    et le rapport annonçait un service mort sur une carte qui servait des
+    modèles. L'unité active est UTILISATEUR et dépend du mode : `llama-swap`
+    quand `bc250_audio_router_enabled` (routeur vocal, `audio.yml`), sinon
+    `llama-server`. Aucune de ces deux erreurs ne casse un lint ou un run : les
+    deux se voient à l'œil, dans le rapport.
+    """
+
+    def setUp(self) -> None:
+        self.rapport = _lire(ROLE / "tasks/report.yml")
+
+    def test_interroge_l_unite_utilisateur_pas_l_unite_systeme(self):
+        # L'ancienne forme (`cmd: systemctl is-active llama-server`) visait
+        # l'unité système retirée par inference.yml.
+        self.assertNotIn("cmd: systemctl is-active llama-server", self.rapport)
+        self.assertIn("--user", self.rapport)
+        self.assertIn("is-active", self.rapport)
+        # Une unité utilisateur se joint par son bus, pas par `become_user`
+        # (motif déjà imposé par inference.yml et audio.yml).
+        self.assertIn("runuser", self.rapport)
+        self.assertIn("XDG_RUNTIME_DIR=/run/user/{{ bc250_llama_uid }}", self.rapport)
+        self.assertIn("DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{{ bc250_llama_uid }}/bus", self.rapport)
+
+    def test_l_unite_depend_du_routeur_vocal(self):
+        # Sans ce ternaire, un run `bc250_audio_router_enabled=true` rapporte
+        # sur `llama-server`, que audio.yml vient justement d'arrêter.
+        self.assertIn(
+            "\"{{ 'llama-swap' if bc250_audio_router_enabled | bool else 'llama-server' }}\"",
+            self.rapport,
+        )
+        self.assertIn("bc250_service_unit", self.rapport)
+        self.assertIn("is-active\n      - \"{{ bc250_service_unit }}\"", self.rapport)
+
+    def test_la_synthese_nomme_l_unite_interrogee(self):
+        # Le libellé doit suivre la variable : « llama-server : active » quand
+        # c'est llama-swap qui tourne serait un second mensonge.
+        synthese = self.rapport.split("- name: Synthèse")[1]
+        self.assertIn("bc250_service_unit", synthese)
+        self.assertIn("bc250_service_state.stdout | default('inconnu')", synthese)
+
+    def test_le_check_est_saute_sans_bus_utilisateur(self):
+        # `bc250_llama_uid` n'existe qu'après inference.yml, et vaut 0 en
+        # `--check` : interroger /run/user/0 donnerait « inactive » à tort.
+        self.assertIn("bc250_llama_uid is defined", self.rapport)
+        self.assertIn("not ansible_check_mode", self.rapport)
