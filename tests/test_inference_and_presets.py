@@ -595,6 +595,45 @@ def _boucle_swap() -> str:
     return swap[debut : swap.index("\n{% endfor %}", debut)]
 
 
+def _bloc_ecrit_en_dur(identifiant: str) -> str:
+    """Bloc d'un moteur hors boucle, de son en-tête au modèle suivant.
+
+    Les blocs écrits en dur sont les clés de premier niveau de `models:`, donc
+    indentées de deux espaces ; le bloc s'arrête à la clé suivante de même
+    indentation (les `{% if %}` du gabarit, en colonne 0, restent dedans et sont
+    sans effet sur la recherche de drapeaux). Les lignes de commentaire sont
+    retirées : elles citent les drapeaux et fausseraient le comptage.
+    """
+    swap = _lire(ROLE / "templates/llama-swap.yaml.j2")
+    entete = re.compile(rf"^  {re.escape(identifiant)}:\n", re.MULTILINE)
+    trouve = entete.search(swap)
+    if trouve is None:
+        raise AssertionError(f"bloc introuvable dans le gabarit : {identifiant}")
+    suivant = re.compile(r"^  [A-Za-z0-9_.-]+:\s*$", re.MULTILINE)
+    fin = suivant.search(swap, trouve.end())
+    bloc = swap[trouve.start() : fin.start() if fin else len(swap)]
+    return "\n".join(
+        ligne for ligne in bloc.splitlines() if not ligne.lstrip().startswith("#")
+    )
+
+
+#: Blocs hors boucle qui lancent un `llama-server` (forks dédiés) : ils exposent
+#: /metrics comme le binaire du chat et reçoivent donc `--metrics`.
+FORKS_LLAMA_SERVER = {
+    "SenseNova-Loop-9B-abliterated-Q4_K_M": "bc250_sensenova_runtime_dir",
+    "Olala-v1.0-mini-7A1B-q5_k_m": "bc250_olala_runtime_dir",
+}
+
+#: Blocs hors boucle qui ne sont PAS des `llama-server` : un drapeau inconnu y
+#: ferait échouer le démarrage, donc `--metrics` doit rester absent.
+SERVEURS_NON_LLAMA_SERVER = {
+    "Mistral-Multimodal-Embed-1B-Q8_0": "clipstral_server.py",
+    "Z-Image-Turbo": "bc250_sd_bin",
+    "stt-fr": "whisper-server",
+    "tts-fr": "audiocpp_server",
+}
+
+
 #: Exceptions assumées de l'harmonisation n-gram, avec leur raison : les
 #: serveurs d'embeddings ne décodent pas, une transcription d'image ne recopie
 #: pas son prompt, et BitNet n'a que 4 096 de contexte sur CPU pour amorcer une
@@ -626,7 +665,9 @@ class PresetsSwapOptimises(unittest.TestCase):
     absents (`--metrics`, `--spec-type ngram-mod`, `--parallel 2`) passent par
     des variables ou par les données. Ce qui est verrouillé ici est le lien
     entre les deux : une valeur en dur dans le gabarit échappe à l'inventaire et
-    ne se règle plus sans éditer le rôle.
+    ne se règle plus sans éditer le rôle. `--metrics` suit le BINAIRE : présent
+    dans la boucle et sur les deux forks de `llama-server` écrits en dur
+    (SenseNova-Loop, Olala), absent des serveurs qui n'en sont pas.
     """
 
     def setUp(self) -> None:
@@ -643,13 +684,21 @@ class PresetsSwapOptimises(unittest.TestCase):
         boucle = _boucle_swap()
         self.assertIn("--cache-ram 0 --metrics", boucle)
         self.assertEqual(boucle.count("--metrics"), 1, "une seule ligne de commande par modèle")
-        # Hors boucle, rien : les moteurs spéciaux ne parlent pas ce protocole.
-        hors = "\n".join(
-            ligne
-            for ligne in self.swap.replace(boucle, "").splitlines()
-            if not ligne.lstrip().startswith("#")
-        )
-        self.assertNotIn("--metrics", hors)
+
+    def test_metrics_sur_les_forks_hors_boucle_et_pas_ailleurs(self):
+        # Hors boucle, le drapeau suit le BINAIRE et pas l'emplacement : les
+        # deux forks de llama-server (SenseNova-Loop, Olala) l'acceptent et
+        # l'exposent, les quatre autres serveurs (embeddings, images, STT, TTS)
+        # ne parlent pas ce protocole et rejetteraient l'option.
+        for identifiant, marqueur in FORKS_LLAMA_SERVER.items():
+            bloc = _bloc_ecrit_en_dur(identifiant)
+            self.assertIn(marqueur, bloc, f"{identifiant} : binaire attendu absent")
+            self.assertIn("--cache-ram 0 --metrics", bloc, f"{identifiant} : --metrics manquant")
+            self.assertEqual(bloc.count("--metrics"), 1, f"{identifiant} : drapeau en double")
+        for identifiant, marqueur in SERVEURS_NON_LLAMA_SERVER.items():
+            bloc = _bloc_ecrit_en_dur(identifiant)
+            self.assertIn(marqueur, bloc, f"{identifiant} : binaire attendu absent")
+            self.assertNotIn("--metrics", bloc, f"{identifiant} : pas un llama-server")
 
     def test_threads_cpu_tenus_par_une_variable(self):
         self.assertRegex(self.defauts, r"bc250_cpu_threads:\s*6\b")

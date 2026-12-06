@@ -29,11 +29,15 @@ models:
   # bas (SenseNova, Olala, Clipstral, Z-Image-Turbo, stt-fr, tts-fr) : runtimes
   # dédiés et serveurs audio n'ont pas la ligne de commande du chat.
   #
-  # `--metrics` est posé pour TOUS les enfants de la boucle : chaque
+  # `--metrics` est posé pour TOUS les enfants de la boucle, ainsi que pour les
+  # deux forks de llama-server hors boucle (SenseNova-Loop, Olala) : chaque
   # llama-server expose /metrics (compteurs de slots, tokens/s, file d'attente)
-  # que Prometheus relève par processus. Même rôle que dans
-  # `bc250_llama_args` pour le routeur natif : sans lui, llama-swap est un
-  # ensemble de boîtes noires et Grafana ne voit que le débit agrégé du routeur.
+  # que Prometheus relève par processus. Les serveurs qui ne sont PAS des
+  # llama-server (Clipstral, Z-Image-Turbo/sd-server, stt-fr/whisper,
+  # tts-fr/audiocpp) ne reçoivent pas le drapeau : leur binaire le rejetterait.
+  # Même rôle que dans `bc250_llama_args` pour le routeur natif : sans lui,
+  # llama-swap est un ensemble de boîtes noires et Grafana ne voit que le débit
+  # agrégé du routeur.
 {% for m in bc250_swap_models %}
   {{ m.id }}:
     name: {{ m.name }}
@@ -50,9 +54,10 @@ models:
     unloadTimeout: 60
 {% endfor %}
 
-  # SenseNova-Loop : runtime dédié (fork patché + noyaux Vulkan), pas le llama.cpp du chat.
-  # Non groupé : il entre dans le groupe par défaut, donc swap avec l'audio,
-  # et swap avec le chat (desormais non persistant).
+  # SenseNova-Loop : runtime dédié (fork patché de llama-server + noyaux
+  # Vulkan), donc `--metrics` comme le binaire du chat et pas comme un serveur
+  # audio. Non groupé : il entre dans le groupe par défaut, donc swap avec
+  # l'audio, et swap avec le chat (desormais non persistant).
   SenseNova-Loop-9B-abliterated-Q4_K_M:
     name: SenseNova-Loop-9B abliterated (Q4_K_M + DFlash)
     proxy: http://127.0.0.1:${PORT}
@@ -65,7 +70,7 @@ models:
       --spec-draft-model {{ bc250_models_dir }}/{{ bc250_sensenova_drafter_file }}
       --ctx-size {{ bc250_sensenova_ctx }} --parallel 1 --n-gpu-layers 99
       --ubatch-size {{ bc250_chat_ubatch }} --ctx-checkpoints {{ bc250_chat_ctx_checkpoints }}
-      --cache-ram 0 --cache-type-k q8_0 --cache-type-v q8_0
+      --cache-ram 0 --metrics --cache-type-k q8_0 --cache-type-v q8_0
       --flash-attn on --jinja
       --spec-type ngram-simple,draft-dflash --spec-ngram-simple-size-m 31
       --spec-draft-n-max 7 --spec-draft-n-ubatch 64 --spec-rollback 31
@@ -77,6 +82,8 @@ models:
   # Olala v1.0 mini (OVHai) : fork dédié, CPU seul (quantifié sur GPU => NaN).
   # Le binaire est installé à la main depuis le commit épinglé dans les defaults
   # (recette dans docs/bc250/etat-2026-11-20.md), comme le runtime SenseNova.
+  # Fork lui aussi dérivé de llama-server : `--metrics` est posé comme dans la
+  # boucle, même si le calcul est sur CPU.
   # Groupe par défaut : swap avec le chat et l'audio, un seul modèle texte à la fois.
   Olala-v1.0-mini-7A1B-q5_k_m:
     name: Olala v1.0 mini 7A1B (q5_k_m, CPU, 32k optimise)
@@ -87,7 +94,7 @@ models:
       --host 127.0.0.1 --port ${PORT}
       --alias Olala-v1.0-mini-7A1B-q5_k_m
       --model {{ bc250_models_dir }}/{{ bc250_olala_model_file }}
-      --ctx-size {{ bc250_olala_ctx }} --parallel 1 --cache-ram 0
+      --ctx-size {{ bc250_olala_ctx }} --parallel 1 --cache-ram 0 --metrics
       --n-gpu-layers 0 --flash-attn on
       --lazy-mode on --lazy-cache {{ bc250_olala_lazy_cache }}
       --cache-type-k {{ bc250_olala_cache_type }} --cache-type-v {{ bc250_olala_cache_type }} --jinja
