@@ -5,14 +5,29 @@ Runs as a short-lived job on a systemd timer. Publishing a retained discovery
 payload means Home Assistant creates the sensor by itself, no YAML edit.
 `expire_after` makes the sensor unavailable on the HA side when the board is
 asleep, instead of showing a stale value forever.
+
+The temperature is read straight from the amdgpu hwmon entries in sysfs: this
+host is Vulkan-only (no ROCm), so forking `rocm-smi` every 15 s only ever cost a
+failing process start before the very same sysfs read. The broker address comes
+from the environment or from the 0600 credentials file on the board; this file
+ships no address, no port of its own choosing beyond the MQTT default, and no
+credential.
 """
 import json
-import subprocess
+import os
 import sys
 import time
 from pathlib import Path
 
 ENV = Path.home() / ".config" / "bc250-mqtt.env"
+DRM = Path("/sys/class/drm")
+# One hwmon node per DRM card; temp1_input is the GPU "edge" temperature.
+SENSOR_GLOB = "card*/device/hwmon/hwmon*/temp1_input"
+HWMON_NAME = "name"
+PREFERRED_HWMON = "amdgpu"
+BROKER_ENV = "BC250_MQTT_BROKER"
+PORT_ENV = "BC250_MQTT_PORT"
+MQTT_PORT_DEFAULT = 1883
 NODE = "bc250"
 UID = "bc250_gpu_temp"
 STATE_TOPIC = f"bc250/{NODE}/gpu_temp"
@@ -21,8 +36,14 @@ DISCOVERY_TOPIC = f"homeassistant/sensor/{NODE}/{UID}/config"
 
 
 def load_env():
+    """KEY=value pairs of the 0600 credentials file, empty when unreadable."""
+    try:
+        content = ENV.read_text(encoding="utf-8")
+    except OSError as error:
+        print(f"credentials file unreadable: {ENV}: {error}", file=sys.stderr)
+        return {}
     cfg = {}
-    for line in ENV.read_text().splitlines():
+    for line in content.splitlines():
         line = line.strip()
         if not line or line.startswith("#") or "=" not in line:
             continue
@@ -31,33 +52,54 @@ def load_env():
     return cfg
 
 
-def read_temp():
-    """Edge temperature in C, from rocm-smi then hwmon as a fallback."""
+def _read_millidegrees(sensor):
+    """Raw hwmon value in millidegrees Celsius, None when unreadable."""
     try:
-        out = subprocess.run(
-            ["rocm-smi", "--showtemp", "--json"],
-            capture_output=True,
-            text=True,
-            timeout=15,
-        )
-        if out.returncode == 0 and out.stdout.strip():
-            data = json.loads(out.stdout)
-            devices = data if isinstance(data, list) else [data]
-            for dev in devices:
-                if not isinstance(dev, dict):
-                    continue
-                for key, value in dev.items():
-                    if "Temperature" in key and "edge" in key.lower():
-                        return round(float(value), 1)
-    except Exception:
-        pass
+        return int(sensor.read_text(encoding="utf-8").strip())
+    except (OSError, ValueError) as error:
+        print(f"unreadable sensor {sensor}: {error}", file=sys.stderr)
+        return None
 
-    for path in sorted(Path("/sys/class/drm").glob("card*/device/hwmon/hwmon*/temp1_input")):
-        try:
-            return round(int(path.read_text().strip()) / 1000.0, 1)
-        except Exception:
-            continue
+
+def _hwmon_name(sensor):
+    try:
+        return (sensor.parent / HWMON_NAME).read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+
+
+def read_temp():
+    """Edge temperature in Celsius, read from sysfs with no process forked.
+
+    The amdgpu hwmon node is tried first: its temp1_input is the GPU edge
+    temperature. Any other hwmon node exposed on the card (acp, ...) is kept as
+    a last resort so a kernel renaming its nodes does not silence the sensor.
+    """
+    sensors = sorted(DRM.glob(SENSOR_GLOB))
+    for sensor in sorted(sensors, key=lambda path: _hwmon_name(path) != PREFERRED_HWMON):
+        millidegrees = _read_millidegrees(sensor)
+        if millidegrees is not None:
+            return round(millidegrees / 1000.0, 1)
     return None
+
+
+def broker_host(cfg):
+    """Broker address from the environment, then the credentials file.
+
+    Never a default: a private address baked in here would be published in the
+    repository and would point a reinstalled board at the wrong broker.
+    """
+    return os.environ.get(BROKER_ENV) or cfg.get("MQTT_HOST")
+
+
+def broker_port(cfg):
+    """Broker port from the environment or the credentials file, 1883 if unset."""
+    raw = os.environ.get(PORT_ENV) or cfg.get("MQTT_PORT") or str(MQTT_PORT_DEFAULT)
+    try:
+        return int(raw)
+    except ValueError:
+        print(f"invalid MQTT port: {raw!r}", file=sys.stderr)
+        return None
 
 
 def discovery_payload():
@@ -85,15 +127,24 @@ def discovery_payload():
 
 def main():
     cfg = load_env()
+    host = broker_host(cfg)
+    if not host:
+        print(
+            f"no MQTT broker: export {BROKER_ENV} or set MQTT_HOST in {ENV}; "
+            "this script ships no default address",
+            file=sys.stderr,
+        )
+        return 2
+    port = broker_port(cfg)
+    if port is None:
+        return 2
+
     temp = read_temp()
     if temp is None:
         print("no temperature reading", file=sys.stderr)
         return 1
 
     import paho.mqtt.client as mqtt
-
-    host = cfg.get("MQTT_HOST", "100.127.122.74")
-    port = int(cfg.get("MQTT_PORT", "1883"))
 
     payloads = [
         (DISCOVERY_TOPIC, json.dumps(discovery_payload())),
