@@ -6,6 +6,7 @@ import argparse
 import base64
 import io
 import sys
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -15,6 +16,12 @@ from fastapi import FastAPI, HTTPException
 from PIL import Image
 from pydantic import BaseModel
 from transformers import AutoImageProcessor, AutoTokenizer
+
+# FastAPI runs sync endpoints in a thread pool, so two concurrent requests would
+# otherwise enter PyTorch CPU inference at the same time: torch would spawn its
+# own intra-op threads on top of that (oversubscription) and blow past
+# --threads. Serialize the inference section behind a single module-wide lock.
+_INFERENCE_LOCK = threading.Lock()
 
 
 class EmbedRequest(BaseModel):
@@ -83,9 +90,14 @@ def create_app(model_dir: Path, gguf_name: str, threads: int) -> FastAPI:
         vectors: list[list[float] | None] = [None] * len(raw_items)
         prompt_tokens = 0
 
-        with torch.inference_mode():
+        with _INFERENCE_LOCK, torch.inference_mode():
             if texts:
-                toks = tokenizer(texts, padding=True, return_tensors="pt")
+                toks = tokenizer(
+                    texts,
+                    padding=True,
+                    truncation=True,
+                    return_tensors="pt",
+                )
                 prompt_tokens += int(toks["attention_mask"].sum().item())
                 feats = model.get_text_features(toks.input_ids, toks.attention_mask)
                 feats = feats / feats.norm(dim=-1, keepdim=True)
