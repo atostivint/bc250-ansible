@@ -104,6 +104,10 @@
     - bc250_api_key_enabled | bool
     - not ansible_check_mode
 
+# `llama-swap` hérite de ce même fichier (EnvironmentFile dans son unité) : si
+# l'environnement change, c'est le routeur qui sert le port 8080 qu'il faut
+# relancer. Les deux handlers sont notifiés et se filtrent eux-mêmes sur
+# `bc250_audio_router_enabled`, donc un seul redémarrage a lieu.
 - name: Environnement du service (bibliothèques à côté du binaire)
   ansible.builtin.template:
     src: llama-server.env.j2
@@ -111,7 +115,9 @@
     owner: root
     group: root
     mode: "0644"
-  notify: Redémarrer llama-server (unité utilisateur)
+  notify:
+    - Redémarrer llama-server (unité utilisateur)
+    - Redémarrer llama-swap (unité utilisateur)
 
 - name: Répertoire des unités utilisateur du service
   ansible.builtin.file:
