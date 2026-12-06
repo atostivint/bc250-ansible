@@ -21,45 +21,160 @@
 # Faux « occupé » = la carte reste allumée une fenêtre de plus (quelques watts).
 # Faux « libre » = coupure en pleine écriture. Les seuils penchent donc
 # délibérément vers « occupé ».
+#
+# Ce qui est surveillé : les sessions SSH et graphiques, la charge système, la
+# puissance GPU, les écritures disque, le trafic réseau, l'activité des fichiers
+# de modèle et le CPU de TOUS les moteurs d'inférence — llama-server (natif et
+# forks), llama-swap, whisper-server, audio.cpp, stable-diffusion.cpp,
+# Clipstral et speech-to-speech. Aucun chemin ni nom de disque n'est figé ici :
+# ils viennent des variables du rôle (`bc250_models_dir`, `bc250_downloads_dir`,
+# `bc250_base_dir`) et le disque est retrouvé à l'exécution.
 
 set -uo pipefail
 
-readonly FLAG=/var/lib/bc250/keep-awake
-readonly MODELS=/var/lib/bc250/models
-readonly DOWNLOADS=/var/lib/bc250/downloads
-readonly NVME=nvme0n1
+readonly FLAG="{{ bc250_base_dir }}/keep-awake"
+readonly MODELS="{{ bc250_models_dir }}"
+readonly DOWNLOADS="{{ bc250_downloads_dir }}"
+readonly BASE="{{ bc250_base_dir }}"
 
 # Seuils — mesurés sur la carte le 10/11/2026 : au repos charge 0,12, GPU 54,7 W,
 # ~150 Kio/s d'écriture ; inférence sur un 8B : GPU 59 W et 0,8 s de CPU/s pour
 # llama-server ; jeu ou gros modèle : GPU 100 W et plus.
 readonly SESSION_CPU_US=100000   # 0,1 s de CPU/s dans une session SSH
-readonly LLAMA_CPU_US=200000     # 0,2 s de CPU/s pour llama-server (génération)
+# 0,2 s de CPU/s pour n'importe quel moteur d'inférence (génération, transcription,
+# synthèse, embeddings) : au repos tous tournent à quelques ms/s.
+readonly INFER_CPU_US=200000
 readonly LOAD_MAX=1.00           # load average 1 min
 # 65 W attrape le jeu, pas l'inférence (59 W) : celle-ci est déjà couverte par le
-# CPU de llama-server, qui est le signal net. Un seuil plus bas mangerait la
-# marge de bruit du hwmon pour rien.
+# CPU des moteurs, qui est le signal net. Un seuil plus bas mangerait la marge
+# de bruit du hwmon pour rien.
 readonly GPU_MAX_UW=65000000     # 65 W
-readonly DISK_WRITE_KB=4096      # 4 Mio/s écrits sur le NVMe
+readonly DISK_WRITE_KB=4096      # 4 Mio/s écrits sur le disque des données
 readonly NET_KB=8192             # 8 Mio/s échangés sur le réseau
 readonly RECENT_MIN=15           # fichier de modèle touché dans les 15 min
+# Jiffies par seconde, pour convertir les compteurs de /proc en µs (100 par
+# défaut : sans getconf, une division par zéro tuerait le script au lieu de le
+# faire pencher vers « occupée »).
+CLK_TCK=$(getconf CLK_TCK 2>/dev/null) || CLK_TCK=""
+[ -n "$CLK_TCK" ] || CLK_TCK=100
+readonly CLK_TCK
+
+# -- moteurs d'inférence surveillés ----------------------------------------- #
+# Un nom par moteur, sous DEUX formes : le motif de `comm` (nom du processus vu
+# par le noyau, tronqué à 15 caractères) et, pour les moteurs servis par un
+# interpréteur Python, la sous-chaîne de ligne de commande qui les identifie —
+# leur `comm` vaut `python3` pour tous, donc `comm` seul ne les distinguerait
+# pas (c'est l'équivalent d'un `pgrep -f`, restreint à ces deux motifs mis en
+# ET). Les tableaux doivent rester alignés ; `BACKEND_LABELS` ne sert qu'aux
+# messages de refus.
+readonly BACKEND_LABELS=(
+  "llama-server"      # chat : moteur natif ET forks (SenseNova, Olala)
+  "llama-swap"        # routeur : le proxy et ses enfants par modèle
+  "whisper-server"    # STT whisper.cpp (alias stt-fr)
+  "audiocpp_server"   # audio.cpp Vulkan : Kokoro + pack STT/TTS (alias tts-fr)
+  "sd-server"         # Z-Image-Turbo (stable-diffusion.cpp)
+  "clipstral_server"  # embeddings multimodaux (PyTorch CPU, servi par python)
+  "speech-to-speech"  # Conduit Local Live (point d'entrée Python du venv)
+)
+readonly BACKEND_COMM_PATTERNS=(
+  'llama-server*'
+  'llama-swap*'
+  'whisper-server*'
+  'audiocpp_server*'
+  'sd-server*'
+  'python*'
+  'python*'
+)
+readonly BACKEND_CMDLINE_PATTERNS=(
+  ''
+  ''
+  ''
+  ''
+  ''
+  'clipstral_server.py'
+  'speech-to-speech'
+)
 
 reasons=()
 
 # -- utilitaires ------------------------------------------------------------ #
-# Somme des processus d'un motif (comm), en microsecondes de CPU consommées.
-cpu_us_of() { # cpu_us_of <motif comm>
-  local pat="$1" pid comm stat
-  local total=0
+# Nom de l'appareil bloc qui porte `$1`, tel qu'il apparaît en troisième champ
+# de /proc/diskstats : on remonte du point de montage au disque parent, pour
+# que ses compteurs couvrent toutes ses partitions. Vide si le répertoire n'est
+# pas monté depuis un périphérique bloc (tmpfs, overlay) ou si findmnt/lsblk
+# manquent : l'appelant retombe alors sur un autre chemin.
+disk_of() { # disk_of <répertoire>
+  local dir="$1" src parent
+  [ -d "$dir" ] || return 0
+  src=$(findmnt -T "$dir" -no SOURCE 2>/dev/null | head -1)
+  [ -n "${src:-}" ] || return 0
+  # /dev/<disque><partition>[/sous-volume] -> /dev/<disque><partition>
+  src=${src%%\[*}
+  case "$src" in /dev/*) ;; *) return 0 ;; esac
+  parent=$(lsblk -no PKNAME "$src" 2>/dev/null | head -1)
+  # Disque entier (pas de partition, ou lsblk muet) : son propre nom suffit.
+  echo "${parent:-${src##*/}}"
+}
+
+# Secteurs écrits (512 octets chacun) : ceux du seul disque détecté, sinon
+# tous les disques physiques — jamais loop/ram/zram/sr, qui comptent des
+# écritures en mémoire et rendraient la carte « occupée » pour rien.
+sectors_written() {
+  awk -v disque="${disk:-}" '
+    BEGIN { total = 0 }
+    {
+      if (disque != "") { if ($3 != disque) next }
+      else if ($3 ~ /^(loop|ram|zram|sr|fd)/) next
+      total += $10
+    }
+    END { print total }
+  ' /proc/diskstats
+}
+
+# Remplit `backend_cpu_us` : un slot par moteur de BACKEND_LABELS, en
+# microsecondes de CPU consommées depuis le démarrage. Deux appels espacés
+# d'une seconde donnent la consommation instantanée de chaque moteur.
+sample_backends() {
+  local i pid comm stat cl arg ticks
+  backend_cpu_us=()
+  for i in "${!BACKEND_LABELS[@]}"; do backend_cpu_us[i]=0; done
   for pid in /proc/[0-9]*; do
     comm=$(cat "$pid/comm" 2>/dev/null) || continue
-    case "$comm" in $pat) ;; *) continue ;; esac
+    # La ligne de commande n'est lue que pour les interpréteurs : un binaire
+    # natif est reconnu par son `comm`, et lire /proc/*/cmdline de tout le
+    # système coûterait une lecture par processus à chaque échantillon.
+    cl=""
+    case "$comm" in
+      python*)
+        if [ -r "$pid/cmdline" ]; then
+          while IFS= read -r -d '' arg; do cl="$cl $arg"; done < "$pid/cmdline"
+        fi
+        ;;
+    esac
     stat=$(cat "$pid/stat" 2>/dev/null) || continue
     # Les champs 14 et 15 sont utime+stime, en jiffies ; comm peut contenir des
     # espaces et des parenthèses, donc on coupe après la dernière ')'.
     set -- ${stat##*) }
-    total=$(( total + (${12} + ${13}) ))
+    ticks=$(( ${12} + ${13} ))
+    [ "$ticks" -gt 0 ] || continue
+    for i in "${!BACKEND_LABELS[@]}"; do
+      # Le `comm` d'abord : un binaire natif est reconnu là. Quand un motif de
+      # ligne de commande est renseigné, il doit AUSSI concorder — sinon un
+      # unique processus Python compterait pour tous les moteurs servis par un
+      # interpréteur.
+      if [[ "$comm" != ${BACKEND_COMM_PATTERNS[i]} ]]; then continue; fi
+      if [ -n "${BACKEND_CMDLINE_PATTERNS[i]}" ]; then
+        case "$cl" in
+          *"${BACKEND_CMDLINE_PATTERNS[i]}"*) ;;
+          *) continue ;;
+        esac
+      fi
+      backend_cpu_us[i]=$(( backend_cpu_us[i] + ticks ))
+    done
   done
-  echo $(( total * 1000000 / $(getconf CLK_TCK) ))   # -> µs
+  for i in "${!BACKEND_LABELS[@]}"; do
+    backend_cpu_us[i]=$(( backend_cpu_us[i] * 1000000 / CLK_TCK ))   # -> µs
+  done
 }
 
 # Sessions logind : identifiant, classe, type. La session qui exécute ce script
@@ -100,18 +215,36 @@ for sid in $(sessions); do
   esac
 done
 
+# -- 3. disque qui porte les données ---------------------------------------- #
+# Plus de nom figé : sur cette carte le M.2 peut apparaître sous un autre nom
+# selon le port occupé et l'ordre de probe du noyau. On part du point de
+# montage des modèles, puis des téléchargements, puis de la racine du rôle ; si
+# rien n'est identifiable, `sectors_written` surveille tous les disques
+# physiques (le verdict penche alors vers « occupée », jamais vers « libre »).
+disk=""
+for dir in "$MODELS" "$DOWNLOADS" "$BASE"; do
+  disk=$(disk_of "$dir")
+  if [ -n "$disk" ]; then break; fi
+done
+if [ -n "$disk" ]; then
+  disk_label="$disk"
+else
+  disk_label="les disques physiques"
+fi
+
 # -- échantillonnage d'une seconde ----------------------------------------- #
 t0_sessions=$(session_cpu_us)
-t0_llama=$(cpu_us_of 'llama-server*')
-w0=$(awk -v d="$NVME" '$3 == d {print $10}' /proc/diskstats)          # secteurs écrits
+sample_backends
+t0_backends=("${backend_cpu_us[@]}")
+w0=$(sectors_written)                                                 # secteurs écrits
 r0=$(awk 'NR > 2 {rx += $2; tx += $10} END {print rx + tx}' /proc/net/dev)  # octets
 sleep 1
 t1_sessions=$(session_cpu_us)
-t1_llama=$(cpu_us_of 'llama-server*')
-w1=$(awk -v d="$NVME" '$3 == d {print $10}' /proc/diskstats)
+sample_backends
+w1=$(sectors_written)
 r1=$(awk 'NR > 2 {rx += $2; tx += $10} END {print rx + tx}' /proc/net/dev)
 
-# -- 3. session SSH/tty qui travaille -------------------------------------- #
+# -- 4. session SSH/tty qui travaille -------------------------------------- #
 # Une session ouverte mais oisive ne doit pas bloquer l'extinction ; une
 # session qui consomme du CPU (build, scp, agent) si. On lit le CPU par scope
 # plutôt que l'heuristique IdleHint : c'est la consommation réelle.
@@ -120,21 +253,24 @@ if [ "$sessions_cpu_us" -ge "$SESSION_CPU_US" ]; then
   reasons+=("session SSH active (${sessions_cpu_us} µs de CPU sur 1 s)")
 fi
 
-# -- 4. llama-server travaille --------------------------------------------- #
+# -- 5. un moteur d'inférence travaille ------------------------------------ #
 # Vaut aussi pour une génération servie en direct sur 8080, que le proxy ne
-# voit pas passer.
-llama_cpu_us=$(( ${t1_llama:-0} - ${t0_llama:-0} ))
-if [ "$llama_cpu_us" -ge "$LLAMA_CPU_US" ]; then
-  reasons+=("llama-server consomme du CPU (${llama_cpu_us} µs sur 1 s)")
-fi
+# voit pas passer — et pour les moteurs que le proxy ne sert pas lui-même
+# (speech-to-speech en WebSocket, Clipstral appelé par un client).
+for i in "${!BACKEND_LABELS[@]}"; do
+  backend_cpu_us_delta=$(( ${backend_cpu_us[i]:-0} - ${t0_backends[i]:-0} ))
+  if [ "$backend_cpu_us_delta" -ge "$INFER_CPU_US" ]; then
+    reasons+=("${BACKEND_LABELS[i]} consomme du CPU (${backend_cpu_us_delta} µs sur 1 s)")
+  fi
+done
 
-# -- 5. charge système ----------------------------------------------------- #
+# -- 6. charge système ----------------------------------------------------- #
 load1=$(awk '{print $1}' /proc/loadavg)
 if awk -v l="$load1" -v m="$LOAD_MAX" 'BEGIN {exit !(l >= m)}'; then
   reasons+=("load average 1 min = $load1 (seuil $LOAD_MAX)")
 fi
 
-# -- 6. GPU sous tension --------------------------------------------------- #
+# -- 7. GPU sous tension --------------------------------------------------- #
 # gpu_busy_percent n'existe pas sur gfx1013 ; la puissance du hwmon, si.
 for p in /sys/class/drm/card*/device/hwmon/hwmon*/power1_average; do
   [ -r "$p" ] || continue
@@ -145,20 +281,20 @@ for p in /sys/class/drm/card*/device/hwmon/hwmon*/power1_average; do
   fi
 done
 
-# -- 7. écritures disque --------------------------------------------------- #
+# -- 8. écritures disque --------------------------------------------------- #
 # 512 octets par secteur, 1 s d'échantillon.
 write_kb=$(( (${w1:-0} - ${w0:-0}) * 512 / 1024 ))
 if [ "$write_kb" -ge "$DISK_WRITE_KB" ]; then
-  reasons+=("$write_kb Kio/s écrits sur $NVME")
+  reasons+=("$write_kb Kio/s écrits sur $disk_label")
 fi
 
-# -- 8. trafic réseau ------------------------------------------------------ #
+# -- 9. trafic réseau ------------------------------------------------------ #
 net_kb=$(( (${r1:-0} - ${r0:-0}) / 1024 ))
 if [ "$net_kb" -ge "$NET_KB" ]; then
   reasons+=("$net_kb Kio échangés en 1 s")
 fi
 
-# -- 9. modèle en cours d'écriture ----------------------------------------- #
+# -- 10. modèle en cours d'écriture ---------------------------------------- #
 # Couvre un téléchargement lent dont le débit tombe sous les seuils.
 for d in "$MODELS" "$DOWNLOADS"; do
   [ -d "$d" ] || continue

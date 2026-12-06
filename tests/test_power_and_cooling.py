@@ -248,3 +248,145 @@ class ReconciliationEtOptimisations(unittest.TestCase):
         self.assertIn("--cache-reuse {{ bc250_prompt_cache_reuse }}", self.swap)
         self.assertIn("--spec-type ngram-mod", self.swap)
         self.assertIn("--ubatch-size {{ bc250_fast_ubatch }}", self.swap)
+
+
+def _tableau_bash(texte: str, nom: str) -> list[str]:
+    """Entrées d'un tableau bash `nom=( … )`, lues en texte.
+
+    Chaque entrée est écrite soit `"valeur"`, soit `'motif'`, suivie au besoin
+    d'un commentaire de fin de ligne. Le tableau se termine par une accolade
+    ronde seule en colonne 0. Aucun shell n'est invoqué (voir
+    `.orchestrator/decisions.md`, décision 4).
+    """
+    debut = texte.find(f"{nom}=(")
+    if debut < 0:
+        raise AssertionError(f"tableau {nom} absent du script")
+    debut = texte.index("(", debut) + 1
+    fin = texte.find("\n)", debut)
+    if fin < 0:
+        raise AssertionError(f"tableau {nom} non fermé")
+    entrees = []
+    for ligne in texte[debut:fin].splitlines():
+        ligne = ligne.strip()
+        if not ligne:
+            continue
+        for guillemet in ('"', "'"):
+            if ligne.startswith(guillemet):
+                entrees.append(ligne[1 : ligne.index(guillemet, 1)])
+                break
+        else:
+            entrees.append(ligne.split()[0])
+    return entrees
+
+
+# Motif de `comm` attendu par moteur natif : le nom du processus, tel que le
+# noyau l'expose (tronqué à 15 caractères).
+_MOTEURS_NATIFS = {
+    "llama-server": "llama-server*",
+    "llama-swap": "llama-swap*",
+    "whisper-server": "whisper-server*",
+    "audiocpp_server": "audiocpp_server*",
+    "sd-server": "sd-server*",
+}
+# Servis par un interpréteur Python : `comm` vaut `python3` pour les deux, seule
+# la sous-chaîne de ligne de commande les distingue.
+_MOTEURS_PYTHON = {
+    "clipstral_server": "clipstral_server.py",
+    "speech-to-speech": "speech-to-speech",
+}
+
+
+class SurveillanceDesMoteursAvantExtinction(unittest.TestCase):
+    """`bc250-busy` autorise l'extinction : il doit voir TOUS les moteurs.
+
+    Le script ne regardait que `llama-server`. Un appel à whisper.cpp, à
+    audio.cpp, à `sd-server`, à Clipstral ou à `speech-to-speech` ne comptait
+    donc pas comme du travail, et la carte pouvait être coupée en pleine
+    transcription. Les chemins (modèles, téléchargements) et le disque étaient
+    figés : ils viennent désormais des variables du rôle, et le périphérique
+    bloc est retrouvé à l'exécution (le M.2 peut changer de nom selon le port
+    occupé et l'ordre de probe du noyau).
+    """
+
+    def setUp(self) -> None:
+        self.script = _lire(ROLE / "templates/bc250-busy.sh.j2")
+        self.libelles = _tableau_bash(self.script, "BACKEND_LABELS")
+        self.comm = _tableau_bash(self.script, "BACKEND_COMM_PATTERNS")
+        self.cmdline = _tableau_bash(self.script, "BACKEND_CMDLINE_PATTERNS")
+
+    def test_tous_les_moteurs_sont_surveilles(self):
+        attendus = set(_MOTEURS_NATIFS) | set(_MOTEURS_PYTHON)
+        self.assertEqual(set(self.libelles), attendus)
+        # Le message de refus nomme le moteur : sans libellé, la passerelle ne
+        # peut plus expliquer pourquoi elle a gardé la carte allumée.
+        for moteur in attendus:
+            self.assertIn(moteur, self.script)
+
+    def test_motifs_alignes_et_et_deux_formes(self):
+        self.assertEqual(len(self.libelles), len(self.comm))
+        self.assertEqual(len(self.libelles), len(self.cmdline))
+        for i, moteur in enumerate(self.libelles):
+            if moteur in _MOTEURS_NATIFS:
+                # Binaire natif : `comm` suffit, pas de motif de ligne de
+                # commande (le fichier ne doit pas être relu pour rien).
+                self.assertEqual(self.comm[i], _MOTEURS_NATIFS[moteur])
+                self.assertEqual(self.cmdline[i], "")
+            else:
+                # Interpréteur : `comm` reste le motif de python, et c'est la
+                # sous-chaîne de ligne de commande qui identifie le moteur.
+                self.assertRegex(self.comm[i], r"^python\*$")
+                self.assertEqual(self.cmdline[i], _MOTEURS_PYTHON[moteur])
+
+    def test_les_deux_formes_doivent_concorder(self):
+        # Régression : un ET relâché en OU faisait compter un unique processus
+        # Python pour TOUS les moteurs servis par Python.
+        corps = _fonction_bash(self.script, "sample_backends")
+        self.assertIn("BACKEND_COMM_PATTERNS[i]", corps)
+        self.assertIn("BACKEND_CMDLINE_PATTERNS[i]", corps)
+        self.assertLess(
+            corps.index("BACKEND_CMDLINE_PATTERNS[i]"),
+            corps.index("backend_cpu_us[i]=$(( backend_cpu_us[i] + ticks ))"),
+            "la ligne de commande doit être vérifiée avant de compter le CPU",
+        )
+        self.assertIn("/cmdline", corps)
+
+    def test_cpu_de_chaque_moteur_est_mesure_entre_deux_echantillons(self):
+        self.assertEqual(
+            self.script.count("\nsample_backends\n"),
+            2,
+            "deux appels sont nécessaires pour obtenir une consommation par seconde",
+        )
+        self.assertIn('t0_backends=("${backend_cpu_us[@]}")', self.script)
+        self.assertIn("INFER_CPU_US", self.script)
+
+    def test_aucun_chemin_ni_disque_en_dur(self):
+        self.assertNotIn("/var/lib/bc250", self.script)
+        self.assertNotIn("nvme0n1", self.script)
+        for var in ("{{ bc250_base_dir }}", "{{ bc250_models_dir }}", "{{ bc250_downloads_dir }}"):
+            self.assertIn(var, self.script)
+
+    def test_disque_detecte_a_l_execution(self):
+        detection = _fonction_bash(self.script, "disk_of")
+        # Point de montage -> périphérique -> disque parent : les compteurs du
+        # disque couvrent alors toutes ses partitions.
+        self.assertIn("findmnt -T", detection)
+        self.assertIn("lsblk -no PKNAME", detection)
+        # Un montage non bloc (tmpfs, overlay) ne doit pas produire un nom
+        # bidon : l'appelant retombe sur un autre chemin.
+        self.assertIn("case \"$src\" in /dev/*)", detection)
+        # Le disque retenu est celui des données du rôle, pas un nom figé.
+        self.assertRegex(
+            self.script,
+            r'for dir in "\$MODELS" "\$DOWNLOADS" "\$BASE"; do\n  disk=\$\(disk_of "\$dir"\)',
+        )
+        self.assertIn('disk_label="les disques physiques"', self.script)
+
+    def test_ecritures_lues_sur_le_disque_detecte(self):
+        compteur = _fonction_bash(self.script, "sectors_written")
+        self.assertIn("/proc/diskstats", compteur)
+        self.assertIn('disque="${disk:-}"', compteur)
+        self.assertIn(r"/^(loop|ram|zram|sr|fd)/", compteur)
+        # Repli : sans disque identifiable, on surveille tous les disques
+        # physiques plutôt que de rendre « libre » par accident.
+        self.assertIn('if (disque != "") { if ($3 != disque) next }', compteur)
+        self.assertIn('reasons+=("$write_kb Kio/s écrits sur $disk_label")', self.script)
