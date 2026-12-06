@@ -12,7 +12,61 @@ from __future__ import annotations
 import re
 import unittest
 
-from tests._helpers import ROLE, _lire, _lire_defauts
+from tests._helpers import DEFAUTS, ROLE, _lire, _lire_defauts
+
+#: Source de vérité des blocs `models:` de llama-swap pour le llama.cpp du chat
+#: (les moteurs spéciaux — SenseNova, Olala, Clipstral, Z-Image, STT/TTS —
+#: restent écrits en dur dans `templates/llama-swap.yaml.j2`).
+SWAP_MODELS = DEFAUTS / "25_swap_models.yml"
+
+
+def _entrees_swap() -> list[dict[str, object]]:
+    """Entrées de `bc250_swap_models`, par lecture TEXTE (ni YAML ni Ansible).
+
+    Le gabarit ne contient plus un bloc par modèle : il boucle sur cette liste.
+    Le contrat de forme — clés obligatoires, ids uniques, poids présents au
+    catalogue — se vérifie donc ici, en texte, comme le reste de la CI (voir
+    `.orchestrator/decisions.md`, décision 4).
+    """
+    corps = _lire(SWAP_MODELS).split("\nbc250_swap_models:\n", 1)[1]
+    entrees: list[dict[str, object]] = []
+    courante: dict[str, object] = {}
+    cle_section = ""
+    for ligne in corps.splitlines():
+        if ligne and not ligne.startswith(" "):
+            break  # variable suivante du fichier de defaults
+        nue = ligne.strip()
+        if not nue or nue.startswith("#"):
+            continue
+        m = re.match(r"^  - id: (.+)$", ligne)
+        if m:
+            courante = {"id": m.group(1).strip().strip('"')}
+            entrees.append(courante)
+            cle_section = ""
+            continue
+        m = re.match(r"^    ([a-z_]+):\s*(.*)$", ligne)
+        if m:
+            cle, valeur = m.group(1), m.group(2).strip()
+            courante[cle] = valeur.strip('"') if valeur else ({} if cle == "env" else [])
+            cle_section = "" if valeur else cle
+            continue
+        m = re.match(r"^      - (.+)$", ligne)
+        if m and cle_section:
+            courante[cle_section].append(m.group(1).strip().strip('"'))
+            continue
+        m = re.match(r"^      ([A-Za-z_][A-Za-z0-9_]*):\s*(.+)$", ligne)
+        if m and cle_section:
+            courante[cle_section][m.group(1)] = m.group(2).strip().strip('"')
+            continue
+        raise AssertionError(f"ligne de bc250_swap_models non reconnue : {ligne!r}")
+    return entrees
+
+
+def _actif(entree: dict[str, object], cle: str, defaut: bool = True) -> bool:
+    """Booléen d'une entrée : clé absente = défaut du gabarit, `false` = non."""
+    if cle not in entree:
+        return defaut
+    return str(entree[cle]).strip().lower() != "false"
 
 
 class ModeRouteur(unittest.TestCase):
@@ -284,6 +338,23 @@ class GenerationImagesZImageTurbo(unittest.TestCase):
         self.assertIn("Z-Image-Turbo:", self.swap)
         self.assertIn("LD_LIBRARY_PATH={{ bc250_sd_install_dir }}", self.swap)
         self.assertIn("checkEndpoint: /v1/models", self.swap)
+        # Les moteurs SPÉCIAUX restent écrits en dur, HORS boucle : leurs
+        # runtimes dédiés (fork SenseNova, Olala CPU, Clipstral en Python,
+        # sd-server, whisper, audio.cpp) ne partagent pas la ligne de commande
+        # du llama.cpp du chat, donc ils ne sont pas des entrées de données.
+        donnees = _lire(SWAP_MODELS)
+        for bloc in (
+            "SenseNova-Loop-9B-abliterated-Q4_K_M:",
+            "Olala-v1.0-mini-7A1B-q5_k_m:",
+            "Mistral-Multimodal-Embed-1B-Q8_0:",
+            "stt-fr:",
+            "tts-fr:",
+        ):
+            self.assertIn(f"  {bloc}", self.swap)
+            self.assertNotIn(bloc, donnees, msg=f"{bloc} doit rester hors de bc250_swap_models")
+        self.assertIn("{{ bc250_sensenova_runtime_dir }}/llama-server", self.swap)
+        self.assertIn("{{ bc250_olala_runtime_dir }}/llama-server", self.swap)
+        self.assertIn("{{ bc250_clipstral_root }}/clipstral_server.py", self.swap)
 
 
 class InklingEtArchitecturesExotiques(unittest.TestCase):
@@ -295,13 +366,26 @@ class InklingEtArchitecturesExotiques(unittest.TestCase):
 
     def test_inkling_deux_quants_et_cache_prompt_amont(self):
         self.assertIn('bc250_llama_version: "b12977"', self.defauts)
-        for alias in ("Inkling-2-Mini-UD-IQ2_XXS:", "Inkling-2-Mini-UD-IQ3_XXS:"):
-            self.assertIn(alias, self.swap)
-            bloc = self.swap.split(alias)[1].split("unloadTimeout:")[0]
-            self.assertIn("{{ bc250_llama_bin }}", bloc)
-            self.assertIn("--cache-reuse {{ bc250_prompt_cache_reuse }}", bloc)
+        entrees = {e["id"]: e for e in _entrees_swap()}
+        for alias in ("Inkling-2-Mini-UD-IQ2_XXS", "Inkling-2-Mini-UD-IQ3_XXS"):
+            self.assertIn(alias, entrees)
+            entree = entrees[alias]
+            # Les deux quants gardent leur ubatch et leurs checkpoints dédiés :
+            # le runtime bouclé n'a pas les mêmes buffers que le tronc commun.
+            self.assertEqual(entree["ubatch"], "{{ bc250_inkling_ubatch }}")
+            self.assertEqual(entree["ctx_checkpoints"], "{{ bc250_inkling_ctx_checkpoints }}")
+            self.assertEqual(entree["kv_type"], "q8_0")
+            # Sans `GGML_VK_DISABLE_HOST_VISIBLE_VIDMEM=1`, le pilote Vulkan
+            # réserve la mémoire hôte visible et le chargement échoue sur 16 Go
+            # partagés : la variable est rendue en préfixe `env` par la boucle.
+            self.assertEqual(entree["env"], {"GGML_VK_DISABLE_HOST_VISIBLE_VIDMEM": "1"})
+            self.assertNotIn(f"  {alias}:", self.swap, "bloc encore recopié en dur")
+        self.assertIn("--cache-reuse {{ bc250_prompt_cache_reuse }}", self.swap)
+        self.assertIn("{% for kv in m.env | dict2items %}", self.swap)
 
     def test_architectures_exotiques_catalogue_et_routeur(self):
+        donnees = _lire(SWAP_MODELS)
+        entrees = {e["id"]: e for e in _entrees_swap()}
         for name in (
             "rwkv7-g1h-7.2b-20260710-ctx10240.i1-Q6_K",
             "Falcon-H1-7B-Instruct-Q6_K",
@@ -309,25 +393,75 @@ class InklingEtArchitecturesExotiques(unittest.TestCase):
             "BitNet-b1.58-2B-4T-i2_s",
         ):
             self.assertIn(f'name: "{name}.gguf"', self.defauts)
-            self.assertIn(f"{name}:", self.swap)
-        bitnet_bloc = self.swap.split("BitNet-b1.58-2B-4T-i2_s:")[1].split("unloadTimeout:")[0]
-        self.assertIn("--n-gpu-layers 0", bitnet_bloc)
+            self.assertIn(f"- id: {name}", donnees)
+            self.assertNotIn(f"  {name}:", self.swap, "bloc encore recopié en dur")
+        # BitNet : i2_s ternaire, CPU seul — `--n-gpu-layers 0` vient des
+        # données et le gabarit ne doit pas le figer pour tout le monde.
+        bitnet = entrees["BitNet-b1.58-2B-4T-i2_s"]
+        self.assertEqual(bitnet["gpu_layers"], "0")
+        self.assertEqual(bitnet["extra_args"], ["--threads 6", "--threads-batch 6"])
+        self.assertIn("{{ m.gpu_layers | default(999) }}", self.swap)
+        # Même règle pour le bloc spécial Olala (CPU, en dur) : seuls les blocs
+        # standards viennent des données, donc le gabarit ne fige aucun ngl.
+        self.assertNotIn("--n-gpu-layers 999", self.swap)
+        # RWKV-7 : RNN pur, ni `--cache-reuse` (pas de KV à réutiliser) ni
+        # `--flash-attn`, mais le slot reste sauvegardable.
+        rwkv = entrees["rwkv7-g1h-7.2b-20260710-ctx10240.i1-Q6_K"]
+        self.assertFalse(_actif(rwkv, "cache_reuse"))
+        self.assertFalse(_actif(rwkv, "flash_attn"))
+        self.assertTrue(_actif(rwkv, "slot_save"))
 
     def test_tous_les_modeles_chat_ont_cache_reuse_et_slot_save_path(self):
-        blocks = re.split(r"(?m)(?=^  [A-Za-z0-9_{][^:\n]*:\s*$)", self.swap)
-        checked = 0
-        for blk in blocks:
-            m = re.match(r"^  ([^:\n]+):\s*$", blk, re.MULTILINE)
-            if not m or "{{ bc250_llama_bin }}" not in blk:
+        # Le contrat est passé des blocs en dur du gabarit aux entrées de
+        # `25_swap_models.yml` : chaque modèle texte servi garde le cache de
+        # prompt (`--cache-reuse`) et le slot sauvegardé, et chaque poids servi
+        # existe au catalogue (sinon llama-swap liste un modèle orphelin).
+        catalogue = self.defauts.split("\nbc250_models:")[1]
+        entrees = _entrees_swap()
+        self.assertGreaterEqual(len(entrees), 35, "catalogue swap complet")
+        ids = [str(e["id"]) for e in entrees]
+        self.assertEqual(len(ids), len(set(ids)), "ids uniques")
+        # Serveurs d'EMBEDDINGS : ni cache de prompt ni slot sauvegardé (le KV
+        # lexical n'est pas réutilisé d'une requête à l'autre). RWKV-7 est un
+        # RNN pur : pas de KV par token à réutiliser, donc pas de cache-reuse,
+        # mais son slot reste sauvegardable.
+        embeddings = {"Qwen3-Embedding-4B-Q4_K_M", "bge-m3-q8_0"}
+        regardes = 0
+        for entree in entrees:
+            for cle in ("id", "name", "file", "ctx", "parallel"):
+                self.assertIn(cle, entree, msg=f"{entree.get('id')} : `{cle}` manquant")
+            self.assertTrue(str(entree["ctx"]).isdigit(), msg=str(entree["id"]))
+            self.assertTrue(str(entree["parallel"]).isdigit(), msg=str(entree["id"]))
+            self.assertTrue(str(entree["file"]).endswith(".gguf"), msg=str(entree["id"]))
+            fichier = str(entree["file"])
+            if "{{" in fichier:  # chat 4B : fichier dérivé de bc250_audio_chat_model
                 continue
-            name = m.group(1).strip()
-            if name in ("Qwen3-Embedding-4B-Q4_K_M", "bge-m3-q8_0"):
+            self.assertIn(f'name: "{fichier}"', catalogue, msg=str(entree["id"]))
+            if entree["id"] in embeddings:
+                self.assertFalse(_actif(entree, "cache_reuse"), msg=str(entree["id"]))
+                self.assertFalse(_actif(entree, "slot_save"), msg=str(entree["id"]))
                 continue
-            checked += 1
-            self.assertIn("--slot-save-path {{ bc250_slot_save_path }}", blk, msg=name)
-            if not name.startswith("rwkv7-"):
-                self.assertIn("--cache-reuse {{ bc250_prompt_cache_reuse }}", blk, msg=name)
-        self.assertGreaterEqual(checked, 25)
+            regardes += 1
+            self.assertTrue(_actif(entree, "slot_save"), msg=str(entree["id"]))
+            if str(entree["id"]).startswith("rwkv7-"):
+                self.assertFalse(_actif(entree, "cache_reuse"), msg=str(entree["id"]))
+                continue
+            self.assertTrue(_actif(entree, "cache_reuse"), msg=str(entree["id"]))
+        self.assertGreaterEqual(regardes, 25)
+        # Le chat 4B du routeur vocal doit rester au catalogue lui aussi.
+        self.assertIn('name: "Qwen3.5-4B-Q6_K.gguf"', catalogue)
+        # Les deux gardes vivent dans la BOUCLE, pas dans chaque entrée.
+        for garde in (
+            (
+                "{% if m.cache_reuse | default(true) | bool and "
+                "bc250_prompt_cache_reuse | int > 0 %}"
+            ),
+            (
+                "{% if m.slot_save | default(true) | bool and "
+                "bc250_slot_save_path | length > 0 %}"
+            ),
+        ):
+            self.assertIn(garde, self.swap)
 
 
 class Qwen4Promotion32k(unittest.TestCase):
@@ -359,20 +493,35 @@ class Qwen4Promotion32k(unittest.TestCase):
             self.assertIn(f'sha256: "{oid}"', self.defauts)
 
     def test_preset_llama_swap_32k_ple_cpu(self):
-        alias = "Qwen4-35B-A3B-UD-IQ1_S:"
-        self.assertIn(alias, self.swap)
-        bloc = self.swap.split(alias)[1].split("unloadTimeout:")[0]
-        for arg in (
-            "--ctx-size 32768",
-            "--parallel 1",
-            "--cache-type-k q4_0",
-            "--cache-type-v q4_0",
-            "--load-mode mmap",
-            "--lazy-mode on",
-            "--override-tensor per_layer_token_embd=CPU",
-            "-00001-of-00002.gguf",
-        ):
-            self.assertIn(arg, bloc)
+        entrees = {e["id"]: e for e in _entrees_swap()}
+        self.assertIn("Qwen4-35B-A3B-UD-IQ1_S", entrees)
+        entree = entrees["Qwen4-35B-A3B-UD-IQ1_S"]
+        self.assertEqual(str(entree["ctx"]), "32768")
+        self.assertEqual(str(entree["parallel"]), "1")
+        self.assertEqual(entree["kv_type"], "q4_0")
+        self.assertEqual(entree["ubatch"], "{{ bc250_chat_ubatch }}")
+        # Le premier shard suffit : llama.cpp ouvre les suivants tout seul.
+        self.assertEqual(entree["file"], "Qwen4-35B-A3B-UD-IQ1_S-00001-of-00002.gguf")
+        self.assertEqual(
+            entree["extra_args"],
+            [
+                "--load-mode mmap",
+                "--lazy-mode on",
+                "--override-tensor per_layer_token_embd=CPU",
+            ],
+        )
+        # Le bloc est désormais RENDU par la boucle : le gabarit ne doit plus
+        # recopier ni le bloc, ni ses flags, ni ses valeurs.
+        self.assertIn("{% for m in bc250_swap_models %}", self.swap)
+        self.assertIn("--ctx-size {{ m.ctx }} --parallel {{ m.parallel }}", self.swap)
+        self.assertIn("--cache-type-k {{ m.kv_type }} --cache-type-v {{ m.kv_type }}", self.swap)
+        self.assertIn("{% for a in m.extra_args | default([]) %}", self.swap)
+        self.assertNotIn("  Qwen4-35B-A3B-UD-IQ1_S:", self.swap)
+        self.assertNotIn("--override-tensor per_layer_token_embd=CPU", self.swap)
+        self.assertNotIn("--ctx-size 32768", self.swap)
+        # Un seul `cmd:` par modèle dans le gabarit : la boucle, puis les
+        # moteurs spéciaux qui ont leur propre runtime.
+        self.assertLessEqual(self.swap.count("cmd: >-"), 8)
 
     def test_preset_routeur_natif_reste_a_32k(self):
         self.assertIn("  Qwen4-35B-A3B-UD-IQ1_S:\n    c: 32768\n", self.defauts)
