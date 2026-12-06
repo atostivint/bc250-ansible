@@ -27,6 +27,9 @@
     owner: root
     group: root
     mode: "0644"
+  # Sans notification, une unité modifiée restait dormante jusqu'au prochain
+  # `systemctl restart` manuel : les handlers rejouent l'unité tout de suite.
+  notify: Redémarrer la courbe de ventilation
 
 # Démarrer est sans danger (aucun redémarrage) : l'unité prend la main sur le
 # PWM et la rend en sortie.
