@@ -132,6 +132,16 @@
     name: bc250-fancurve.service
     state: restarted
 
+# Le garde-fou rétablit son plafond nominal sur SIGTERM (voir le `trap` du
+# script) : le redémarrer est donc sûr même en plein throttle. `when` évite
+# qu'un handler ressuscite le service chez qui l'a désactivé (le `systemd` de
+# state: restarted démarre une unité arrêtée).
+- name: Redémarrer le garde-fou thermique
+  ansible.builtin.systemd:
+    name: bc250-thermal-guard.service
+    state: restarted
+  when: bc250_thermal_guard_enabled | bool
+
 - name: Redémarrer cyan-skillfish-governor-smu
   ansible.builtin.systemd:
     name: cyan-skillfish-governor-smu.service
