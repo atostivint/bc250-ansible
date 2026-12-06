@@ -1,0 +1,158 @@
+# ── Domaine « audio » : pack STT/TTS, Clipstral et speech-to-speech ──────────
+# ── Clipstral (Mistral Multimodal Embed 1B, CPU à la demande) ────────────────
+bc250_clipstral_enabled: true
+bc250_clipstral_root: "/opt/bc250-clipstral"
+bc250_clipstral_model_dir: "{{ bc250_models_dir }}/clipstral"
+bc250_clipstral_repo_url: "https://huggingface.co/AtomicChat/Mistral-Multimodal-Embed-1B-GGUF/resolve/main"
+bc250_clipstral_gguf: "Mistral-Multimodal-Embed-1B-Q8_0.gguf"
+bc250_clipstral_sha256: "ca80034a41c2da1e0442bfdb6c6f4586fd1a53db791b5257803d663530e2b6d8"
+bc250_clipstral_support_files:
+  - { name: "config.json", sha256: "f8306d1cbdb96398bb60968cc9077f50b6b398c1a3d8c4812493248249b6fe65" }
+  - { name: "configuration_mistral_contrastive.py", sha256: "1e66800303b96941504458cb4704c9e658d7d9439795ae58810c538206d4b5b5" }
+  - { name: "image_processing_mistral_contrastive.py", sha256: "a0a3f9da6d57882ee85efdec879272e693d066b1a715d577bdfa0ada270e5098" }
+  - { name: "image_transforms.py", sha256: "6ba340bdc93b3671e49cba81568770b8337a51e6d10d4d4a2cf3f449d1996893" }
+  - { name: "load_clipstral.py", sha256: "1bfe8e7efca01ad149ee76d7f8808762ec0ce1da5e91f88f5640dbc466db4c2c" }
+  - { name: "modeling_mistral_contrastive.py", sha256: "477a0a9f98cb3f5eebc39dd7ff052d9599220680f6dc4750ee3ee107aa2e131c" }
+  - { name: "preprocessor_config.json", sha256: "045023a7b8ed56ffe6d284223e0fcaf8920076e4d4157f588fb154d8d6c24ab4" }
+  - { name: "special_tokens_map.json", sha256: "519458cfd4f17687d907ac4b50d8e2fc7aef5dd3b8e92ff340988b96539264af" }
+  - { name: "tokenizer.json", sha256: "4cf03ba7a9f5527b5fb6f948b14d683a17a12e152ff9c7195aef3964b2e98471" }
+  - { name: "tokenizer_config.json", sha256: "a55e663ce45dd79e88cf0360c67d6c37735851b3b77b9cb149ee22615e80a98a" }
+
+# ── Routeur vocal llama-swap (chat 4B + STT + TTS à la demande) ───────────
+# Quand ce routeur est actif, le routeur llama.cpp natif ne démarre plus : les
+# deux ne peuvent pas écouter le port 8080. llama-swap garde le port, charge
+# le chat en 4B, et démarre/arrête les moteurs audio selon le champ `model`
+# des requêtes. Aucun alias d'identifiant : les clients appellent le vrai nom
+# du GGUF et c'est à eux d'être mis à jour.
+bc250_audio_router_enabled: true
+bc250_audio_root: "/opt/bc250-audio"
+bc250_audio_data_dir: "/var/lib/bc250/audio"
+bc250_audio_chat_model: "Qwen3.5-4B-Q6_K"
+bc250_audio_ttl_seconds: 300
+# Artefacts épinglés avec leur SHA256 (convention du rôle : rien n'est
+# téléchargé sans condensat vérifié sur une machine sans Secure Boot).
+bc250_llama_swap_version: "v273"
+bc250_llama_swap_sha256: "68ffcd890a89288d544be15436feadf41eed3ed7910193c112fffdf5f96dd22e"
+bc250_audio_cpp_version: "v0.9.7"
+bc250_audio_cpp_sha256: "31b238ae41289fd72829fd0bf83c0813eef9e4ba99dcb407baf64161875eb91a"
+bc250_audio_cpp_dir: "{{ bc250_audio_root }}/audiocpp-{{ bc250_audio_cpp_version }}"
+bc250_whisper_bin_version: "b5454"
+bc250_whisper_bin_sha256: "a72becf15d7917f990f6313867a52638b82b7f9ef237fb0c980dac56a135781c"
+bc250_whisper_model_sha256: "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2"
+bc250_kokoro_model_sha256: "c6864b5b66e94c83b94c45ad71f6cd1a445f25db19cfc0e59de28c694424ab18"
+
+# Pack audio étendu (audio.cpp v0.9.7 Vulkan, lazy_load + max_loaded_models=1) :
+# 3 STT (Parakeet-TDT-0.6B-v3, Voxtral-Mini-4B-Realtime, Qwen3-ASR-1.7B) +
+# 4 TTS (PocketTTS-FR, Voxtral-4B-TTS, Qwen3-TTS-1.7B, Chatterbox).
+bc250_audio_extra_models_enabled: true
+bc250_audio_extra_models:
+  - id: "parakeet-tdt-v3"
+    family: "parakeet_tdt"
+    task: "asr"
+    mode: "offline"
+    file: "parakeet-tdt-0.6b-v3-q8_0.gguf"
+    url: "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/main/Parakeet-TDT-0.6B-v3-GGUF/parakeet-tdt-0.6b-v3-q8_0.gguf"
+    sha256: "50d4acd0c99b71cd16a8521c3ffc14aa95fc7363b85df8e7cb5dae0c6c5c1b06"
+  - id: "voxtral-asr"
+    family: "voxtral_realtime"
+    task: "asr"
+    mode: "offline"
+    file: "voxtral-mini-4b-realtime-2602-q4_k.gguf"
+    url: "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/main/Voxtral-Mini-4B-Realtime-2602-GGUF/voxtral-mini-4b-realtime-2602-q4_k.gguf"
+    sha256: "a517af0bc95ff382ecf8b97501c726ebf8ff3db44549ca01854d23c00dc80c30"
+  - id: "qwen3-asr"
+    family: "qwen3_asr"
+    task: "asr"
+    mode: "offline"
+    file: "qwen3-asr-1.7b-q8_0.gguf"
+    url: "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/main/Qwen3-ASR-1.7B-GGUF/qwen3-asr-1.7b-q8_0.gguf"
+    sha256: "3bc2462eca3a3a8f56abcd860d0943ffdc0546547dde55a9d08589607d6f3936"
+  - id: "pocket-tts-fr"
+    family: "pocket_tts"
+    task: "tts"
+    mode: "offline"
+    file: "pocket-tts/french/pocket-tts-french-q8_0.gguf"
+    url: "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/main/PocketTTS-GGUF/french/pocket-tts-french-q8_0.gguf"
+    sha256: "ae7e6d536c20245d216a7ec9404124cf67f913380bf41a6380c55d6ca9dbaef5"
+    load_options:
+      language: "french"
+    default_voice_preset:
+      voice_id: "alba"
+  - id: "voxtral-tts"
+    family: "voxtral_tts"
+    task: "tts"
+    mode: "offline"
+    file: "voxtral-4b-tts-2603-q8_0.gguf"
+    url: "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/main/Voxtral-4B-TTS-2603-GGUF/voxtral-4b-tts-2603-q8_0.gguf"
+    sha256: "46eca2bfc66c89c415b66995d3544e91dea3320c93765ec0596f5c616354972d"
+  - id: "qwen3-tts"
+    family: "qwen3_tts"
+    task: "tts"
+    mode: "offline"
+    file: "qwen3-tts-12hz-1.7b-customvoice-q8_0.gguf"
+    url: "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/main/Qwen3-TTS-12Hz-1.7B-CustomVoice-GGUF/qwen3-tts-12hz-1.7b-customvoice-q8_0.gguf"
+    sha256: "c8ac3f94b6e73f137c0e7ecc9270bc8faec7a476ff799b87e48844d1d0987ac3"
+  - id: "chatterbox-tts"
+    family: "chatterbox"
+    task: "tts"
+    mode: "offline"
+    file: "chatterbox-q8_0.gguf"
+    url: "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/main/Chatterbox-GGUF/chatterbox-q8_0.gguf"
+    sha256: "45d71d8d248ba831014813bbbbba74c7d786dd9447c02090fe05c44344f69453"
+
+bc250_pocket_tts_fr_embeddings:
+  - name: "alba.safetensors"
+    sha256: "4c80b1438668290542068bbc9515abd2c267f4cc86764c6633fcde395d1b2681"
+  - name: "cosette.safetensors"
+    sha256: "e3c3d60c8c494592f03b2e9b1e963a90b6953229b78d6f6889898066129ebc89"
+  - name: "marius.safetensors"
+    sha256: "f2b741148f2bc01f617e0aedfc5767f477b150b36f98490fa49f8ed0a39556fd"
+
+# ── Serveur speech-to-speech (Conduit Local Live) ──────────────────────────
+# Le routeur vocal ci-dessus sert du HTTP (chat/STT/TTS à la demande). Conduit
+# Local Live a besoin d'un WebSocket OpenAI Realtime : c'est un PROCESSUS
+# SÉPARÉ, `speech-to-speech`, sur le port 8765. La passerelle k3s relaie
+# /v1/realtime vers ce port (ConfigMap [speech] de bc250-gateway) : les deux
+# adresses doivent toujours être changées ENSEMBLE.
+bc250_s2s_enabled: true
+# Mode à la demande (01/12/2026) : libère ~1,26 Go RSS + ~400 Mio swap quand
+# aucune session vocale n'est active ; bc250-gateway démarre le service sur
+# /v1/realtime via /usr/local/bin/bc250-speech et l'arrête après inactivité ou
+# avant de charger un modèle >10 Gio.
+bc250_s2s_on_demand: true
+bc250_s2s_user: "{{ bc250_desktop_user }}"
+bc250_s2s_uid: "{{ bc250_desktop_uid }}"
+bc250_s2s_home: "/var/home/{{ bc250_desktop_user }}"
+bc250_s2s_unit_dir: "{{ bc250_s2s_home }}/.config/systemd/user"
+bc250_s2s_root: "{{ bc250_s2s_home }}/.local/share/speech-to-speech"
+bc250_s2s_venv: "{{ bc250_s2s_root }}/venv"
+bc250_s2s_env_file: "{{ bc250_s2s_home }}/.config/speech-to-speech/conduit.env"
+# Adresse d'écoute ou LAN de la carte (surcharger si nécessaire).
+bc250_s2s_host: "0.0.0.0"
+bc250_s2s_port: 8765
+# Un seul pipeline : Conduit Local Live n'autorise qu'un appel Live par profil.
+bc250_s2s_pipelines: 1
+# 18/11/2026 soir : small remplace large-v3-turbo. Mesuré sur la carte avec un
+# seul pipeline et la langue forcée : 2,35-3,21 s par clip contre 11-15 s, avec
+# la même transcription sur trois clips français. tiny est plus rapide mais
+# perd des mots sur les énoncés courts.
+bc250_s2s_stt_model: "Systran/faster-whisper-small"
+bc250_s2s_stt_language: "fr"
+bc250_s2s_tts_voice: "ff_siwis"
+bc250_s2s_conduit_base_url: ""
+# Versions épinglées. Python 3.15 du système ne va pas (onnxruntime n'a pas de
+# wheel) : uv installe un CPython autonome, rien n'est écrit dans /usr sur une
+# image atomique.
+bc250_s2s_uv_version: "0.13.9"
+bc250_s2s_python_version: "3.11.18"
+bc250_s2s_package_version: "1.1.0"
+bc250_s2s_faster_whisper_version: "1.2.1"
+bc250_s2s_kokoro_version: "0.9.4"
+bc250_s2s_torch_version: "2.15.0+cpu"
+bc250_s2s_torchaudio_version: "2.11.1+cpu"
+# Le wheel CUDA par défaut est inutilisable sur gfx1013 : on force le wheel CPU
+# épinglé, téléchargé une fois depuis le wheelhouse Hugging Face.
+bc250_s2s_qwentts_version: "0.5.0+cpu"
+bc250_s2s_qwentts_sha256: "71aefbc34908503cef086dfef2e2549a03d9a0303c50a82562308019e3a9a77d"
+bc250_s2s_qwentts_wheel: "qwentts_cpp_python-0.5.0+cpu-py3-none-manylinux_2_35_x86_64.whl"
+bc250_s2s_qwentts_url: "https://huggingface.co/datasets/andito/qwentts-cpp-python-wheels/resolve/main/whl/cpu/{{ bc250_s2s_qwentts_wheel }}"

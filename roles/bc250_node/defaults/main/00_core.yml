@@ -1,0 +1,88 @@
+---
+# ── BC-250 (bazzite) : variables par défaut du rôle ────────────────────────
+#
+# Les identifiants de connexion (adresse tailnet, utilisateur) restent dans
+# l'inventaire ; tout ce qui décrit COMMENT la carte est configurée vit ici,
+# pour qu'il n'existe qu'un seul endroit par préoccupation.
+#
+# Matériel : APU Cyan Skillfish (gfx1013), 6 cœurs / 12 threads, 16 Go de GDDR6
+# partagés CPU/GPU, un seul M.2 2280 (PCIe 2.0 x2 ≈ 1 Go/s), BIOS 3.00.
+# Rôle : nœud d'inférence LLM d'abord, poste de jeu 1080p ensuite.
+#
+# Les valeurs de version sont ÉPINGLÉES avec leur SHA256 : le rôle refuse un
+# artefact qui ne correspond pas au condensat, plutôt que d'installer un binaire
+# arbitraire en root sur une machine qui n'a pas de Secure Boot.
+
+# ── llama.cpp (backend Vulkan/RADV — seul backend viable sur gfx1013) ────────
+# Asset officiel ggml-org : llama-<tag>-bin-ubuntu-vulkan-x64.tar.gz
+# b12020 (2026-10-31) ne contient pas src/models/inkling2.cpp : Inkling 2 Mini
+# (arch `inkling2`, annoncée le 20/11/2026) est listée puis échoue à la requête.
+# b12576 (2026-11-20 14:24 UTC) contient le support ajouté le 14/11 et les
+# correctifs d'attention du 19/11 et de scales du 20/11. b11960 est écarté : en
+# mode routeur, son proxy échoue (HTTP 500 « Could not establish connection »)
+# même quand le domaine SELinux du service est correct.
+# Pour monter de version : changer les deux lignes (tag + sha256) ensemble.
+# b12977 (2026-12-04) ajoute le tokenizer Qwen4 : b12931 connaissait l'arch
+# `qwen4exp` mais refusait le GGUF avec `unknown pre-tokenizer type: 'qwen4'`.
+# Banc du 04/12 valide sur ce tag : Qwen4-35B-A3B-UD-IQ1_S à 32k, médiane
+# 56,0 tok/s sur 3×256 jetons et prefill 354 tok/s à 7,7k.
+bc250_llama_version: "b12977"
+bc250_llama_sha256: "0c594d3959fc30b3bec61f7a6a488552bc78d97f3793ebd9e96400a4c168381a"
+
+# ── bc250_memcfg (split RAM/VRAM, écrit dans le CMOS, BIOS stock accepté) ────
+bc250_memcfg_version: "v0.1"
+bc250_memcfg_sha256: "bad02948484a6204010f2573a74cfd086e046f40df4d48bff556faf9e81f5c7a"
+
+# ── Correctif d'encodage VA-API (VCN eFusé en usine) ─────────────────────────
+bc250_vaapi_version: "v0.5.4"
+bc250_vaapi_sha256: "05244b4e3361802750f2e0a0d83897d9df5c7a6ca45411f9e81dc7dfe0aa8ce2"
+
+# ── Emplacements ────────────────────────────────────────────────────────────
+# /var est inscriptible et persistant sur Bazzite (contrairement à /usr).
+bc250_base_dir: "/var/lib/bc250"
+bc250_downloads_dir: "{{ bc250_base_dir }}/downloads"
+bc250_tools_dir: "{{ bc250_base_dir }}/tools"
+bc250_models_dir: "{{ bc250_base_dir }}/models"
+bc250_llama_root: "/usr/local/lib/bc250/llama.cpp"
+# SELinux : /var/lib est étiqueté var_lib_t, qu'un service systemd n'a pas le
+# droit d'exécuter (status=203/EXEC « Permission denied » constaté le
+# 29/10/2026). Les binaires vont donc sous /usr/local (persistant sur une image
+# atomique, et étiqueté usr_t) ; /var/lib/bc250 ne garde que les données.
+bc250_llama_bin_dir: "{{ bc250_llama_root }}/llama-{{ bc250_llama_version }}"
+bc250_llama_bin: "{{ bc250_llama_bin_dir }}/llama-server"
+
+# ── Inkling 2 Mini : runtime bouclé dédié ─────────────────────────────────────
+# L'arch `inkling2` du GGUF Unsloth stocke 24 couches PHYSIQUES et 3 passes de
+# boucle (48 visites). Les releases b125xx (b12020 compris) attendent
+# 48 couches physiques et échouent en `check_tensor_dims: blk.24.attn_q.weight
+# not found`. Le support des 24 couches + boucles est arrivé sur master après
+# b12591 (commit épinglé ci-dessous), sans release publiée au 20/11/2026.
+# Ce runtime est donc construit à part, comme le fork SenseNova-Loop, et ne
+# remplace pas le llama.cpp des autres modèles. Recette : docs/bc250/etat-2026-11-20.md.
+bc250_inkling_commit: "29b52d398b294509746ec0a3f28948a3107c0213"
+bc250_inkling_runtime_dir: "/usr/local/lib/bc250/llama.cpp/inkling-29b52d3"
+bc250_inkling_ubatch: 128
+bc250_inkling_ctx_checkpoints: 0
+
+# Nom du device DRM du GPU (constaté card1 le 28/10 sur cette carte : card0 est
+# le contrôleur d'affichage). Valeur de REPLI seulement : le pré-vol détecte le
+# nœud réel (vendeur AMD + mem_info_vram_total) et écrase cette variable.
+bc250_drm_card: "card1"
+
+# ── Service llama-server ────────────────────────────────────────────────────
+# Compte dédié : le serveur n'a pas à tourner sous le compte de connexion
+# de l'opérateur (qui a sudo et ses clés SSH). Il ne lit que des poids et le GPU.
+#
+# ⚠️ Le service tourne en UNITÉ UTILISATEUR, pas en unité système. Vérifié le
+# 31/10/2026 : une unité système sans transition de domaine SELinux tourne en
+# `init_t`, et le routeur intégré ne peut alors pas connect()er aux ports
+# éphémères de ses propres enfants → toute génération rend HTTP 500
+# « Could not establish connection », alors que /health et /v1/models répondent.
+# Une unité utilisateur tourne en `unconfined_t` (mapping SELinux par défaut) et
+# fonctionne. D'où : compte NORMAL (pas `system: true`), home avec session, et
+# `loginctl enable-linger` pour que l'unité démarre au boot sans login.
+bc250_llama_user: "bc250-llm"
+bc250_llama_user_home: "/home/{{ bc250_llama_user }}"
+bc250_llama_unit_dir: "{{ bc250_llama_user_home }}/.config/systemd/user"
+bc250_llama_port: 8080
+bc250_llama_host: "0.0.0.0"

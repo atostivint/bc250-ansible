@@ -1,0 +1,80 @@
+# ── Domaine « refroidissement/énergie » : fancurve, gouverneur, thermique ────
+# ── Mémoire unifiée ─────────────────────────────────────────────────────────
+# Le split UMA_SIZE est un PLANCHER, pas un plafond : 512 Mo laisse ~15,5 Go de
+# RAM au repos et permet au GPU de monter à ~12 Go en jeu (le split est dynamique).
+bc250_uma_size: 512
+# GTT : sans ces deux paramètres amdgpu plafonne à ~7,4 Gio et un modèle de 14B
+# charge puis renvoie HTTP 500 dès que le KV cache grandit.
+# 4194304 pages × 4 Kio = 16 Gio.
+bc250_ttm_pages_limit: 4194304
+bc250_ttm_page_pool_size: 4194304
+
+# ── Ventilation (asservissement sur le NCT6686) ────────────────────────────
+# Le ventilateur unique est piloté par le Super I/O (pwm2 → fan2), pas par
+# l'AMDGPU. Le firmware tient 62 °C à ~1 350 tr/min ; la boucle ci-dessous
+# tient la consigne avec le régime MINIMAL : ~875 tr/min au repos pour 65-70 °C,
+# et 100 % au-delà de 88 °C. Voir tasks/cooling.yml.
+bc250_fan_curve_enabled: true
+# Consigne maintenue à 65 °C après le retour au plafond 1850 MHz du 05/12 :
+# la courbe n'est pas le levier des pics (ventilateur déjà à 100 % avant 90 °C).
+bc250_fan_target_c: 65.0
+# Plancher PWM (0-255) : 130 ≈ 51 % pour éviter les pics près du throttle 85 °C.
+bc250_fan_floor: 130
+
+# ── Garde-fou thermique (seconde barrière, indépendante du gouverneur) ─────
+# Le gouverneur throttle déjà à 85 °C / récupère à 75 °C. Ce garde-fou plafonne
+# la fréquence GPU par D-Bus au-delà du seuil, sans jamais fixer ni fréquence
+# ni tension, et publie son état dans /run/bc250-thermal.state.
+bc250_thermal_guard_enabled: true
+bc250_thermal_guard_throttle_c: 90
+bc250_thermal_guard_release_c: 80
+bc250_thermal_guard_min_mhz: 1000
+bc250_thermal_guard_max_mhz: 1850
+bc250_thermal_guard_safe_mhz: 1200
+bc250_thermal_guard_interval: 15
+
+# ── Gouverneur GPU SMU (cyan-skillfish-governor-smu) et OC CPU opt-in ───────
+# Table fréquence/tension mesurée sur la carte (relevée le 01/12/2026) :
+# plafond ramené de 2000 à 1850 MHz @ 930 mV le 05/12/2026 (48 throttles en
+# une journée, pics à 101 °C ; le banc du 01/12 à 2000 MHz ne montrait que
+# 75-80 °C en charge soutenue). Throttle à 85 °C / reprise à 75 °C.
+bc250_governor_managed: true
+bc250_governor_min_mhz: 1000
+bc250_governor_max_mhz: 1850
+bc250_governor_throttle_c: 85
+bc250_governor_recovery_c: 75
+bc250_governor_load_upper: 0.65
+bc250_governor_load_lower: 0.50
+bc250_governor_safe_points:
+  - { frequency: 500, voltage: 700 }
+  - { frequency: 1000, voltage: 800 }
+  - { frequency: 1175, voltage: 850 }
+  - { frequency: 1500, voltage: 900 }
+  - { frequency: 1600, voltage: 910 }
+  - { frequency: 1700, voltage: 920 }
+  - { frequency: 1850, voltage: 930 }
+  - { frequency: 2000, voltage: 960 }
+
+# Optionnel : relèvement du plafond CPU via bc250_smu_oc (3,2 -> 3,7-3,9 GHz)
+# pour les charges CPU (Olala, Whisper/Kokoro). Désactivé par défaut (décision
+# explicite requise en raison de la marge thermique partagée CPU+GPU).
+bc250_cpu_oc_enabled: false
+
+# ── Convergence du split VRAM au démarrage ────────────────────────────────
+# Une coupure de secteur ramène le CMOS à 8 Gio, et la veille de cette carte EST
+# une coupure de prise : sans cette unité, chaque réveil repartait avec 8 Gio de
+# VRAM. Elle compare la taille obtenue par le noyau à /etc/bc250/uma-size,
+# réécrit le CMOS et redémarre une fois, 3 tentatives max par 30 min.
+bc250_uma_converge: true
+
+# ── Déblocage des CU (24 -> 40) ───────────────────────────────────────────
+# +46 % de prefill et +23 % de génération mesurés le 13/11/2026 (508 -> 741
+# tok/s et 72 -> 88 tok/s). Passe par UMR, donc paquets en couche + redémarrage.
+bc250_rpm_layered_packages:
+  - umr
+  - cyan-skillfish-governor-smu
+bc250_cu_unlock: true
+# Commit épinglé (2026-07-30) : l'outil écrit des registres GPU, il ne doit pas
+# changer sous nos pieds.
+bc250_cu_manager_commit: "a929085d791f126ce76a60eb609610820fb08066"
+bc250_cu_wgp_masks: "0x1f,0x1f,0x1f,0x1f"

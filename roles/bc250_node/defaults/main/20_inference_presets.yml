@@ -1,0 +1,216 @@
+# ── Domaine « inférence » : routeur, presets .ini et args llama-server ───────
+# Lot 3 (28/11) : cinq presets mesurés à 32k avec ubatch 128 et checkpoints 0.
+bc250_chat_ubatch: 128
+bc250_chat_ctx_checkpoints: 0
+# Optimisations d'inférence (01/12/2026) :
+# - fast_ubatch : prefill accéléré sur les modèles ayant >= 4 Gio de marge ;
+# - prompt_cache_reuse : réutilise le KV du system prompt sur les modèles
+#   à attention pure (--cache-reuse N) ;
+# - spec_ngram_enabled : décodage spéculatif n-gram zéro-VRAM sur le code ;
+# - slot_save_path : optionnel pour persister les slots KV sur NVMe.
+bc250_fast_ubatch: 512
+bc250_prompt_cache_reuse: 256
+bc250_spec_ngram_enabled: true
+bc250_slot_save_path: ""
+
+# Contexte : ne s'applique plus qu'au mode MONO-MODÈLE. En mode routeur, le
+# contexte se règle PAR MODÈLE via `bc250_router_presets` (voir plus bas) : un
+# seul --ctx-size pour treize modèles est faux par construction, le KV n'a pas
+# le même prix d'une architecture à l'autre (13,2 Kio/token pour gpt-oss-20b
+# contre 76,6 pour Qwen3-8B, mesuré le 07/11/2026).
+bc250_llama_ctx: 32768
+# Clé d'API : llama-server écoute sur 0.0.0.0 sans aucune authentification par
+# défaut, donc tout appareil du LAN ou du tailnet peut consommer le GPU. La clé
+# est GÉNÉRÉE SUR LA CARTE à la première exécution (jamais dans le dépôt, jamais
+# dans les logs Ansible) et lue par le service via --api-key-file ; les clients
+# l'envoient en `Authorization: Bearer <clé>`.
+#
+# ⚠️ Désactivée par défaut parce que L'ACTIVER CASSE LES CLIENTS : le passage de
+# false à true ajoute `--api-key-file` à l'unité et toute requête sans en-tête
+# repart en 401. L'allumer est un changement coordonné (clients ET serveur),
+# jamais un effet de bord d'un apply.
+bc250_api_key_enabled: false
+bc250_api_key_file: "/etc/bc250/llama-api-key"
+# ── Mode routeur (recommandé) ──────────────────────────────────────────────
+# `llama-server` lancé SANS `--model` sert tous les GGUF de bc250_models_dir et
+# les charge à la demande, par le champ `model` de la requête. Vérifié sur
+# b11960 le 29/10/2026. Un processus, un port, plus de bascule par redémarrage.
+bc250_router_mode: true
+
+# Le défaut amont est 4 modèles simultanés : sur 16 Go, deux modèles de 12 Go
+# tuent le serveur. 1 est la seule valeur sûre ici.
+bc250_models_max: 1
+
+# MiB de mémoire GPU laissés libres : le routeur décharge les modèles LRU
+# jusqu'à ce que le nouveau rentre. Sans cette marge, la bascule échoue en OOM
+# au lieu d'attendre.
+#
+# 1500 reste la bonne valeur avec le plus gros preset : vérifié sur la carte le
+# 07/11/2026, gpt-oss-20b à 131 072 tokens (13 068 MiB) se charge avec 2 242 MiB
+# encore libres. Ne pas « réduire la marge pour faire tenir un modèle » : c'est
+# le contexte du preset qu'on règle, la marge protège la bascule.
+bc250_models_memory_margin: 1500
+
+# ── Presets par modèle : le contexte se règle PAR MODÈLE ───────────────────
+# Un `.ini` `--models-preset` remplace le `--ctx-size` global. Trois règles
+# amont qui décident de la conception (doc b12020, « Model presets ») :
+#
+# 1. **Les arguments de la ligne de commande ont la PRIORITÉ la plus haute**,
+#    au-dessus des sections du .ini. Laisser `--ctx-size` dans l'unité rendrait
+#    tout preset inopérant : le gabarit le retire donc quand les presets sont
+#    actifs.
+# 2. Une clé du .ini est un argument long sans ses tirets (`-c` → `c`,
+#    `--parallel` → `parallel`). `parallel` fonctionne en preset (vérifié :
+#    l'enfant sort avec `--ctx-size 131072 --parallel 4`).
+# 3. Sans `c` NI `--fit off`, le routeur dimensionne le contexte au MAXIMUM qui
+#    rentre — un 3B bouclé irait chercher 12,9 Gio. La section `[*]` fixe donc
+#    un plancher commun, et chaque modèle qui mérite mieux le surcharge.
+bc250_router_preset_enabled: true
+bc250_router_preset_path: "{{ bc250_llama_user_home }}/models.ini"
+# ⚠️ La section `[*]` doit porter TOUTE la configuration d'instance, pas
+# seulement `c`. Vérifié à la dure le 07/11/2026 : un `[*]` réduit à `c` a fait
+# échouer le chargement de gpt-oss à 131 072 tokens (OOM Vulkan sur une
+# allocation de 1 Gio), parce que les enfants partaient en **KV f16** — le
+# double du q8_0 — au lieu d'hériter du `--cache-type-k/v` du routeur. Les
+# valeurs ci-dessous sont celles qui chargent : 13 068 MiB estimés, 1 671 MiB de
+# tampon KV réel, 2 242 MiB encore libres.
+# Corollaire : q8_0 n'est pas un confort, c'est ce qui rend 4 × 32k possible.
+# En f16, gpt-oss-20b ne tient pas à 131 072 tokens sur cette carte.
+bc250_router_preset_global:
+  c: 32768
+  n-gpu-layers: 999
+  flash-attn: "on"
+  cache-type-k: q8_0
+  cache-type-v: q8_0
+  # 128 + checkpoints 0 : recette mesurée le 28/11, ~1,6 Gio économisés à 64k.
+  # Le tronc commun porte TOUTE la configuration d'instance, sinon les
+  # enfants repartent en KV f16 et en buffers pleins.
+  ubatch-size: 128
+  ctx-checkpoints: 0
+  # 0 et non les 8 Gio par défaut : ce cache vit dans la RAM système et
+  # provoque des OOM après quelques appels sur 16 Go partagés.
+  cache-ram: 0
+# Budget mesuré le 07/11/2026 (poids device + tampon KV lu dans /v1/models) :
+#   gpt-oss-20b  10 949 MiB + KV 13,2 Kio/token ⇒ 131 072 tokens = 1 671 MiB
+#                (4 × 32k simultanés, 12,7 Gio au total, 2,2 Gio de marge)
+#   Qwen3-8B      4 455 MiB + KV 76,6 Kio/token ⇒  98 304 tokens = 7 346 MiB
+#                (3 × 32k, 11,9 Gio au total — au-delà, le 4e slot ne rentre pas)
+# Le KV d'un modèle est un coût par TOKEN : à architecture égale, quatre
+# sessions de 32k coûtent quatre fois une session de 32k, et 5,8× plus cher sur
+# Qwen3-8B que sur gpt-oss-20b.
+# ⚠️ `parallel` DIVISE le contexte : la taille utile par requête est `c / parallel`.
+# Mesuré le 11/11/2026 : gpt-oss à c=131072 / parallel=4 (32 768 par requête)
+# refuse un prompt de 40 078 tokens en HTTP 400 « request (40078 tokens) exceeds
+# the available context size (32768) ». Un agent (Hermes, OpenCode) envoie
+# couramment 35-40k tokens dès le premier appel : `parallel: 4` casse donc l'usage
+# agent. À 2, Ornith accepte 40 021 tokens. Le KV ne coûte pas plus cher : il est
+# dimensionné par `c`, pas par `parallel` — seul le nombre de requêtes simultanées
+# baisse (2 au lieu de 4).
+bc250_router_presets:
+  # Ré-alignés le 28/11 sur les presets llama-swap mesurés : parallel 1 pour
+  # les backends agentiques (la fenêtre utile n'est plus divisée). Ce jeu est
+  # dormant tant que bc250_audio_router_enabled est true, mais il doit rester
+  # sûr si le routeur natif reprend la main.
+  # gpt-oss-20b : 131 072 n'est PAS tenable sur cette carte (split 8 Gio).
+  # OOM killer constaté le 11/11/2026 sur un prompt de 40k tokens : le routeur
+  # mesure 13 081 MiB nécessaires à n_ctx=131072 et le noyau tue l'enfant, ce qui
+  # rend un 502 « backend error » côté passerelle. À 65 536 : ~12,2 Gio, et
+  # parallel=1 pour que la requête dispose de tout le contexte (un agent envoie
+  # 35-40k tokens d'un coup, un slot de 32k le refuse en 400).
+  gpt-oss-20b-MXFP4:
+    c: 65536
+    parallel: 1
+    cache-type-k: q4_0
+    cache-type-v: q4_0
+  # Mellum2 12B-A2.5B : modèle de CODE du nœud (JetBrains). Contexte natif
+  # 131 072 comme gpt-oss, mais 11,3 Go au lieu de 12,7
+  # (poids 7,52 Gio) et le meilleur prefill du catalogue (508 tok/s agrégés).
+  # parallel ramené de 4 à 2 le 11/11/2026 : à 4 slots la requête ne recevait que
+  # 32 768 tokens et refusait un prompt d'agent ; à 2 elle en reçoit 65 536 pour
+  # exactement le même coût KV (le cache suit `c`, pas `parallel`).
+  Mellum2-12B-A2.5B-Instruct-Q4_K_M:
+    c: 131072
+    parallel: 1
+  # ── Catalogue « petit MoE actif » (10/11/2026) ────────────────────────────
+  # Même logique que gpt-oss : natif 262 144 pour les quatre MoE, mais c'est la
+  # mémoire qui tranche, pas la fiche modèle. KV/token MESURÉ sur la carte via
+  # la ligne `memory` de /v1/models à 32k (jamais block_count) :
+  #   Qwen3.5-4B    23,9 Kio/token ⇒ 131 072 tok = 2,99 Gio, total ~6,8 Gio
+  #   Qwen3.6-35B   18,6 Kio/token ⇒ 131 072 tok = 2,33 Gio, total ~12,6 Gio
+  #   Ornith-1.5-35B 18,6 Kio/token ⇒ 2,33 Gio, total ~12,9 Gio
+  #   flint 39.8B   18,2 Kio/token ⇒ 2,28 Gio, total ~13,5 Gio
+  #   LFM2.5-24B    10,7 Kio/token ⇒ 1,34 Gio, total ~11,8 Gio
+  # 131 072 en 4 × 32k comme gpt-oss : le premier appel d'une session Hermes
+  # fait ~37k tokens, donc 32k ne suffisait pas à en faire des backends.
+  # ⚠️ MAIS le split courant de la carte est 8 Gio VRAM / 7,8 Gio RAM système
+  # (MemTotal 7,83 Go relevé le 10/11/2026) : le total utilisable reste ~15,5 Go.
+  # Premier essai à 131 072 sur les quatre : flint tombait à 342 Mo de
+  # MemAvailable, sous le plancher d'exploitation. D'où un contexte par modèle
+  # selon son poids, mesuré (voir ci-dessous) plutôt que copié.
+  # Mesuré le 10/11/2026, modèle chargé, split 8 Gio : MemAvailable à 131 072
+  # = 1,84 Go (Qwen3.6), 1,60 Go (Ornith), 1,67 Go (LFM2.5) — au-dessus du
+  # plancher d'exploitation. flint, 1,17 Gio plus lourd, tombe à ~0,35 Go à
+  # 131 072 : il reste donc à 65 536 (1,45 Go libres). À 131 072 sur flint, le
+  # serveur charge encore, mais la marge disparaît — ne pas le remonter sans
+  # passer d'abord le split CMOS à 512 Mo.
+  Qwen3.5-4B-Q6_K:
+    c: 131072
+    parallel: 1
+  Qwen3.6-35B-A3B-UD-IQ2_XXS:
+    c: 131072
+    parallel: 1
+  Ornith-1.5-35B-A3B-IQ2_S:
+    c: 49152
+    parallel: 1
+  LFM2.5-24B-A2B-UD-Q3_K_XL:
+    c: 49152
+    parallel: 1
+  flint-UD-IQ2_XXS:
+    c: 32768
+    parallel: 1
+  # ── Vision (14/11/2026) ───────────────────────────────────────────────────
+  # Premier modèle multimodal du nœud : jusqu'ici aucun GGUF servi n'avait de
+  # projecteur, donc « un LLM local » ne voyait aucune image.
+  # `mmproj` est un argument long sans tirets comme les autres clés : le gabarit
+  # rend `mmproj = <chemin>`, que le routeur passe en `--mmproj`.
+  # Le chemin est écrit en dur : une valeur `{{ … }}` dans un template Jinja
+  # s'afficherait littéralement au lieu d'être évaluée.
+  # parallel=1 : une image occupe déjà ~600 tokens de prompt à 768 px, et le
+  # contexte utile ne se partage pas sur une charge qui arrive image par image.
+  Qwen2.5-VL-7B-Instruct-Q4_K_M:
+    mmproj: "/var/lib/bc250/models/mmproj-Qwen2.5-VL-7B-Instruct-f16.gguf"
+    c: 32768
+    parallel: 1
+  # Qwen4-35B-A3B (04/12/2026) : MoE 35B / ~3,8B actifs + table PLE de 20B
+  # paramètres maintenue sur SSD. Les poids IQ1_S tiennent dans 16 Gio, mais
+  # `MemAvailable` est descendu à 184 Mio pendant le banc : rester à 32k et
+  # parallel 1, KV q4_0, table CPU. Ne pas monter le contexte sans nouvelle mesure.
+  Qwen4-35B-A3B-UD-IQ1_S:
+    c: 32768
+    parallel: 1
+    cache-type-k: q4_0
+    cache-type-v: q4_0
+    load-mode: mmap
+    lazy-mode: on
+    override-tensor: per_layer_token_embd=CPU
+
+# Arguments qui désignent la cible du serveur selon le mode. En routeur, les
+# instances héritent des autres arguments (ngl, jinja) et de l'environnement :
+# rien à répéter par modèle — sauf le contexte et la parallélisation, qui vivent
+# dans le .ini de presets.
+bc250_router_preset_args: >-
+  {{ ['--models-preset', bc250_router_preset_path]
+     if (bc250_router_mode | bool and bc250_router_preset_enabled | bool) else [] }}
+bc250_llama_target_args: >-
+  {{ ([('--models-dir'), bc250_models_dir, '--models-max', bc250_models_max | string,
+       '--models-memory-margin', bc250_models_memory_margin | string] + bc250_router_preset_args
+      if bc250_router_mode | bool
+      else ['--model', bc250_models_dir ~ '/' ~ bc250_llama_model_file]) }}
+# Le KV en q8_0 divise son coût par ~2 par rapport à f16 — utile sur 16 Go.
+bc250_llama_args:
+  - "--n-gpu-layers 999"
+  - "--flash-attn on"
+  - "--cache-type-k q8_0"
+  - "--cache-type-v q8_0"
+  - "--jinja"
+  - "--metrics"

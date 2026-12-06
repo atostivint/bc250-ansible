@@ -1,0 +1,13 @@
+# ── Domaine « télémétrie » : capteur MQTT poussé vers Home Assistant ─────────
+# ── Télémétrie GPU -> Home Assistant (MQTT) ────────────────────────────────
+# Capteur `sensor.bc_250_gpu_temperature`, topic retained `bc250/bc250/gpu_temp`.
+# Compte HUMAIN (pas bc250-llm) : c'est son home qui porte le fichier
+# d'identifiants MQTT en 0600, fourni par l'opérateur et jamais versionné.
+bc250_temp_enabled: true
+bc250_temp_user: "{{ bc250_desktop_user }}"
+bc250_temp_user_home: "/home/{{ bc250_temp_user }}"
+bc250_temp_unit_dir: "{{ bc250_temp_user_home }}/.config/systemd/user"
+bc250_temp_env_file: "{{ bc250_temp_user_home }}/.config/bc250-mqtt.env"
+# 15 s depuis le 16/11/2026 : avec 30 s, le seuil HA `for: 60 s` ne voyait que
+# deux relevés consécutifs. AccuracySec=3s laisse le noyau avancer le timer.
+bc250_temp_interval: "15s"

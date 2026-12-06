@@ -15,7 +15,7 @@ import pathlib
 RACINE = pathlib.Path(__file__).resolve().parents[1]
 ROLE = RACINE / "roles/bc250_node"
 PLAYBOOK = RACINE / "playbooks/bc250-setup.yml"
-DEFAUTS = ROLE / "defaults/main.yml"
+DEFAUTS = ROLE / "defaults/main"
 
 MODULES_INTERDITS = (
     "ansible.builtin.dnf",
@@ -33,10 +33,16 @@ def _lire(chemin: pathlib.Path) -> str:
 def _lire_defauts() -> str:
     """Variables par défaut du rôle, en un seul texte.
 
-    Point unique de lecture : si `defaults/main.yml` est découpé en
-    `defaults/main/*.yml`, seule cette fonction change.
+    Ansible charge nativement tous les `*.yml` de `defaults/main/` et fusionne
+    leurs clés : le découpage par domaine est donc transparent pour le rôle.
+    Les tests, eux, lisent le TEXTE (voir `decisions.md`, décision 4) : ce
+    helper recolle les fichiers dans l'ordre alphabétique, séparés par une
+    ligne vide — exactement l'ordre de chargement d'Ansible. Un motif qui
+    s'étendait sur plusieurs blocs de l'ancien `defaults/main.yml` continue
+    ainsi de fonctionner ; s'il traverse deux fichiers, c'est le découpage
+    qu'il faut corriger, pas l'assertion.
     """
-    return _lire(DEFAUTS)
+    return "\n".join(_lire(p) for p in sorted(DEFAUTS.glob("*.yml")))
 
 
 def _fichiers_taches() -> dict[str, str]:

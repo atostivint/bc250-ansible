@@ -1,0 +1,123 @@
+# ── Domaine « extensions » : hygiène, garde-fous, runtimes exotiques, images ─
+# ── Maintenance et hygiène ──────────────────────────────────────────────────
+# Compte bureau principal sur Bazzite (surchargé dans group_vars/bc250.yml).
+bc250_desktop_user: "bazzite"
+bc250_desktop_uid: 1000
+
+# Mises à jour automatiques Universal Blue (uupd.timer) : elles REDÉMARRENT
+# l'hôte et coupent une génération en cours. Les masquer est une décision
+# d'opérateur, pas un réglage par défaut : false = on constate, on ne touche pas.
+bc250_mask_auto_update: false
+
+# Comptes autorisés à basculer bureau ⇄ console sans mot de passe, via le seul
+# script /usr/local/bin/bc250-mode (droit sudo étroit, cf. tasks/mode.yml).
+bc250_mode_allowed_users: ["{{ bc250_desktop_user }}", infra]
+
+# Supprimer les .gguf absents de `bc250_models` ? false = les lister seulement.
+# Un modèle copié à la main ne doit pas disparaître sans demande explicite.
+bc250_models_prune: false
+
+# Nombre de vCPU attendus par le pré-vol. Certains BIOS exposent 8 cœurs / 16
+# threads au lieu de 6 / 12 : ajouter la valeur ici plutôt que d'éditer le rôle.
+bc250_expected_vcpus: [12, 16]
+
+# Test de fumée (tag `smoke`, jamais lancé par défaut : il charge un modèle).
+bc250_smoke_model: "gpt-oss-20b-MXFP4"
+bc250_smoke_max_tokens: 700
+# Plancher de génération en tok/s. Mesuré : 70,5 (MXFP4, 24 CU). 40 laisse de la
+# marge au bruit sans laisser passer un repli CPU (llvmpipe) à 2-5 tok/s.
+bc250_smoke_min_tps: 40
+
+# ── Garde-fous ──────────────────────────────────────────────────────────────
+# Les modèles vivent sous /var : c'est la partition de données sur une image
+# atomique, / n'y est qu'un composefs de 39 Mo (lecture seule).
+bc250_storage_mount: "/var"
+# Seuil de refus du pré-vol, DÉRIVÉ du catalogue au lieu d'être écrit à la main.
+# `--tags models` tire la TOTALITÉ de `bc250_models` : le plancher doit couvrir
+# tous les poids + une marge, pas « un modèle de 12 Go ». Figé à 40 Gio, il
+# laissait passer le pré-vol alors que le catalogue pèse ~78 Gio — le disque se
+# remplissait au milieu des téléchargements, sans message utile.
+bc250_models_total_gib: "{{ bc250_models | map(attribute='size_gib') | sum | round(1) }}"
+# Marge au-delà des poids : deux déploiements rpm-ostree (~30 Gio à eux deux en
+# mise à jour), cache de shaders Steam qui grossit seul, journaux. C'est l'ex-
+# valeur du seuil fixe.
+bc250_free_headroom_gib: 40
+bc250_required_free_gib: "{{ (bc250_models_total_gib | float + bc250_free_headroom_gib) | round(0, 'ceil') | int }}"
+# Noyaux qui cassent le pilote GPU de cette carte (docs/bc250/overview.md).
+bc250_kernel_forbidden:
+  - "6.15.0"
+  - "6.15.1"
+  - "6.15.2"
+  - "6.15.3"
+  - "6.15.4"
+  - "6.15.5"
+  - "6.15.6"
+  - "6.17.8"
+  - "6.17.9"
+  - "6.17.10"
+
+# ── Runtime SenseNova-Loop (routeur llama-swap) ─────────────────────────────
+# Fork de llama.cpp + 18 patches du dépôt GGUF, compilé avec GGML_VULKAN=ON dans
+# un conteneur Fedora (voir docs/bc250/etat-2026-11-19.md). L'hôte Bazzite n'a
+# ni cmake ni glslc : le rôle déploie la configuration et les poids, pas le build.
+bc250_sensenova_runtime_dir: "/opt/bc250-audio/sensenova-loop"
+bc250_sensenova_fork_repo: "GuideboardLabs/llama.cpp-sensenova-loop"
+bc250_sensenova_fork_commit: "a7f77a788893ef2cb17c82b9ac0cb1279bcd0918"
+bc250_sensenova_model_file: "SenseNova-Loop-9B-abliterated-Q4_K_M.gguf"
+bc250_sensenova_model_sha256: "af9d1ee39eb2e5fe3bc6090ec57ea407e9057364f5a8fdc6c0458898490e6a4e"
+bc250_sensenova_drafter_file: "SenseNova-Loop-9B-abliterated-drafter-2-Q4_K_M.gguf"
+bc250_sensenova_drafter_sha256: "18f05878ae8790b0d28015be1a744f0c8207050d026917d5adddab5727261eaf"
+# 32k mesurés le 28/11 avec le drafter, ubatch 128 et ctx-checkpoints 0 :
+# `Paris`, 30,9 tok/s, 3,9 Gio disponibles. Les 24k du README Mac sont dépassés.
+bc250_sensenova_ctx: 32768
+
+# ── Runtime Olala (routeur llama-swap) ───────────────────────────────────────
+# Arch `olala` (Mamba3-MIMO + MoE) absente de llama.cpp amont : il faut le fork
+# OVHai. Aucun binaire publié en release ; build CPU épinglé au commit ci-dessous
+# (cmake via venv Python, -DLLAMA_CURL=OFF -DGGML_NATIVE=OFF), installé sous
+# /usr/local/lib/bc250/llama.cpp/olala-55c22dca. Comme pour SenseNova, le rôle
+# déploie la configuration et les poids, pas le build : la recette et la mesure
+# sont tracées dans docs/bc250/etat-2026-11-20.md.
+# Les quantifiés produisent des NaN sur GPU (outliers fp16) : -ngl 0 obligatoire,
+# kernels CPU avec -fa 1 -nr et KV q8_0. Le mode `--lazy-mode on` garde les
+# experts sur SSD (~1,2 Gio de RSS) : sans lui les 5,58 Gio de poids ne tiennent
+# pas dans les 7,5 Gio de RAM visibles quand un autre modèle est résident.
+bc250_olala_runtime_dir: "/usr/local/lib/bc250/llama.cpp/olala-55c22dca"
+bc250_olala_fork_repo: "OVHai-LLM/llama.cpp"
+bc250_olala_fork_commit: "55c22dca0c987f247c21b427c3b3a09e1a28187f"
+bc250_olala_model_file: "Olala-v1.0-mini-7A1B-q5_k_m.gguf"
+bc250_olala_model_sha256: "ed353d2632c406be9ca2022b35e4c13049d6f8f7390b1c1bb61d6a7d6b971860"
+# 32k : au-delà, le KV et les poids de 5,58 Gio dépassent les 7,5 Gio de RAM
+# visible après le split VRAM de 8 Gio. À revoir seulement après mesure.
+bc250_olala_ctx: 32768
+# Optimisation du 28/11 a contexte constant : repack active (on retire --no-repack),
+# cache paresseux 3 Gio au lieu de 1 Gio par defaut, KV q4_0 au lieu de q8_0.
+# Mesure a generation fixe de 256 tokens : ~19 tok/s contre ~13 avant, avec
+# rappel d'un code a 2831 tokens valide. Le preset 16k ajoute plus tot est retire.
+bc250_olala_lazy_cache: "3G"
+bc250_olala_cache_type: "q4_0"
+
+# ── Génération d'images (stable-diffusion.cpp Vulkan + Z-Image-Turbo) ────────
+# Opt-in par défaut : active ~6,24 Gio de téléchargements (Z-Image-Turbo Q4_K +
+# VAE FLUX + encodeur Qwen3-4B). Exposé derrière llama-swap dans le groupe par
+# défaut (swap exclusif avec les LLM texte et l'audio sur les 16 Gio unifiés).
+bc250_image_gen_enabled: false
+bc250_sd_version: "master-1173-95bb623"
+bc250_sd_asset: "sd-master-95bb623-bin-Linux-Ubuntu-26.04-x86_64-vulkan.zip"
+bc250_sd_url: "https://github.com/leejet/stable-diffusion.cpp/releases/download/{{ bc250_sd_version }}/{{ bc250_sd_asset }}"
+bc250_sd_sha256: "8338d2e3b24091a808519b0fa468896b45faf685f96659357bb435ea47399632"
+bc250_sd_root: "/usr/local/lib/bc250/stable-diffusion.cpp"
+bc250_sd_install_dir: "{{ bc250_sd_root }}/sd-{{ bc250_sd_version }}"
+bc250_sd_bin: "{{ bc250_sd_install_dir }}/sd-server"
+bc250_sd_models_dir: "{{ bc250_models_dir }}/image"
+bc250_sd_ttl_seconds: 300
+
+bc250_zimage_diffusion_file: "z_image_turbo-Q4_K.gguf"
+bc250_zimage_diffusion_url: "https://huggingface.co/leejet/Z-Image-Turbo-GGUF/resolve/main/z_image_turbo-Q4_K.gguf"
+bc250_zimage_diffusion_sha256: "14b375ab4f226bc5378f68f37e899ef3c2242b8541e61e2bc1aff40976086fbd"
+bc250_zimage_vae_file: "ae.safetensors"
+bc250_zimage_vae_url: "https://huggingface.co/Comfy-Org/z_image_turbo/resolve/main/split_files/vae/ae.safetensors"
+bc250_zimage_vae_sha256: "afc8e28272cd15db3919bacdb6918ce9c1ed22e96cb12c4d5ed0fba823529e38"
+bc250_zimage_llm_file: "Qwen3-4B-Instruct-2507-Q4_K_M.gguf"
+bc250_zimage_llm_url: "https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF/resolve/main/Qwen3-4B-Instruct-2507-Q4_K_M.gguf"
+bc250_zimage_llm_sha256: "3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597"
