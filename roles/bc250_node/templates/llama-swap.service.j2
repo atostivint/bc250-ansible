@@ -8,6 +8,11 @@ Wants=network-online.target
 Type=simple
 # Unité UTILISATEUR, comme llama-server : une unité système tournerait en
 # init_t et ne pourrait pas joindre les ports éphémères des moteurs enfants.
+# Le même fichier que llama-server : les moteurs enfants lancés par le routeur
+# héritent de `LD_LIBRARY_PATH` (les .so à côté du binaire) et de
+# `GGML_VK_VISIBLE_DEVICES=0`. Sans lui, un enfant peut tomber sur llvmpipe et
+# servir des tok/s catastrophiques sans la moindre erreur.
+EnvironmentFile=/etc/bc250/llama-server.env
 ExecStart={{ bc250_audio_root }}/llama-swap -config {{ bc250_audio_data_dir }}/llama-swap.yaml
 Restart=on-failure
 RestartSec=5

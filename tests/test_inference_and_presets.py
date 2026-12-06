@@ -525,3 +525,50 @@ class Qwen4Promotion32k(unittest.TestCase):
 
     def test_preset_routeur_natif_reste_a_32k(self):
         self.assertIn("  Qwen4-35B-A3B-UD-IQ1_S:\n    c: 32768\n", self.defauts)
+
+
+class EnvironnementHeriteParLlamaSwap(unittest.TestCase):
+    """L'unité llama-swap doit lire le MÊME fichier d'environnement.
+
+    Les moteurs enfants (llama-server par modèle, STT, TTS) sont lancés par
+    llama-swap : ils héritent de son environnement, pas de celui de l'unité
+    llama-server. Sans `EnvironmentFile`, ni `LD_LIBRARY_PATH` (les .so à côté
+    du binaire) ni `GGML_VK_VISIBLE_DEVICES=0` ne descendent jusqu'à eux, et un
+    enfant qui retombe sur llvmpipe sert des tok/s catastrophiques sans la
+    moindre erreur — le symptôme le plus coûteux à diagnostiquer du rôle.
+    """
+
+    ENV_FILE = "/etc/bc250/llama-server.env"
+    HANDLER_SWAP = "Redémarrer llama-swap (unité utilisateur)"
+
+    def setUp(self) -> None:
+        self.unite_swap = _lire(ROLE / "templates/llama-swap.service.j2")
+        self.unite_server = _lire(ROLE / "templates/llama-server.service.j2")
+        self.inf = _lire(ROLE / "tasks/inference.yml")
+        self.handlers = _lire(ROLE / "handlers/main.yml")
+
+    def test_unite_llama_swap_lit_le_fichier_d_environnement(self):
+        ligne = f"EnvironmentFile={self.ENV_FILE}"
+        self.assertIn(ligne, self.unite_swap)
+        # Même fichier que llama-server : deux sources divergeraient au premier
+        # changement de `bc250_llama_bin_dir`.
+        self.assertIn(ligne, self.unite_server)
+        # La directive doit précéder `ExecStart=` : systemd lit l'environnement
+        # au démarrage du processus, une ligne après ne sert à rien.
+        self.assertLess(
+            self.unite_swap.index(ligne),
+            self.unite_swap.index("ExecStart="),
+            "EnvironmentFile= doit précéder ExecStart= dans l'unité",
+        )
+
+    def test_handler_llama_swap_existe(self):
+        self.assertIn(f"- name: {self.HANDLER_SWAP}", self.handlers)
+
+    def test_changement_de_l_environnement_notifie_le_routeur(self):
+        # Le bloc de la tâche qui écrit le fichier, découpé sur les `- name:`
+        # de premier niveau (lecture TEXTE : ni YAML ni Ansible en CI).
+        blocs = re.split(r"^- name: ", self.inf, flags=re.MULTILINE)
+        cibles = [b for b in blocs if f"dest: {self.ENV_FILE}" in b]
+        self.assertEqual(len(cibles), 1, f"une seule tâche doit écrire {self.ENV_FILE}")
+        self.assertIn(self.HANDLER_SWAP, cibles[0], "le routeur doit être relancé lui aussi")
+        self.assertIn("Redémarrer llama-server (unité utilisateur)", cibles[0])
