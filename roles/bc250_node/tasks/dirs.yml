@@ -20,3 +20,39 @@
     - "{{ bc250_llama_root }}"
     - "{{ bc250_models_dir }}"
     - "{{ bc250_base_dir }}/vendor"
+
+# ── Cache des slots KV (`--slot-save-path`) ────────────────────────────────
+# Dormant par défaut : la tâche ne s'exécute que si `bc250_slot_save_path` est
+# renseigné (une ligne : `bc250_slot_save_path: "{{ bc250_slot_cache_dir }}"`).
+#
+# Le répertoire appartient au COMPTE DU SERVICE, pas à root : les fichiers de
+# slot sont écrits par les llama-server enfants, lancés par llama-swap en unité
+# utilisateur. Un répertoire root:root rendrait `--slot-save-path` inopérant
+# (échec silencieux à la sauvegarde, côté serveur).
+#
+# Ce compte est créé plus loin (`inference.yml`, « Compte du service
+# llama-server ») : la tâche est donc gardée par sa présence. Sur une carte déjà
+# déployée — le cas normal, l'activation est un changement coordonné — le compte
+# existe et le répertoire apparaît au premier apply ; sur une installation
+# neuve, il apparaît au run suivant, et `--tags inference` suivi de
+# `--tags always` suffit à le créer sans rejouer tout le rôle.
+- name: Compte du service propriétaire du cache de slots
+  ansible.builtin.getent:
+    database: passwd
+    key: "{{ bc250_llama_user }}"
+  register: bc250_slot_cache_owner
+  failed_when: false
+  changed_when: false
+  when: bc250_slot_save_path | length > 0
+
+- name: Répertoire des slots KV sauvegardés
+  ansible.builtin.file:
+    path: "{{ bc250_slot_save_path }}"
+    state: directory
+    owner: "{{ bc250_llama_user }}"
+    group: "{{ bc250_llama_user }}"
+    # 0750 : les fichiers de slot contiennent le KV du prompt — donc son texte.
+    mode: "0750"
+  when:
+    - bc250_slot_save_path | length > 0
+    - not (bc250_slot_cache_owner.failed | default(true))

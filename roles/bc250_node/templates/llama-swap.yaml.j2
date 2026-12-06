@@ -28,6 +28,12 @@ models:
   # recopier un bloc. Les moteurs SPÉCIAUX gardent leur bloc écrit en dur plus
   # bas (SenseNova, Olala, Clipstral, Z-Image-Turbo, stt-fr, tts-fr) : runtimes
   # dédiés et serveurs audio n'ont pas la ligne de commande du chat.
+  #
+  # `--metrics` est posé pour TOUS les enfants de la boucle : chaque
+  # llama-server expose /metrics (compteurs de slots, tokens/s, file d'attente)
+  # que Prometheus relève par processus. Même rôle que dans
+  # `bc250_llama_args` pour le routeur natif : sans lui, llama-swap est un
+  # ensemble de boîtes noires et Grafana ne voit que le débit agrégé du routeur.
 {% for m in bc250_swap_models %}
   {{ m.id }}:
     name: {{ m.name }}
@@ -37,7 +43,7 @@ models:
       --host 127.0.0.1 --port ${PORT}
       --alias {{ m.id }}
       --model {{ bc250_models_dir }}/{{ m.file }}{% if m.mmproj is defined %} --mmproj {{ bc250_models_dir }}/{{ m.mmproj }}{% endif %}
-      --ctx-size {{ m.ctx }} --parallel {{ m.parallel }} --cache-ram 0{% if m.ubatch is not defined %} --ubatch-size {{ bc250_fast_ubatch }}{% elif m.ubatch %} --ubatch-size {{ m.ubatch }}{% endif %}{% if m.ctx_checkpoints is not defined %} --ctx-checkpoints {{ bc250_chat_ctx_checkpoints }}{% elif m.ctx_checkpoints %} --ctx-checkpoints {{ m.ctx_checkpoints }}{% endif %}
+      --ctx-size {{ m.ctx }} --parallel {{ m.parallel }} --cache-ram 0 --metrics{% if m.ubatch is not defined %} --ubatch-size {{ bc250_fast_ubatch }}{% elif m.ubatch %} --ubatch-size {{ m.ubatch }}{% endif %}{% if m.ctx_checkpoints is not defined %} --ctx-checkpoints {{ bc250_chat_ctx_checkpoints }}{% elif m.ctx_checkpoints %} --ctx-checkpoints {{ m.ctx_checkpoints }}{% endif %}
       {% if m.kv_type is defined %}--cache-type-k {{ m.kv_type }} --cache-type-v {{ m.kv_type }} {% endif %}{% if m.flash_attn | default(true) | bool %}--flash-attn on {% endif %}--n-gpu-layers {{ m.gpu_layers | default(999) }}{% if m.jinja | default(true) | bool %} --jinja{% endif %}{% if m.cache_reuse | default(true) | bool and bc250_prompt_cache_reuse | int > 0 %} --cache-reuse {{ bc250_prompt_cache_reuse }}{% endif %}{% if m.spec_ngram | default(false) | bool and bc250_spec_ngram_enabled | bool %} --spec-type ngram-mod{% endif %}{% if m.slot_save | default(true) | bool and bc250_slot_save_path | length > 0 %} --slot-save-path {{ bc250_slot_save_path }}{% endif %}{% for a in m.extra_args | default([]) %} {{ a }}{% endfor %}
     checkEndpoint: /health
     ttl: {{ m.ttl | default(300) }}
@@ -85,7 +91,7 @@ models:
       --n-gpu-layers 0 --flash-attn on
       --lazy-mode on --lazy-cache {{ bc250_olala_lazy_cache }}
       --cache-type-k {{ bc250_olala_cache_type }} --cache-type-v {{ bc250_olala_cache_type }} --jinja
-      --threads 6 --threads-batch 6 --ubatch-size 512
+      --threads {{ bc250_cpu_threads }} --threads-batch {{ bc250_cpu_threads }} --ubatch-size 512
     checkEndpoint: /health
     ttl: 300
     unloadTimeout: 60
@@ -100,7 +106,7 @@ models:
       --host 127.0.0.1 --port ${PORT}
       --model-dir {{ bc250_clipstral_model_dir }}
       --gguf {{ bc250_clipstral_gguf }}
-      --threads 6
+      --threads {{ bc250_cpu_threads }}
     checkEndpoint: /health
     ttl: 300
     unloadTimeout: 30
@@ -134,7 +140,7 @@ models:
       {{ bc250_audio_root }}/whisper/whisper-bin-ubuntu-x64/whisper-server
       --host 127.0.0.1 --port 18082
       --model {{ bc250_audio_data_dir }}/ggml-large-v3-turbo-q5_0.bin
-      --language fr --threads 6
+      --language fr --threads {{ bc250_cpu_threads }}
       --inference-path /v1/audio/transcriptions
     checkEndpoint: /
     ttl: {{ bc250_audio_ttl_seconds }}

@@ -13,14 +13,22 @@
 #   file            fichier GGUF sous `bc250_models_dir` (un shard suffit)
 #   mmproj          projecteur multimodal, sous `bc250_models_dir` aussi
 #   ctx             `--ctx-size` (budget MESURÉ par modèle, pas une globale)
-#   parallel        `--parallel` (nombre de slots ; divise le contexte utile)
+#   parallel        `--parallel` (nombre de slots ; divise le contexte utile).
+#                   1 pour tout backend agentique, 2 pour les petits modèles et
+#                   les serveurs d'embeddings qui laissent de la marge VRAM
 #   ubatch          `--ubatch-size` ; absent = `bc250_fast_ubatch` (prefill
 #                   accéléré), `false` = pas de `--ubatch-size` du tout
 #   ctx_checkpoints `--ctx-checkpoints` ; absent = `bc250_chat_ctx_checkpoints`,
 #                   `false` = pas de checkpoints (modèles sans KV classique)
 #   kv_type         type KV des deux côtés (`--cache-type-k` ET `-v`)
 #   spec_ngram      ajoute `--spec-type ngram-mod` sous garde
-#                   `bc250_spec_ngram_enabled`
+#                   `bc250_spec_ngram_enabled`. Vrai par défaut sur tout modèle
+#                   texte/chat/code à KV d'attention : le décodage spéculatif
+#                   n-gram ne coûte aucune VRAM (pas de modèle brouillon, la
+#                   table de n-gram vit dans le prompt). FAUX assumé sur les
+#                   serveurs d'embeddings, RWKV-7 (RNN pur, pas de KV par
+#                   token), BitNet (CPU i2_s, 4k de contexte) et LightOnOCR
+#                   (transcription : la sortie ne recopie pas le prompt)
 #   cache_reuse     `--cache-reuse bc250_prompt_cache_reuse` (défaut : true)
 #   slot_save       `--slot-save-path` (défaut : true ; `--slot-save-path`
 #                   n'est posé que si `bc250_slot_save_path` n'est pas vide)
@@ -45,9 +53,12 @@ bc250_swap_models:
     file: "{{ bc250_audio_chat_model }}.gguf"
     ctx: 131072
     parallel: 1
-    ubatch: 1024
+    # Ubatch PROPRE au chat vocal (`bc250_audio_chat_ubatch`, plus large que le
+    # tronc commun) : commandes courtes, un seul slot, jamais déchargé.
+    ubatch: "{{ bc250_audio_chat_ubatch }}"
     kv_type: q8_0
     ttl: 0
+    spec_ngram: true
 
   # ── Catalogue local des GGUF déjà présents sur la carte ───────────────────
   # Contextes mesurés le 28/11 : 32k à 131k selon le poids ; parallel 1 pour les
@@ -85,6 +96,7 @@ bc250_swap_models:
     ctx: 65536
     parallel: 1
     kv_type: q8_0
+    spec_ngram: true
 
   # Inkling 2 Mini : runtime bouclé, arch `inkling2`. Les deux quants gardent
   # `GGML_VK_DISABLE_HOST_VISIBLE_VIDMEM=1` : sans lui, le pilote Vulkan réserve
@@ -113,12 +125,16 @@ bc250_swap_models:
     env:
       GGML_VK_DISABLE_HOST_VISIBLE_VIDMEM: 1
 
+  # 1,7B : ~1,1 Gio de poids pour 1,5 Gio de KV à 65 536 (q8_0). Deux slots de
+  # 32 768 tokens laissent la moitié du contexte natif inutilisée autrement, et
+  # le KV total ne bouge pas (il suit `ctx`, pas `parallel`).
   - id: LFM3-1.7B-Q4_K_M
     name: LFM3-1.7B (Q4_K_M)
     file: LFM3-1.7B-Q4_K_M.gguf
     ctx: 65536
-    parallel: 1
+    parallel: 2
     kv_type: q8_0
+    spec_ngram: true
 
   # Mellum2 12B-A2.5B : modèle de CODE du nœud (JetBrains), meilleur prefill du
   # catalogue. Le preset .ini le laisse à 131 072 / 1 slot.
@@ -130,12 +146,15 @@ bc250_swap_models:
     kv_type: q8_0
     spec_ngram: true
 
+  # 3B : même raisonnement que LFM3-1,7B — deux slots de 32 768 sur un modèle
+  # qui pèse ~2 Gio et dont le KV q8_0 reste sous 1,5 Gio.
   - id: Nanbeige4.2-3B-Q4_K_M
     name: Nanbeige4.2-3B (Q4_K_M)
     file: Nanbeige4.2-3B-Q4_K_M.gguf
     ctx: 65536
-    parallel: 1
+    parallel: 2
     kv_type: q8_0
+    spec_ngram: true
 
   # 2026-12-05 : parallel 2 (2 slots de 32k avec ctx 65536). Le KV total ne
   # change pas : llama.cpp divise ctx par le nombre de slots. Hindsight envoie
@@ -148,6 +167,7 @@ bc250_swap_models:
     ctx: 65536
     parallel: 2
     kv_type: q8_0
+    spec_ngram: true
 
   - id: OpenAI-20B-NEOPlus-Uncensored-IQ4_NL
     name: OpenAI-20B NEOPlus Uncensored (IQ4_NL)
@@ -174,6 +194,7 @@ bc250_swap_models:
     ctx: 32768
     parallel: 1
     kv_type: q8_0
+    spec_ngram: true
 
   - id: Qwen3.6-35B-A3B-UD-IQ2_XXS
     name: Qwen3.6-35B-A3B (IQ2_XXS)
@@ -209,12 +230,15 @@ bc250_swap_models:
       - "--lazy-mode on"
       - "--override-tensor per_layer_token_embd=CPU"
 
+  # 4B à 131 072 : ~2,5 Gio de poids, donc deux slots de 65 536 sans coût KV
+  # supplémentaire — le meilleur candidat au parallélisme du catalogue.
   - id: Spark-X2.6-4B-Q4_K_M
     name: Spark-X2.6-4B (Q4_K_M)
     file: Spark-X2.6-4B-Q4_K_M.gguf
     ctx: 131072
-    parallel: 1
+    parallel: 2
     kv_type: q8_0
+    spec_ngram: true
 
   - id: Ternary-Bonsai-2-27B-Q2_0
     name: Ternary-Bonsai-2-27B (Q2_0)
@@ -223,6 +247,7 @@ bc250_swap_models:
     parallel: 1
     ubatch: "{{ bc250_chat_ubatch }}"
     kv_type: q8_0
+    spec_ngram: true
 
   - id: Ternary-Bonsai-2-9B-Q2_0
     name: Ternary-Bonsai-2-9B (Q2_0)
@@ -230,6 +255,7 @@ bc250_swap_models:
     ctx: 32768
     parallel: 1
     kv_type: q8_0
+    spec_ngram: true
 
   - id: gemma-4-12b-it-Q4_K_M
     name: Gemma 4 12B (Q4_K_M)
@@ -290,7 +316,11 @@ bc250_swap_models:
     parallel: 1
     ubatch: "{{ bc250_chat_ubatch }}"
     kv_type: q4_0
+    spec_ngram: true
 
+  # OCR : PAS de `spec_ngram`. Le décodage n-gram suppose que la sortie recopie
+  # des séquences du prompt (code, édition, continuations) ; une transcription
+  # de page ne recopie rien, la spéculation n'y produirait que des rejets.
   - id: LightOnOCR-3-4B-Q4_K_M
     name: LightOnOCR-3 4B (Q4_K_M + mmproj)
     file: LightOnOCR-3-4B.Q4_K_M.gguf
@@ -306,14 +336,21 @@ bc250_swap_models:
     ctx: 65536
     parallel: 1
     kv_type: q8_0
+    spec_ngram: true
 
-  # Serveurs d'EMBEDDINGS : pas de `--jinja`, pas de KV local, pas de cache de
-  # prompt ni de slot sauvegardé — d'où les trois booléens à false.
+  # Serveurs d'EMBEDDINGS : pas de `--jinja`, pas de checkpoints, pas de cache
+  # de prompt ni de slot sauvegardé — d'où les trois booléens à false. Deux
+  # slots : ces serveurs sont interrogés par lots concurrents (indexation,
+  # recherche) et ne pèsent que 0,6 à 2,5 Gio, donc la marge VRAM est là.
+  # ⚠️ `parallel` DIVISE le contexte : 16 384 tokens par requête pour
+  # Qwen3-Embedding, 4 096 pour bge-m3. Élargir la fenêtre par slot demande de
+  # monter `ctx` (le KV suit `ctx`, pas `parallel`) — à ne faire qu'avec une
+  # mesure, les deux modèles tournent au KV par défaut (f16).
   - id: Qwen3-Embedding-4B-Q4_K_M
     name: Qwen3 Embedding 4B (Q4_K_M, /v1/embeddings)
     file: Qwen3-Embedding-4B-Q4_K_M.gguf
     ctx: 32768
-    parallel: 1
+    parallel: 2
     ctx_checkpoints: false
     cache_reuse: false
     slot_save: false
@@ -329,6 +366,7 @@ bc250_swap_models:
     ctx: 32768
     parallel: 1
     kv_type: q8_0
+    spec_ngram: true
 
   - id: Mistral-Small-3.2-24B-Instruct-2506-IQ3_XS
     name: Mistral Small 3.2 24B (IQ3_XS, FR natif, 16k q4_0)
@@ -357,7 +395,8 @@ bc250_swap_models:
     spec_ngram: true
 
   # RWKV-7 : RNN pur, état O(1) — ni flash-attn ni cache-reuse n'ont de sens
-  # (pas de KV par token à réutiliser), mais le slot reste sauvegardable.
+  # (pas de KV par token à réutiliser), pas plus que le décodage n-gram qui
+  # s'appuie sur ce même KV ; le slot reste sauvegardable.
   - id: rwkv7-g1h-7.2b-20260710-ctx10240.i1-Q6_K
     name: RWKV-7 G1h 7.2B (Q6_K, RNN pur, etat O(1))
     file: rwkv7-g1h-7.2b-20260710-ctx10240.i1-Q6_K.gguf
@@ -373,6 +412,7 @@ bc250_swap_models:
     ctx: 65536
     parallel: 1
     kv_type: q8_0
+    spec_ngram: true
 
   - id: nvidia_NVIDIA-Nemotron-Nano-9B-v2-Q4_K_M
     name: Nemotron-Nano-9B-v2 (Q4_K_M, hybride Mamba-2 + Attention)
@@ -380,9 +420,13 @@ bc250_swap_models:
     ctx: 65536
     parallel: 1
     kv_type: q8_0
+    spec_ngram: true
 
   # BitNet : i2_s ternaire natif, CPU SEUL (les noyaux Vulkan n'existent pas) —
-  # d'où `gpu_layers: 0`, pas de flash-attn, pas de KV local ni de checkpoints.
+  # d'où `gpu_layers: 0`, pas de flash-attn, pas de KV local ni de checkpoints,
+  # et pas de `spec_ngram` (4 096 de contexte : la table de n-grammes n'aurait
+  # pas de quoi s'amorcer). Threads tenus par `bc250_cpu_threads` comme les
+  # autres moteurs CPU du nœud (Olala, Clipstral, Whisper).
   - id: BitNet-b1.58-2B-4T-i2_s
     name: BitNet b1.58 2B-4T (i2_s ternaire natif, CPU)
     file: BitNet-b1.58-2B-4T-i2_s.gguf
@@ -393,14 +437,14 @@ bc250_swap_models:
     flash_attn: false
     gpu_layers: 0
     extra_args:
-      - "--threads 6"
-      - "--threads-batch 6"
+      - "--threads {{ bc250_cpu_threads }}"
+      - "--threads-batch {{ bc250_cpu_threads }}"
 
   - id: bge-m3-q8_0
     name: BGE-M3 (Q8_0, /v1/embeddings)
     file: bge-m3-q8_0.gguf
     ctx: 8192
-    parallel: 1
+    parallel: 2
     ctx_checkpoints: false
     cache_reuse: false
     slot_save: false
