@@ -2,7 +2,7 @@
 # Serveur speech-to-speech pour Conduit Local Live (WebSocket OpenAI Realtime).
 #
 # DEUX CHOSES À NE PAS CONFONDRE :
-#   - `audio.yml` pose llama-swap : du HTTP chat/STT/TTS sur le port 8080 ;
+#   - `audio.yml` pose llama-swap : du HTTP chat/STT/TTS sur `bc250_llama_port` ;
 #   - ce fichier pose `speech-to-speech` : un WebSocket Realtime sur 8765.
 # Conduit a besoin du second. La passerelle k3s relaie /v1/realtime vers 8765.
 #
@@ -14,7 +14,8 @@
 #
 # Choix de modèles mesurés : Faster-Whisper `tiny` int8 + Kokoro `ff_siwis`.
 # Avec Whisper `small`, les deux pipelines épuisent les 7,5 Gio de RAM, le
-# routeur 8080 devient injoignable et la passerelle coupe la prise.
+# routeur (`bc250_llama_port`) devient injoignable et la passerelle coupe la
+# prise.
 - name: Serveur speech-to-speech
   when: bc250_s2s_enabled | bool
   block:
@@ -123,6 +124,23 @@
         mode: "0644"
       when: not ansible_check_mode
 
+    # Idempotence de l'installation : `uv pip install` coûte plusieurs minutes
+    # même quand tout est déjà satisfait. Le marqueur ci-dessous porte la liste
+    # épinglée réellement installée ; tant qu'il est présent et que
+    # l'interpréteur du venv existe, les trois tâches d'installation plus bas
+    # sont sautées.
+    # Une montée de version des pins se fait en supprimant ce fichier (ou en
+    # le renommant), pas en réinstallant à chaque run.
+    - name: Marqueur d'installation du serveur vocal
+      ansible.builtin.stat:
+        path: "{{ bc250_s2s_root }}/.bc250-s2s-installed"
+      register: bc250_s2s_marker
+
+    - name: Interpréteur du venv du serveur vocal
+      ansible.builtin.stat:
+        path: "{{ bc250_s2s_venv }}/bin/python"
+      register: bc250_s2s_venv_python
+
     - name: Torch CPU (évite ~3 Go de wheels CUDA inutiles sur gfx1013)
       ansible.builtin.command:
         argv:
@@ -137,7 +155,10 @@
           - https://download.pytorch.org/whl/cpu
       register: bc250_s2s_torch_install
       changed_when: "'Installed' in bc250_s2s_torch_install.stdout or 'Prepared' in bc250_s2s_torch_install.stdout"
-      when: not ansible_check_mode
+      when:
+        - not ansible_check_mode
+        - not bc250_s2s_marker.stat.exists
+          or not bc250_s2s_venv_python.stat.exists
 
     - name: Wheel CPU installé avant le paquet (le wheel PyPI est CUDA-only)
       ansible.builtin.command:
@@ -147,11 +168,13 @@
           - install
           - --python
           - "{{ bc250_s2s_venv }}/bin/python"
-          - "--reinstall"
           - "{{ bc250_downloads_dir }}/{{ bc250_s2s_qwentts_wheel }}"
       register: bc250_s2s_qwentts_install
       changed_when: "'Installed' in bc250_s2s_qwentts_install.stdout"
-      when: not ansible_check_mode
+      when:
+        - not ansible_check_mode
+        - not bc250_s2s_marker.stat.exists
+          or not bc250_s2s_venv_python.stat.exists
 
     - name: Paquet speech-to-speech et backends épinglés
       ansible.builtin.command:
@@ -166,7 +189,30 @@
           - "kokoro=={{ bc250_s2s_kokoro_version }}"
       register: bc250_s2s_pip_install
       changed_when: "'Installed' in bc250_s2s_pip_install.stdout or 'Prepared' in bc250_s2s_pip_install.stdout"
-      when: not ansible_check_mode
+      when:
+        - not ansible_check_mode
+        - not bc250_s2s_marker.stat.exists
+          or not bc250_s2s_venv_python.stat.exists
+
+    - name: Écrire le marqueur d'installation du serveur vocal (versions épinglées)
+      ansible.builtin.copy:
+        dest: "{{ bc250_s2s_root }}/.bc250-s2s-installed"
+        content: |
+          # Géré par Ansible (bc250_node/tasks/speech_to_speech.yml) — ne pas éditer.
+          # Supprimer ce fichier force la réinstallation des dépendances ci-dessous.
+          torch=={{ bc250_s2s_torch_version }}
+          torchaudio=={{ bc250_s2s_torchaudio_version }}
+          qwentts_cpp_python=={{ bc250_s2s_qwentts_version }}
+          speech-to-speech=={{ bc250_s2s_package_version }}
+          faster-whisper=={{ bc250_s2s_faster_whisper_version }}
+          kokoro=={{ bc250_s2s_kokoro_version }}
+        owner: root
+        group: root
+        mode: "0644"
+      when:
+        - not ansible_check_mode
+        - not bc250_s2s_marker.stat.exists
+          or not bc250_s2s_venv_python.stat.exists
 
     - name: Unité systemd du serveur vocal
       ansible.builtin.template:
