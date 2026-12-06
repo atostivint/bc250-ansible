@@ -11,7 +11,14 @@ chargement. Priorite basse sur la passerelle ; keep-awake pose puis rendu.
 Le ventilateur de qualite depend du format de sortie : prompts et drapeaux
 sont enregistres avec les resultats. Ne pas publier un tok/s unique.
 """
-import argparse, json, os, statistics, subprocess, sys, time, urllib.error, urllib.request
+import argparse
+import json
+import os
+import statistics
+import subprocess
+import time
+import urllib.error
+import urllib.request
 from datetime import datetime, timezone
 
 GW = os.environ.get("BC250_GATEWAY", "https://bc250.blue-avior.ts.net")
@@ -73,7 +80,7 @@ def memory():
     cmd = "awk '/MemAvailable/{print int($2/1024)}' /proc/meminfo; " \
           "cat /sys/class/drm/card0/device/mem_info_gtt_used 2>/dev/null || echo 0"
     p = subprocess.run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8",
-                        SSH, cmd], capture_output=True, text=True, timeout=30)
+                        SSH, cmd], capture_output=True, text=True, timeout=30, check=False)
     parts = p.stdout.split()
     if len(parts) < 2:
         return None
@@ -91,7 +98,7 @@ def json_score(text):
         d = json.loads((text or "").strip().strip("`").removeprefix("json"))
         return {"ok": isinstance(d, dict) and "ville" in d and "pays" in d,
                 "keys": sorted(d) if isinstance(d, dict) else None}
-    except Exception as e:
+    except (json.JSONDecodeError, AttributeError, TypeError) as e:
         return {"ok": False, "error": str(e)[:100]}
 
 
@@ -149,8 +156,8 @@ def main():
             try:
                 a = json.loads(c["function"]["arguments"])
                 args_ok = args_ok or (isinstance(a, dict) and bool(a.get("city")))
-            except Exception:
-                pass
+            except (KeyError, TypeError, json.JSONDecodeError):
+                continue
         final = None
         if calls:
             msgs = [SYSTEM, {"role": "user", "content": "Quel temps fait-il à Rennes aujourd'hui ?"},
@@ -183,7 +190,7 @@ def main():
         if owned:
             api("/admin/keep-awake", {"enabled": False})
 
-    path = args.out or f"/tmp/bc250-bench-{args.model}-{datetime.now().strftime('%Y%m%d')}.json"
+    path = args.out or f"/tmp/bc250-bench-{args.model}-{datetime.now(timezone.utc).strftime('%Y%m%d')}.json"
     with open(path, "w") as f:
         json.dump(out, f, ensure_ascii=False, indent=2)
     print(json.dumps({"rapport": path, "median_gen_tok_s": out.get("median_gen_tok_s"),
