@@ -53,6 +53,9 @@
     owner: root
     group: root
     mode: "0755"
+  # Sans notification, un script ou une unité modifiés restaient dormants
+  # jusqu'au prochain redémarrage manuel du service.
+  notify: Redémarrer le garde-fou thermique
 
 - name: Unité du garde-fou thermique
   ansible.builtin.template:
@@ -61,6 +64,7 @@
     owner: root
     group: root
     mode: "0644"
+  notify: Redémarrer le garde-fou thermique
 
 - name: Garde-fou thermique actif
   ansible.builtin.systemd:
