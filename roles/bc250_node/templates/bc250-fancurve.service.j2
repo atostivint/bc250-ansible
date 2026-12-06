@@ -2,7 +2,11 @@
 [Unit]
 Description=BC-250 quiet fan curve (NCT6686 PWM2)
 After=multi-user.target
-ConditionPathExists=/sys/class/hwmon/hwmon1/pwm2
+# Pas de ConditionPathExists sur un chemin hwmon indexé : le numéro change
+# d'un boot à l'autre, donc la condition pouvait être fausse alors que le chip
+# était bien présent (service jamais démarré). C'est le script qui résout le
+# NCT6686 par son nom (find_hwmon("nct6686")) et qui échoue franchement si le
+# Super I/O est absent.
 
 [Service]
 Type=simple
@@ -10,7 +14,12 @@ ExecStart=/usr/local/bin/bc250-fancurve.py
 # Filet obligatoire : un asservissement qui meurt en laissant le PWM en manuel
 # figerait le ventilateur à sa dernière consigne. 2 = mode automatique du
 # firmware sur ce Super I/O (vérifié le 13/11/2026).
-ExecStopPost=/bin/sh -c 'echo 2 > /sys/class/hwmon/hwmon1/pwm2_enable'
+# Le répertoire est retrouvé dynamiquement, comme dans bc250-fancurve.py : on
+# balaie /sys/class/hwmon/hwmon* et on ne retient que celui dont `name` vaut
+# nct6686. Ne jamais réintroduire un index en dur ici.
+# `$$` = dollar littéral pour systemd (sinon il tenterait une expansion de
+# variable d'environnement sur `$(cat …)`).
+ExecStopPost=/bin/sh -c 'for d in /sys/class/hwmon/hwmon*; do [ "$$(cat "$$d/name" 2>/dev/null)" = nct6686 ] && echo 2 > "$$d/pwm2_enable"; done; exit 0'
 Restart=on-failure
 RestartSec=5
 Nice=-5

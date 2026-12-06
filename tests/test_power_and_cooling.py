@@ -14,6 +14,68 @@ import unittest
 from tests._helpers import ROLE, _lire, _lire_defauts
 
 
+def _bloc_de_tache(texte: str, marqueur: str) -> str:
+    """Bloc d'une tâche qui contient `marqueur`, découpé sans YAML.
+
+    Les tâches commencent toutes par « - name: » en colonne 0 : découper le
+    texte là-dessus suffit à isoler la tâche, sans dépendre de PyYAML (voir
+    `.orchestrator/decisions.md`, décision 4).
+    """
+    for bloc in texte.split("\n- name:"):
+        if marqueur in bloc:
+            return bloc
+    raise AssertionError(f"aucune tâche ne référence {marqueur}")
+
+
+class CourbeDeVentilationSansIndiceHwmon(unittest.TestCase):
+    """L'unité de ventilation ne doit plus figer un index hwmon.
+
+    Les indices `/sys/class/hwmon/hwmonN` changent d'un boot à l'autre : la
+    condition comme la restauration doivent retrouver le NCT6686 par son nom
+    (`name`), exactement comme `bc250-fancurve.py.j2` le fait déjà.
+    """
+
+    def setUp(self) -> None:
+        self.unite = _lire(ROLE / "templates/bc250-fancurve.service.j2")
+        self.cooling = _lire(ROLE / "tasks/cooling.yml")
+        self.handlers = _lire(ROLE / "handlers/main.yml")
+
+    def test_aucun_indice_hwmon_en_dur(self):
+        # Couvre hwmon1 comme tout autre numéro : aucun chemin indexé.
+        self.assertNotRegex(self.unite, r"hwmon\d")
+        # La directive elle-même doit avoir disparu (le commentaire qui
+        # l'explique a le droit de la nommer).
+        self.assertFalse(
+            [
+                ligne
+                for ligne in self.unite.splitlines()
+                if ligne.strip().startswith("ConditionPathExists")
+            ],
+            "ConditionPathExists ne doit plus garder l'unité",
+        )
+
+    def test_execstoppost_resout_nct6686_par_nom(self):
+        self.assertIn("ExecStopPost=", self.unite)
+        ligne = next(
+            l for l in self.unite.splitlines() if l.startswith("ExecStopPost=")
+        )
+        # Balaie les répertoires hwmon et filtre sur le nom du Super I/O.
+        self.assertIn("/sys/class/hwmon/hwmon*", ligne)
+        self.assertIn("nct6686", ligne)
+        self.assertIn("name", ligne)
+        # Restaure bien le mode automatique du firmware sur PWM2.
+        self.assertIn("pwm2_enable", ligne)
+        self.assertIn("echo 2 >", ligne)
+        # `$$` : systemd ne doit pas interpréter `$(cat …)` comme le sien.
+        self.assertIn("$$(cat", ligne)
+
+    def test_notifie_le_handler_au_changement_de_l_unite(self):
+        bloc = _bloc_de_tache(self.cooling, "src: bc250-fancurve.service.j2")
+        self.assertIn("notify: Redémarrer la courbe de ventilation", bloc)
+        # Le handler notifié existe réellement dans handlers/main.yml.
+        self.assertIn("- name: Redémarrer la courbe de ventilation", self.handlers)
+
+
 class PasDeVeille(unittest.TestCase):
     """Le firmware de la carte ne tient pas le S3 (constaté le 29/10/2026).
 
