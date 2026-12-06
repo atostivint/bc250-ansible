@@ -106,8 +106,15 @@ Step 4.1):
 
 ```bash
 .venv/bin/python - <<'PY'
-import yaml
-data = yaml.safe_load(open("roles/bc250_node/defaults/main.yml"))
+import pathlib, yaml
+
+# The role defaults are split per domain in roles/bc250_node/defaults/main/*.yml
+# and Ansible loads them by alphabetical file name. Merge them the same way.
+main = pathlib.Path("roles/bc250_node/defaults/main")
+data = {}
+for f in sorted(main.glob("*.yml")):
+    data.update(yaml.safe_load(f.read_text(encoding="utf-8")) or {})
+
 for m in data["bc250_models"]:
     print(f"{m['name']:<48} {m['size_gib']:>6} GiB")
 PY
@@ -287,7 +294,14 @@ set with the file names the user picked:
 .venv/bin/python - <<'PY'
 import pathlib, yaml
 wanted = {"Qwen3.5-4B-Q6_K.gguf", "bge-m3-q8_0.gguf"}   # REPLACE with the answer
-defaults = yaml.safe_load(pathlib.Path("roles/bc250_node/defaults/main.yml").read_text())
+
+# The role defaults are split per domain in roles/bc250_node/defaults/main/*.yml
+# and Ansible loads them by alphabetical file name. Merge them the same way.
+main = pathlib.Path("roles/bc250_node/defaults/main")
+defaults = {}
+for f in sorted(main.glob("*.yml")):
+    defaults.update(yaml.safe_load(f.read_text(encoding="utf-8")) or {})
+
 selected = [m for m in defaults["bc250_models"] if m["name"] in wanted]
 missing = wanted - {m["name"] for m in selected}
 if missing:
