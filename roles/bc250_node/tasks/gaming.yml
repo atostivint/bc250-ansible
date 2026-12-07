@@ -65,6 +65,10 @@
 # persistant vers /var. C'est le seul emplacement à la fois inscriptible et
 # durable — il doit donc figurer dans LIBVA_DRIVERS_PATH, car libva ne cherche
 # pas /usr/local de lui-même.
+# Le répertoire des shaders (/usr/local/share/bc250/shaders), lui, est créé
+# et possédé par la tâche copy « Shaders du pilote » ci-dessous (mode 0644) :
+# ne pas le gérer ici en 0755, sinon ping-pong non idempotent à chaque apply
+# (changed=2 à chaque run, constaté le 07/12/2026).
 - name: Répertoires d'accueil du pilote et de ses shaders
   ansible.builtin.file:
     path: "{{ item }}"
@@ -74,7 +78,6 @@
     mode: "0755"
   loop:
     - /usr/local/lib64/dri
-    - /usr/local/share/bc250/shaders
 
 - name: Pilote VA-API bc250
   ansible.builtin.copy:
