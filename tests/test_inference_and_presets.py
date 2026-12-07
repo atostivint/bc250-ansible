@@ -773,12 +773,12 @@ class PresetsSwapOptimises(unittest.TestCase):
         )
 
     def test_variables_mortes_jamais_referencees(self):
-        # `bc250_inkling_commit` et `bc250_inkling_runtime_dir` ne sont lus par
+        # `bc250_inkling_commit` et `bc250_inkling_runtime_dir` ne sont lues par
         # aucun gabarit ni aucune tâche : le runtime Inkling est le llama.cpp du
         # chat, pas un fork dédié (les deux entrées Inkling de
-        # `bc250_swap_models` n'ont qu'un `env`). Ils restent déclarés dans
-        # `defaults/main/00_core.yml`, hors périmètre de cette tâche : ce test
-        # empêche de les remettre en service sans le faire exprès.
+        # `bc250_swap_models` n'ont qu'un `env`). TASK-017 les a supprimées de
+        # `defaults/main/00_core.yml` (merge `c7b3ade`) : ce test verrouille
+        # l'absence de référence, pour qu'aucune réapparition ne passe inaperçue.
         textes = dict(_fichiers_taches())
         textes.update({p.name: _lire(p) for p in sorted((ROLE / "templates").glob("*.j2"))})
         for nom in ("bc250_inkling_commit", "bc250_inkling_runtime_dir"):
