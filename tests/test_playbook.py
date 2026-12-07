@@ -16,7 +16,7 @@ from __future__ import annotations
 import re
 import unittest
 
-from tests._helpers import PLAYBOOK, ROLE, _fichiers_taches, _lire
+from tests._helpers import DEFAUTS, PLAYBOOK, ROLE, _fichiers_taches, _lire
 
 
 class PlaybookDeConfiguration(unittest.TestCase):
@@ -208,4 +208,60 @@ class MotsClesDeTacheJamaisDansLeModule(unittest.TestCase):
             "mot-clé de tâche imbriqué dans les args d'un module "
             "command/shell/script (ansible-core >= 2.21 avorte l'apply) : "
             f"{fautifs}",
+        )
+
+
+class ReglesYamlLintProfilBasic(unittest.TestCase):
+    """Filet local des deux règles `yaml` d'ansible-lint (profil `basic`).
+
+    `yaml[truthy]` : une valeur NUE `on`/`off`/`yes`/`no` est un booléen
+    YAML-1.1 — `lazy-mode: on` rendrait « True », pas la chaîne « on »
+    qu'attend llama.cpp ; d'où `lazy-mode: "on"` dans les presets.
+    `yaml[empty-lines]` : aucune ligne vide dans un bloc, y compris en fin
+    de fichier (l'ancienne ligne 128 de clipstral.yml). ansible-lint ne
+    tourne pas sur le poste Windows (pas de module `grp`) : ce scan en
+    TEXTE de tous les `defaults/main/*.yml` et `tasks/*.yml` est le filet
+    local — la CI reste le juge final.
+    """
+
+    VALEUR_TRUTHY = re.compile(r"^\s*\S.*:\s*(on|off|yes|no)\s*$")
+
+    def setUp(self) -> None:
+        self.defauts = {p.name: _lire(p) for p in sorted(DEFAUTS.glob("*.yml"))}
+        self.taches = _fichiers_taches()
+
+    def test_regles_yaml_truthy_et_empty_lines(self):
+        # (a) yaml[truthy] : aucune valeur nue on/off/yes/no.
+        truthy = []
+        for dossier, fichiers in (
+            ("defaults/main", self.defauts),
+            ("tasks", self.taches),
+        ):
+            for nom, texte in fichiers.items():
+                for n, ligne in enumerate(texte.splitlines(), start=1):
+                    if self.VALEUR_TRUTHY.match(ligne):
+                        truthy.append(f"{dossier}/{nom}:{n} : {ligne.strip()}")
+        self.assertEqual(
+            truthy,
+            [],
+            "valeur truthy nue on/off/yes/no (yaml[truthy] : booléen YAML-1.1 "
+            "au lieu de la chaîne attendue, ex. lazy-mode: on -> \"True\") : "
+            f"{truthy}",
+        )
+        # (b) yaml[empty-lines] : aucune ligne vide consécutive dans les
+        # tâches. `split("\n")` et pas `splitlines()` : le saut de fin de
+        # fichier produit une dernière ligne vide, donc UNE ligne vide en
+        # FIN de fichier (l'ancien clipstral.yml:128) se lit comme deux
+        # vides consécutives.
+        vides = []
+        for nom, texte in self.taches.items():
+            lignes = texte.split("\n")
+            for n in range(len(lignes) - 1):
+                if lignes[n] == "" and lignes[n + 1] == "":
+                    vides.append(f"tasks/{nom}:{n + 1}")
+        self.assertEqual(
+            vides,
+            [],
+            "lignes vides consécutives dans un bloc (yaml[empty-lines]) : "
+            f"{vides}",
         )
