@@ -75,6 +75,24 @@ class CourbeDeVentilationSansIndiceHwmon(unittest.TestCase):
         # Le handler notifié existe réellement dans handlers/main.yml.
         self.assertIn("- name: Redémarrer la courbe de ventilation", self.handlers)
 
+    def test_handler_ne_ressuscite_pas_l_unite_si_desactivee(self):
+        # `state: restarted` démarre aussi une unité arrêtée : le handler doit
+        # donc être conditionné, sinon il relance la ventilation chez qui l'a
+        # désactivée (la tâche « Courbe de ventilation active » la laisse
+        # `stopped`). Dette de review TASK-008.
+        bloc = _bloc_de_tache(self.handlers, "Redémarrer la courbe de ventilation")
+        self.assertIn("name: bc250-fancurve.service", bloc)
+        self.assertIn("state: restarted", bloc)
+        self.assertIn("when: bc250_fan_curve_enabled | bool", bloc)
+        # La variable conditionnée existe bien dans les defaults du rôle.
+        self.assertIn("\nbc250_fan_curve_enabled: true\n", _lire_defauts())
+
+    def test_meme_garde_sur_le_handler_thermique(self):
+        # Sanity : le pattern conditionnel du garde-fou (TASK-009) ne doit pas
+        # régresser en même temps.
+        bloc = _bloc_de_tache(self.handlers, "Redémarrer le garde-fou thermique")
+        self.assertIn("when: bc250_thermal_guard_enabled | bool", bloc)
+
 
 def _fonction_bash(texte: str, nom: str) -> str:
     """Corps d'une fonction bash, découpé en texte.
