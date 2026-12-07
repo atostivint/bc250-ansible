@@ -127,10 +127,15 @@
       - speech-to-speech.service
   changed_when: true
 
+# Même piège que pour le garde-fou ci-dessous : `state: restarted` démarre
+# aussi une unité arrêtée. Sans `when`, un simple changement de template
+# ressuscitait la courbe chez qui l'a désactivée, alors que la tâche « Courbe
+# de ventilation active » la laisse `stopped`.
 - name: Redémarrer la courbe de ventilation
   ansible.builtin.systemd:
     name: bc250-fancurve.service
     state: restarted
+  when: bc250_fan_curve_enabled | bool
 
 # Le garde-fou rétablit son plafond nominal sur SIGTERM (voir le `trap` du
 # script) : le redémarrer est donc sûr même en plein throttle. `when` évite
