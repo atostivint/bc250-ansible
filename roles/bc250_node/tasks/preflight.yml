@@ -98,6 +98,10 @@
     bc250_drm_card: "{{ bc250_drm_probe.stdout | trim }}"
 
 - name: Espace disque pour les modèles
+  # Ce garde-fou n'a de sens que si le tag `models` est dans le périmètre du
+  # run : `--skip-tags models` ne télécharge aucun poids, et exiger alors le
+  # budget du catalogue complet rendrait ce chemin rapide impossible.
+  when: "'models' not in ansible_skip_tags"
   ansible.builtin.assert:
     that:
       # `sum` sur une sélection vide vaut 0 : pas d'exception « No first item »,
