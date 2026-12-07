@@ -70,15 +70,16 @@
         checksum: "{{ bc250_s2s_uv_checksum | default(omit) }}"
       when: not ansible_check_mode
 
+    # `environment:` est un mot-clé de TÂCHE (6 espaces), jamais un arg du module `command` : ansible-core >= 2.21 avorte l'apply sinon.
     - name: uv version {{ bc250_s2s_uv_version }}
       ansible.builtin.command:
         argv:
           - bash
           - "{{ bc250_downloads_dir }}/uv-install-{{ bc250_s2s_uv_version }}.sh"
-        environment:
-          UV_INSTALL_DIR: "{{ bc250_s2s_home }}/.local/bin"
-          UV_VERSION: "{{ bc250_s2s_uv_version }}"
         creates: "{{ bc250_s2s_home }}/.local/bin/uv"
+      environment:
+        UV_INSTALL_DIR: "{{ bc250_s2s_home }}/.local/bin"
+        UV_VERSION: "{{ bc250_s2s_uv_version }}"
       changed_when: false
       when: not ansible_check_mode
 
