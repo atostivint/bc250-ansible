@@ -125,4 +125,3 @@
         - not ansible_check_mode
         - bc250_clipstral_marker_copy.changed
           or not bc250_clipstral_venv_python.stat.exists
-
