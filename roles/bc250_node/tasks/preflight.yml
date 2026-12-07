@@ -97,10 +97,44 @@
   ansible.builtin.set_fact:
     bc250_drm_card: "{{ bc250_drm_probe.stdout | trim }}"
 
+# ── Budget disque : ne compter que les poids ABSENTS ───────────────────────
+# `get_url` (tasks/models.yml) skippe tout GGUF dont le SHA256 correspond déjà :
+# exiger le budget du catalogue COMPLET (~316 Gio) bloque `--tags models` sur
+# une carte qui a déjà les poids alors que rien ne serait téléchargé — la carte
+# n'a que ~52,6 Gio libres sur /var. On stat donc chaque NOM du catalogue dans
+# `bc250_models_dir` : le budget requis n'est que la somme des `size_gib` des
+# modèles absents, + la marge. Hors tag `models`, rien n'est téléchargé et le
+# garde-fou reste désactivé (même `when` que l'assert, importé avec `always`).
+- name: Poids déjà présents sur la carte (stat par nom)
+  ansible.builtin.stat:
+    path: "{{ bc250_models_dir }}/{{ item.name }}"
+  loop: "{{ bc250_models }}"
+  loop_control:
+    label: "{{ item.name }}"
+  register: bc250_preflight_model_stats
+  when: "'models' not in ansible_skip_tags"
+  # Lecture seule : doit tourner aussi en --check, comme les sondes ci-dessus.
+  check_mode: false
+
+- name: Poids absents du répertoire des modèles
+  ansible.builtin.set_fact:
+    bc250_models_missing: >-
+      {{ bc250_preflight_model_stats.results
+         | rejectattr('stat.exists')
+         | map(attribute='item') | list }}
+  when: "'models' not in ansible_skip_tags"
+
+- name: Budget disque requis (poids absents + marge)
+  ansible.builtin.set_fact:
+    bc250_models_missing_gib: "{{ bc250_models_missing | map(attribute='size_gib') | sum | round(1) }}"
+    bc250_required_free_gib: >-
+      {{ (bc250_models_missing_gib | float + bc250_free_headroom_gib) | round(0, 'ceil') | int }}
+  when: "'models' not in ansible_skip_tags"
+
 - name: Espace disque pour les modèles
   # Ce garde-fou n'a de sens que si le tag `models` est dans le périmètre du
-  # run : `--skip-tags models` ne télécharge aucun poids, et exiger alors le
-  # budget du catalogue complet rendrait ce chemin rapide impossible.
+  # run : `--skip-tags models` ne télécharge aucun poids, et exiger alors un
+  # budget rendrait ce chemin rapide impossible.
   when: "'models' not in ansible_skip_tags"
   ansible.builtin.assert:
     that:
@@ -108,18 +142,20 @@
       # et la condition suivante dit explicitement ce qui manque.
       - (ansible_facts['mounts'] | selectattr('mount', 'equalto', bc250_storage_mount) | list | count) > 0
       # Comparaison en Gio des DEUX côtés, jamais `seuil * 1073741824` :
-      # `bc250_required_free_gib` est dérivé de `bc250_models` (chaîne
-      # templatée), et `chaîne * int` en Jinja répète la chaîne au lieu de
-      # multiplier — l'assertion passerait alors toujours.
+      # `bc250_required_free_gib` est une chaîne templatée (set_fact ci-dessus),
+      # et `chaîne * int` en Jinja répète la chaîne au lieu de multiplier —
+      # l'assertion passerait alors toujours.
       - >-
         ((ansible_facts['mounts'] | selectattr('mount', 'equalto', bc250_storage_mount)
           | map(attribute='size_available') | sum | int) / 1073741824)
         >= (bc250_required_free_gib | float)
     fail_msg: >-
       Il faut {{ bc250_required_free_gib }} Gio libres sur {{ bc250_storage_mount }}
-      ({{ bc250_models_total_gib }} Gio de poids déclarés dans bc250_models
-      + {{ bc250_free_headroom_gib }} Gio de marge) : un `--tags models` tire la
-      totalité du catalogue. Voir docs/bc250/setup-plan.md § « Budget disque ».
+      ({{ bc250_models_missing_gib }} Gio de poids absents de {{ bc250_models_dir }}
+      + {{ bc250_free_headroom_gib }} Gio de marge
+      {%- if bc250_models_missing | length > 0 %} : {{ bc250_models_missing | map(attribute='name') | join(', ') }}{% endif -%})
+      : `get_url` ne télécharge que les GGUF absents ou dont le SHA256 diffère.
+      Voir docs/bc250/setup-plan.md § « Budget disque ».
     quiet: true
 
 - name: Le second nœud de la pile (port llama-server déjà pris ?)

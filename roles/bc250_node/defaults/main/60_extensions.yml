@@ -32,16 +32,20 @@ bc250_smoke_min_tps: 40
 # Les modèles vivent sous /var : c'est la partition de données sur une image
 # atomique, / n'y est qu'un composefs de 39 Mo (lecture seule).
 bc250_storage_mount: "/var"
-# Seuil de refus du pré-vol, DÉRIVÉ du catalogue au lieu d'être écrit à la main.
-# `--tags models` tire la TOTALITÉ de `bc250_models` : le plancher doit couvrir
-# tous les poids + une marge, pas « un modèle de 12 Go ». Figé à 40 Gio, il
-# laissait passer le pré-vol alors que le catalogue pèse ~78 Gio — le disque se
-# remplissait au milieu des téléchargements, sans message utile.
+# Poids DÉCLARÉS dans le catalogue, DÉRIVÉS de `bc250_models` au lieu d'être
+# écrits à la main. C'est le PLAFOND : quand le tag `models` est dans le
+# périmètre, `tasks/preflight.yml` recalcule `bc250_required_free_gib` en ne
+# comptant que les poids ABSENTS de `bc250_models_dir` (TASK-027 : `get_url`
+# skippe les GGUF dont le SHA256 correspond déjà — exiger le catalogue complet
+# bloquait `--tags models` sur une carte qui a déjà les poids, ~52,6 Gio
+# libres sur /var contre ~316 Gio exigés alors que rien ne serait téléchargé).
 bc250_models_total_gib: "{{ bc250_models | map(attribute='size_gib') | sum | round(1) }}"
-# Marge au-delà des poids : deux déploiements rpm-ostree (~30 Gio à eux deux en
-# mise à jour), cache de shaders Steam qui grossit seul, journaux. C'est l'ex-
-# valeur du seuil fixe.
+# Marge au-delà des poids à télécharger : deux déploiements rpm-ostree
+# (~30 Gio à eux deux en mise à jour), cache de shaders Steam qui grossit seul,
+# journaux. C'est l'ex-valeur du seuil fixe.
 bc250_free_headroom_gib: 40
+# Plafond par défaut (catalogue complet + marge), valeur de repli hors tag
+# `models` : le pré-vol le remplace par « poids absents + marge » (TASK-027).
 bc250_required_free_gib: "{{ (bc250_models_total_gib | float + bc250_free_headroom_gib) | round(0, 'ceil') | int }}"
 # Noyaux qui cassent le pilote GPU de cette carte (docs/bc250/overview.md).
 bc250_kernel_forbidden:
