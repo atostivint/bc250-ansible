@@ -6,6 +6,17 @@ listen: 0.0.0.0:{{ bc250_llama_port }}
 startPort: 18100
 globalTTL: 0
 
+{% if bc250_api_key_enabled | bool and bc250_llama_swap_api_key | default('') | length > 0 %}
+# Clé d'API du routeur (TASK-028) : en mode routeur, c'est llama-swap qui tient
+# le port 8080, donc c'est LUI qu'il faut protéger — llama-swap v273 exige alors
+# la clé (Authorization: Bearer <clé> ou x-api-key) sur toute son apiChain :
+# routes d'inférence ET /metrics. La valeur est injectée au rendu depuis
+# {{ bc250_api_key_file }} (lu dans tasks/audio.yml, jamais loguée) ; le fichier
+# rendu passe en 0640 quand la clé est active pour ne pas exposer le secret.
+apiKeys:
+  - "{{ bc250_llama_swap_api_key }}"
+{% endif %}
+
 routing:
   router:
     use: group

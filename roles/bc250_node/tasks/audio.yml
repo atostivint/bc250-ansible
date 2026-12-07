@@ -128,13 +128,36 @@
         - not ansible_check_mode
         - bc250_audio_extra_models_enabled | bool
 
+    # TASK-028 : en mode routeur, llama-swap tient le port 8080 et /metrics
+    # répondrait 200 SANS clé. La clé générée dans inference.yml est relue ici
+    # (jamais loguée, jamais dans le dépôt) pour être injectée dans le gabarit
+    # llama-swap.yaml.j2 via le bloc `apiKeys` (supporté par llama-swap v273).
+    - name: Clé d'API lue pour le routeur llama-swap
+      ansible.builtin.slurp:
+        src: "{{ bc250_api_key_file }}"
+      register: bc250_swap_api_key_raw
+      no_log: true
+      when:
+        - bc250_api_key_enabled | bool
+        - not ansible_check_mode
+
+    - name: Clé d'API du routeur (décodée pour le gabarit)
+      ansible.builtin.set_fact:
+        bc250_llama_swap_api_key: "{{ bc250_swap_api_key_raw.content | b64decode | trim }}"
+      no_log: true
+      when:
+        - bc250_api_key_enabled | bool
+        - bc250_swap_api_key_raw.content is defined
+
     - name: Configuration llama-swap
       ansible.builtin.template:
         src: llama-swap.yaml.j2
         dest: "{{ bc250_audio_data_dir }}/llama-swap.yaml"
         owner: "{{ bc250_llama_user }}"
         group: "{{ bc250_llama_user }}"
-        mode: "0644"
+        # 0640 quand la clé est active : le gabarit rend alors le secret dans ce
+        # fichier, illisible des autres comptes en 0644.
+        mode: "{{ '0640' if bc250_api_key_enabled | bool else '0644' }}"
       notify: Redémarrer llama-swap (unité utilisateur)
 
     - name: Configuration du serveur TTS
@@ -287,6 +310,10 @@
         url: "http://127.0.0.1:{{ bc250_llama_port }}/v1/models"
         status_code: 200
         return_content: true
+        # apiKeys actif => /v1/models exige la clé, comme toute l'apiChain.
+        headers: >-
+          {{ {'Authorization': 'Bearer ' ~ (bc250_swap_api_key_raw.content | b64decode | trim)}
+             if (bc250_api_key_enabled | bool and bc250_swap_api_key_raw.content is defined) else {} }}
       register: bc250_audio_models
       retries: 12
       delay: 5
