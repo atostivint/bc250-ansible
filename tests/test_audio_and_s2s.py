@@ -56,7 +56,16 @@ class ClipstralServeurDurci(unittest.TestCase):
     inférence lançait ses propres threads intra-op par-dessus le pool de threads
     de FastAPI (`--threads` largement dépassé). Le verrou et l'idempotence de
     l'install sont donc des invariants structurels, vérifiés ici en TEXTE.
+
+    Depuis TASK-018, l'idempotence ne repose plus sur « marqueur + venv
+    existent » (qui sautait aussi la réinstallation quand un pin changeait,
+    laissant le venv sur l'ancienne version) : le `copy` du marqueur est
+    inconditionnel et enregistré, et ce sont son `changed` + l'absence
+    d'interpréteur qui conditionnent l'install.
     """
+
+    TACHE_COPIE = "Écrire le marqueur d'installation Clipstral"
+    TACHE_INSTALL = "Dépendances CPU Clipstral"
 
     def setUp(self) -> None:
         self.serveur = _lire(ROLE / "files/clipstral_server.py")
@@ -92,6 +101,12 @@ class ClipstralServeurDurci(unittest.TestCase):
             paquets[nom] = version
         return paquets
 
+    def _bloc(self, nom: str) -> str:
+        """Texte de la tâche `nom`, jusqu'à la tâche suivante du même bloc."""
+        debut = self.tache.index(f"- name: {nom}")
+        suite = self.tache.find("\n    - name: ", debut)
+        return self.tache[debut:suite if suite > -1 else len(self.tache)]
+
     def test_toutes_les_dependances_sont_epinglees(self):
         paquets = self._paquets_argv()
         for nom in (
@@ -116,19 +131,45 @@ class ClipstralServeurDurci(unittest.TestCase):
 
     def test_install_idempotente_via_marqueur(self):
         self.assertIn(".bc250-clipstral-installed", self.tache)
-        self.assertIn("register: bc250_clipstral_marker", self.tache)
-        self.assertIn("not bc250_clipstral_marker.stat.exists", self.tache)
-        install = self.tache.split("Dépendances CPU Clipstral")[1].split(
-            "Écrire le marqueur"
-        )[0]
-        # L'install elle-même doit être conditionnée par le marqueur.
+        self.assertIn("register: bc250_clipstral_marker_copy", self.tache)
+        self.assertIn("register: bc250_clipstral_venv_python", self.tache)
+
+        # Ordre imposé : la copie du marqueur passe AVANT l'install. Sinon son
+        # `changed` n'existe pas encore quand l'install doit décider.
+        rang_copie = self.tache.index(f"- name: {self.TACHE_COPIE}")
+        rang_install = self.tache.index(f"- name: {self.TACHE_INSTALL}")
+        self.assertLess(rang_copie, rang_install)
+
+        copie = self._bloc(self.TACHE_COPIE)
+        self.assertIn("ansible.builtin.copy", copie)
+        self.assertIn(
+            'dest: "{{ bc250_clipstral_root }}/.bc250-clipstral-installed"', copie
+        )
+        # Copie INCONDITIONNELLE (hors check mode) : aucune garde sur un `stat`,
+        # donc un pin modifié est toujours vu comme `changed`.
+        self.assertIn("when: not ansible_check_mode", copie)
+        self.assertNotIn(".stat", copie)
+        self.assertNotIn("marker", copie.split("register:")[0])
+
+        install = self._bloc(self.TACHE_INSTALL)
         self.assertIn("when:", install)
-        self.assertIn("bc250_clipstral_marker.stat.exists", install)
-        # Marqueur écrit seulement après l'install, et stable entre deux runs.
-        marqueur = self.tache.split("Écrire le marqueur")[1]
-        self.assertIn("ansible.builtin.copy", marqueur)
-        self.assertIn("dest: \"{{ bc250_clipstral_root }}/.bc250-clipstral-installed\"", marqueur)
-        self.assertIn("bc250_clipstral_marker.stat.exists", marqueur)
+        self.assertIn("- bc250_clipstral_marker_copy.changed", install)
+        self.assertIn("or not bc250_clipstral_venv_python.stat.exists", install)
+
+        # Dette TASK-007 corrigée : l'ancien verrou « marqueur + venv existent
+        # => on saute tout » ne doit plus exister nulle part.
+        self.assertNotIn("bc250_clipstral_marker.stat.exists", self.tache)
+        self.assertNotIn("register: bc250_clipstral_marker\n", self.tache)
+
+    def test_changement_de_pin_rend_le_marqueur_changed(self):
+        # Le marqueur écrit exactement les pins installés : toucher une version
+        # de l'`argv` change le contenu du `copy`, donc `bc250_clipstral_marker_copy`
+        # devient `changed` et l'install repart — venv présent ou non.
+        self.assertEqual(self._paquets_argv(), self._paquets_marqueur())
+        copie = self._bloc(self.TACHE_COPIE)
+        for nom, version in self._paquets_argv().items():
+            with self.subTest(paquet=nom):
+                self.assertIn(f"{nom}=={version}", copie)
 
     def test_marqueur_reflete_exactement_les_versions_installees(self):
         self.assertEqual(self._paquets_argv(), self._paquets_marqueur())
@@ -146,9 +187,14 @@ class ServeurVocalPortEtIdempotence(unittest.TestCase):
       chaque run, et les trois appels ``uv pip install`` coûtaient plusieurs
       minutes même quand tout était déjà satisfait. D'où le marqueur de
       versions, sur le même patron que ``tasks/clipstral.yml`` (TASK-007).
+
+    Depuis TASK-018, ce marqueur ne sert plus de verrou « marqueur + venv
+    existent => on saute tout » (il masquait une montée de pin, le venv
+    gardant l'ancienne version) : son ``copy`` est inconditionnel et
+    enregistré, et chaque install dépend de ``marker_copy.changed`` ou de
+    l'absence de l'interpréteur du venv.
     """
 
-    TACHE_MARQUEUR = "Marqueur d'installation du serveur vocal"
     TACHE_ECRITURE = "Écrire le marqueur d'installation du serveur vocal"
     INSTALLS = (
         "Torch CPU (évite ~3 Go de wheels CUDA inutiles sur gfx1013)",
@@ -217,7 +263,7 @@ class ServeurVocalPortEtIdempotence(unittest.TestCase):
 
     def test_install_idempotente_via_marqueur(self):
         self.assertIn(".bc250-s2s-installed", self.taches)
-        self.assertIn("register: bc250_s2s_marker", self.taches)
+        self.assertIn("register: bc250_s2s_marker_copy", self.taches)
         self.assertIn("register: bc250_s2s_venv_python", self.taches)
         interpréteur = self._bloc("Interpréteur du venv du serveur vocal")
         self.assertIn('path: "{{ bc250_s2s_venv }}/bin/python"', interpréteur)
@@ -226,24 +272,46 @@ class ServeurVocalPortEtIdempotence(unittest.TestCase):
             bloc = self._bloc(install)
             with self.subTest(install=install):
                 self.assertIn("when:", bloc)
-                # Le marqueur ET l'interpréteur conditionnent chaque install.
-                self.assertIn("not bc250_s2s_marker.stat.exists", bloc)
-                self.assertIn("not bc250_s2s_venv_python.stat.exists", bloc)
+                # La copie du marqueur ET l'interpréteur conditionnent chaque
+                # install : dérive de version, ou venv à (re)construire.
+                self.assertIn("- bc250_s2s_marker_copy.changed", bloc)
+                self.assertIn("or not bc250_s2s_venv_python.stat.exists", bloc)
                 self.assertIn("not ansible_check_mode", bloc)
 
-    def test_marqueur_ecrit_apres_les_installs(self):
-        # Ordre : stat du marqueur < installs < écriture du marqueur. Sinon un
-        # échec d'install laisserait un marqueur « installé » mensonger.
-        rang_stat = self.taches.index(f"- name: {self.TACHE_MARQUEUR}")
+    def test_marqueur_ecrit_avant_les_installs(self):
+        # Ordre : copie du marqueur (register) < installs. C'est le `changed`
+        # de cette copie qui sert de détection de dérive, donc elle doit être
+        # passée avant les tâches qu'elle conditionne.
+        rang_copie = self.taches.index(f"- name: {self.TACHE_ECRITURE}")
         rangs_installs = [self.taches.index(f"- name: {n}") for n in self.INSTALLS]
-        rang_ecriture = self.taches.index(f"- name: {self.TACHE_ECRITURE}")
-        self.assertLess(rang_stat, min(rangs_installs))
-        self.assertGreater(rang_ecriture, max(rangs_installs))
+        self.assertLess(rang_copie, min(rangs_installs))
 
-        ecriture = self._bloc(self.TACHE_ECRITURE)
-        self.assertIn("ansible.builtin.copy", ecriture)
-        self.assertIn('dest: "{{ bc250_s2s_root }}/.bc250-s2s-installed"', ecriture)
-        self.assertIn("not bc250_s2s_marker.stat.exists", ecriture)
+        copie = self._bloc(self.TACHE_ECRITURE)
+        self.assertIn("ansible.builtin.copy", copie)
+        self.assertIn('dest: "{{ bc250_s2s_root }}/.bc250-s2s-installed"', copie)
+        self.assertIn("register: bc250_s2s_marker_copy", copie)
+        # Copie INCONDITIONNELLE hors check mode : aucun `stat` en garde, sinon
+        # un pin modifié reste invisible quand marqueur + venv existent.
+        self.assertIn("when: not ansible_check_mode", copie)
+        self.assertNotIn(".stat", copie)
+
+        # Dette TASK-013 corrigée : plus aucun verrou « marqueur + venv
+        # existent => tout est sauté ».
+        self.assertNotIn("bc250_s2s_marker.stat.exists", self.taches)
+        self.assertNotIn("register: bc250_s2s_marker\n", self.taches)
+
+    def test_changement_de_version_rend_le_marqueur_changed(self):
+        # Le marqueur porte les variables de version des defaults : changer un
+        # pin change le contenu écrit, donc le `copy` est `changed`, donc les
+        # installs repartent — même quand le marqueur et l'interpréteur du venv
+        # existent déjà (c'était le trou de TASK-013).
+        copie = self._bloc(self.TACHE_ECRITURE)
+        marqueur = self._pins(copie)
+        self.assertTrue(marqueur, "le marqueur doit lister les pins")
+        for paquet, variable in marqueur.items():
+            with self.subTest(paquet=paquet):
+                self.assertIn(f"{{{{ {variable} }}}}", copie)
+                self.assertRegex(self._version_defaut(variable), r"^\d+\.\d+")
 
     def test_toutes_les_dependances_sont_epinglees_par_egale(self):
         for install in self.INSTALLS + (self.TACHE_ECRITURE,):
@@ -254,13 +322,16 @@ class ServeurVocalPortEtIdempotence(unittest.TestCase):
                 self.assertNotIn("*", bloc)
         # Aucun paquet nu dans les argv d'install : chaque nom porte `==`.
         # (`uv`, `pip`, `install` et `--python` sont la mécanique de la
-        # commande, pas des paquets.)
+        # commande, pas des paquets.) Les items d'`argv` sont indentés de
+        # 10 espaces, les conditions `when:` de 8 : l'indentation exacte évite
+        # de confondre une condition (`bc250_s2s_marker_copy.changed`) avec un
+        # paquet.
         mecanique = {"pip", "install", "uv"}
         for install in self.INSTALLS:
             nus = [
                 nom
                 for nom in re.findall(
-                    r"(?m)^\s+- ([a-z][a-z0-9_.\-]*)\s*$", self._bloc(install)
+                    r"(?m)^ {10}- ([a-z][a-z0-9_.\-]*)\s*$", self._bloc(install)
                 )
                 if nom not in mecanique
             ]

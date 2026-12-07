@@ -64,18 +64,38 @@
         UV_PYTHON_INSTALL_DIR: "{{ bc250_clipstral_root }}/python"
       when: not ansible_check_mode
 
-    # Marqueur d'idempotence : `uv pip install` coûte plusieurs minutes même
-    # quand tout est déjà satisfait. Le fichier contient la liste épinglée
-    # ci-dessous ; le moindre changement de version le fait réinstaller.
-    - name: Marqueur d'installation des dépendances Clipstral
-      ansible.builtin.stat:
-        path: "{{ bc250_clipstral_root }}/.bc250-clipstral-installed"
-      register: bc250_clipstral_marker
-
     - name: Interpréteur du venv Clipstral
       ansible.builtin.stat:
         path: "{{ bc250_clipstral_root }}/.venv/bin/python"
       register: bc250_clipstral_venv_python
+
+    # Marqueur d'idempotence : `uv pip install` coûte plusieurs minutes même
+    # quand tout est déjà satisfait. Le fichier contient la liste épinglée.
+    # Il est écrit INCONDITIONNELLEMENT (hors check mode) avant les installs :
+    # son `changed` est la détection de dérive. Un pin modifié dans ce fichier
+    # rend le `copy` changed, ce qui relance `uv pip install` — même quand le
+    # marqueur et l'interpréteur du venv existent déjà (sinon le venv gardait
+    # silencieusement l'ancienne version).
+    - name: Écrire le marqueur d'installation Clipstral (versions épinglées)
+      ansible.builtin.copy:
+        dest: "{{ bc250_clipstral_root }}/.bc250-clipstral-installed"
+        content: |
+          # Géré par Ansible (bc250_node/tasks/clipstral.yml) — ne pas éditer.
+          torch==2.9.1
+          torchvision==0.24.1
+          transformers==5.17.0
+          gguf==0.19.0
+          pillow==11.0.0
+          numpy==1.26.4
+          opencv-python-headless==4.11.0.86
+          fastapi==0.115.6
+          uvicorn==0.32.1
+          pydantic==2.10.3
+        owner: root
+        group: root
+        mode: "0644"
+      register: bc250_clipstral_marker_copy
+      when: not ansible_check_mode
 
     - name: Dépendances CPU Clipstral (PyTorch + transformers + gguf + FastAPI)
       ansible.builtin.command:
@@ -103,28 +123,6 @@
       changed_when: false
       when:
         - not ansible_check_mode
-        - not bc250_clipstral_marker.stat.exists
+        - bc250_clipstral_marker_copy.changed
           or not bc250_clipstral_venv_python.stat.exists
 
-    - name: Écrire le marqueur d'installation Clipstral (versions épinglées)
-      ansible.builtin.copy:
-        dest: "{{ bc250_clipstral_root }}/.bc250-clipstral-installed"
-        content: |
-          # Géré par Ansible (bc250_node/tasks/clipstral.yml) — ne pas éditer.
-          torch==2.9.1
-          torchvision==0.24.1
-          transformers==5.17.0
-          gguf==0.19.0
-          pillow==11.0.0
-          numpy==1.26.4
-          opencv-python-headless==4.11.0.86
-          fastapi==0.115.6
-          uvicorn==0.32.1
-          pydantic==2.10.3
-        owner: root
-        group: root
-        mode: "0644"
-      when:
-        - not ansible_check_mode
-        - not bc250_clipstral_marker.stat.exists
-          or not bc250_clipstral_venv_python.stat.exists
