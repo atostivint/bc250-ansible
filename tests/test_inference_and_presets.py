@@ -248,6 +248,31 @@ class CorrectionsDeRevue(unittest.TestCase):
             "(\"'models' not in ansible_skip_tags\")",
         )
 
+    def test_shaders_hors_de_la_boucle_file_et_fichiers_deployes_sans_cr(self):
+        # Deux constats du 07/12/2026, verrouillés ici.
+        # 1. Ping-pong non idempotent (changed=2 à chaque apply, deux runs
+        #    constatés) : la boucle `file` en 0755 et la copie récursive
+        #    « Shaders du pilote » en 0644 se disputaient
+        #    /usr/local/share/bc250/shaders. Ce répertoire est créé et
+        #    possédé par la tâche copy : la boucle `file` ne garde que dri.
+        gaming = _lire(ROLE / "tasks/gaming.yml")
+        bloc = gaming.split("Répertoires d'accueil du pilote et de ses shaders")[1].split("- name:")[0]
+        boucle = bloc.split("loop:", 1)[1]
+        self.assertIn("/usr/local/lib64/dri", boucle)
+        self.assertNotIn("/usr/local/share/bc250/shaders", boucle)
+        # 2. `copy` transfère les octets tels quels : un fichier CRLF du
+        #    working tree arriverait sur la carte avec un shebang `bash\r`
+        #    (rc 127, vu en live avec bc250-mode). Tout fichier déployé
+        #    depuis files/ doit rester sans aucun octet CR.
+        fichiers = sorted(
+            p
+            for p in (ROLE / "files").rglob("*")
+            if p.is_file() and "__pycache__" not in p.parts  # artefact local, non déployé
+        )
+        self.assertTrue(fichiers, "roles/bc250_node/files/ ne doit pas être vide")
+        for fichier in fichiers:
+            self.assertNotIn(b"\r", fichier.read_bytes(), f"{fichier.name} contient un octet CR")
+
 
 class DurcissementDuRole(unittest.TestCase):
     """Reboot durable, rapport fidèle, GPU détecté, API authentifiée."""
