@@ -13,9 +13,10 @@ verrouillé ici aussi — un rapport qui interroge la mauvaise unité annonce
 
 from __future__ import annotations
 
+import re
 import unittest
 
-from tests._helpers import PLAYBOOK, ROLE, _lire
+from tests._helpers import PLAYBOOK, ROLE, _fichiers_taches, _lire
 
 
 class PlaybookDeConfiguration(unittest.TestCase):
@@ -140,3 +141,71 @@ class CheckDeServiceDuRapport(unittest.TestCase):
         # `--check` : interroger /run/user/0 donnerait « inactive » à tort.
         self.assertIn("bc250_llama_uid is defined", self.rapport)
         self.assertIn("not ansible_check_mode", self.rapport)
+
+
+class MotsClesDeTacheJamaisDansLeModule(unittest.TestCase):
+    """Un mot-clé de tâche imbriqué dans un module fait avorter l'apply.
+
+    `environment`, `register`, `when`… sont des MOTS-CLÉS de tâche : ils se
+    posent AU MÊME NIVEAU que la clé du module (`ansible.builtin.command:`),
+    jamais en dessous. Un cran plus bas, `environment` devient un paramètre
+    du module `command` et ansible-core >= 2.21 avorte le run avec
+    « Unsupported parameters for (ansible.legacy.command) module:
+    environment » (constaté sur un apply réel, TASK-024). Scan en TEXTE de
+    tous les `roles/bc250_node/tasks/*.yml`.
+    """
+
+    MOTS_CLES = (
+        "args",
+        "become",
+        "changed_when",
+        "delay",
+        "delegate_to",
+        "environment",
+        "failed_when",
+        "ignore_errors",
+        "loop",
+        "no_log",
+        "notify",
+        "register",
+        "retries",
+        "run_once",
+        "tags",
+        "until",
+        "vars",
+        "when",
+    )
+    MODULE = re.compile(
+        r"^(\s+)(?:ansible\.(?:builtin|legacy)\.)?(?:command|shell|script):\s*(?:#.*)?$"
+    )
+    MOT_CLE = re.compile(r"^(\s+)(" + "|".join(MOTS_CLES) + r")\s*:(\s|$)")
+
+    def setUp(self) -> None:
+        self.taches = _fichiers_taches()
+
+    def test_aucun_mot_cle_de_tache_plus_profond_que_le_module(self):
+        fautifs = []
+        for nom, texte in self.taches.items():
+            # Un bloc = une tâche : tout le texte jusqu'au `- name:` suivant.
+            for bloc in re.split(r"\n\s*- name:", texte):
+                lignes = bloc.splitlines()
+                for i, ligne in enumerate(lignes):
+                    module = self.MODULE.match(ligne)
+                    if not module:
+                        continue
+                    profondeur = len(module.group(1))
+                    for suivante in lignes[i + 1:]:
+                        if not suivante.strip() or suivante.lstrip().startswith("#"):
+                            continue  # vide ou commentaire : ne coupe pas le mapping
+                        indent = len(suivante) - len(suivante.lstrip())
+                        if indent <= profondeur:
+                            break  # le mapping du module est terminé
+                        if self.MOT_CLE.match(suivante):
+                            fautifs.append(f"{nom} : {suivante.strip()}")
+        self.assertEqual(
+            fautifs,
+            [],
+            "mot-clé de tâche imbriqué dans les args d'un module "
+            "command/shell/script (ansible-core >= 2.21 avorte l'apply) : "
+            f"{fautifs}",
+        )
