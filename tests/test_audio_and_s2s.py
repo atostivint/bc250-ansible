@@ -13,6 +13,48 @@ import unittest
 from tests._helpers import ROLE, _lire, _lire_defauts
 
 
+def _bloc_tache(texte: str, nom: str) -> str:
+    """Texte de la tâche `nom` jusqu'à la prochaine tâche de même niveau.
+
+    Depuis TASK-021, la copie du marqueur et les installs vivent dans un
+    `block:` imbriqué (un cran plus profond) : chercher seulement
+    `\\n    - name: ` (4 espaces) avalerait tout le bloc interne, `rescue`
+    compris. On s'arrête à la première tâche dont l'indentation est
+    inférieure ou égale à celle de la tâche cherchée.
+    """
+    debut = texte.index(f"- name: {nom}")
+    debut_ligne = texte.rfind("\n", 0, debut) + 1
+    indent = debut - debut_ligne
+    lignes = texte[debut:].splitlines(keepends=True)
+    fin = len(texte)
+    cumul = debut + (len(lignes[0]) if lignes else 0)
+    for ligne in lignes[1:]:
+        m = re.match(r"^(\s*)- name: ", ligne)
+        if m and len(m.group(1)) <= indent:
+            fin = cumul
+            break
+        cumul += len(ligne)
+    return texte[debut:fin]
+
+
+def _dans_block(texte: str, nom: str) -> bool:
+    """La tâche `nom` est-elle dans un `block:` imbriqué (indenté de 6) ?"""
+    debut = texte.index(f"- name: {nom}")
+    avant = texte[:debut]
+    pos = avant.rfind("\n    - name: ")
+    extrait = avant[pos + 1 :] if pos > -1 else avant
+    return re.search(r"^ {6}block:\s*$", extrait, re.MULTILINE) is not None
+
+
+def _rescue(texte: str, nom: str) -> str:
+    """Texte du `rescue:` (6 espaces) qui suit la tâche `nom`, jusqu'à la
+    prochaine tâche du bloc externe (4 espaces)."""
+    debut = texte.index(f"- name: {nom}")
+    pos = texte.index("\n      rescue:", debut)
+    fin = texte.find("\n    - name: ", pos)
+    return texte[pos : fin if fin > -1 else len(texte)]
+
+
 class PackAudioEtendu(unittest.TestCase):
     """Pack STT + TTS étendu sur audio.cpp v0.9.7 (Vulkan) derrière llama-swap."""
 
@@ -62,10 +104,17 @@ class ClipstralServeurDurci(unittest.TestCase):
     laissant le venv sur l'ancienne version) : le `copy` du marqueur est
     inconditionnel et enregistré, et ce sont son `changed` + l'absence
     d'interpréteur qui conditionnent l'install.
+
+    Depuis TASK-021, la copie du marqueur et l'install sont dans un
+    `block:` avec `rescue` : si `uv pip install` échoue, l'ancien contenu du
+    marqueur est restauré (ou le marqueur supprimé s'il n'existait pas), puis
+    l'échec est repropagé — sinon le marqueur porterait déjà les nouveaux
+    pins et un run suivant sauterait la réinstallation.
     """
 
     TACHE_COPIE = "Écrire le marqueur d'installation Clipstral"
     TACHE_INSTALL = "Dépendances CPU Clipstral"
+    TACHE_SLURP = "Lire l'ancien marqueur Clipstral (rollback en cas d'échec)"
 
     def setUp(self) -> None:
         self.serveur = _lire(ROLE / "files/clipstral_server.py")
@@ -102,10 +151,8 @@ class ClipstralServeurDurci(unittest.TestCase):
         return paquets
 
     def _bloc(self, nom: str) -> str:
-        """Texte de la tâche `nom`, jusqu'à la tâche suivante du même bloc."""
-        debut = self.tache.index(f"- name: {nom}")
-        suite = self.tache.find("\n    - name: ", debut)
-        return self.tache[debut:suite if suite > -1 else len(self.tache)]
+        """Texte de la tâche `nom`, jusqu'à la tâche suivante de même niveau."""
+        return _bloc_tache(self.tache, nom)
 
     def test_toutes_les_dependances_sont_epinglees(self):
         paquets = self._paquets_argv()
@@ -174,6 +221,61 @@ class ClipstralServeurDurci(unittest.TestCase):
     def test_marqueur_reflete_exactement_les_versions_installees(self):
         self.assertEqual(self._paquets_argv(), self._paquets_marqueur())
 
+    def test_rollback_du_marqueur_si_l_install_echoue(self):
+        """TASK-021 : si `uv pip install` échoue après la copie du marqueur,
+        le `rescue` restaure l'ancien contenu du marqueur (ou supprime le
+        marqueur s'il n'existait pas) puis propage l'échec — sinon le marqueur
+        porterait déjà les nouveaux pins et un run suivant sauterait la
+        réinstallation (marqueur inchangé + venv présent)."""
+        tache = self.tache
+        # Ordre imposé : slurp ancien marqueur -> copy marqueur (register)
+        # -> install -> rescue.
+        rang_slurp = tache.index(f"- name: {self.TACHE_SLURP}")
+        rang_copie = tache.index(f"- name: {self.TACHE_COPIE}")
+        rang_install = tache.index(f"- name: {self.TACHE_INSTALL}")
+        self.assertLess(rang_slurp, rang_copie)
+        self.assertLess(rang_copie, rang_install)
+
+        # La copie et l'install sont dans un `block:` imbriqué (un cran plus
+        # profond que les tâches du bloc externe).
+        self.assertTrue(_dans_block(tache, self.TACHE_COPIE))
+        self.assertTrue(_dans_block(tache, self.TACHE_INSTALL))
+
+        # Le contenu ancien est lu (slurp) avant d'être écrasé, et son
+        # existence est gardée par un stat.
+        slurp = self._bloc(self.TACHE_SLURP)
+        self.assertIn("ansible.builtin.slurp", slurp)
+        self.assertIn(
+            'src: "{{ bc250_clipstral_root }}/.bc250-clipstral-installed"', slurp
+        )
+        self.assertIn("register: bc250_clipstral_marker_old", slurp)
+        self.assertIn("when: bc250_clipstral_marker_old_stat.stat.exists", slurp)
+
+        rescue = _rescue(tache, self.TACHE_INSTALL)
+        # (a) ancien marqueur présent -> on réécrit son ANCIEN contenu vers
+        # la même destination que la copie.
+        restaure = _bloc_tache(rescue, "Restaurer l'ancien marqueur Clipstral")
+        self.assertIn("ansible.builtin.copy", restaure)
+        dest_copie = re.search(r'dest: "([^"]+)"', self._bloc(self.TACHE_COPIE)).group(1)
+        dest_restaure = re.search(r'dest: "([^"]+)"', restaure).group(1)
+        self.assertEqual(dest_copie, dest_restaure)
+        self.assertIn("bc250_clipstral_marker_old.content | b64decode", restaure)
+        self.assertIn("when: bc250_clipstral_marker_old_stat.stat.exists", restaure)
+
+        # (b) aucun ancien marqueur -> on supprime le nouveau : jamais de
+        # nouveaux pins sans install réussie.
+        supprime = _bloc_tache(rescue, "Supprimer le marqueur Clipstral")
+        self.assertIn("ansible.builtin.file", supprime)
+        self.assertIn("state: absent", supprime)
+        self.assertIn('path: "{{ bc250_clipstral_root }}/.bc250-clipstral-installed"', supprime)
+        self.assertIn("when: not bc250_clipstral_marker_old_stat.stat.exists", supprime)
+
+        # (c) l'échec est repropagé : le play reste bruyant, le run suivant
+        # retente l'installation au lieu de la sauter.
+        propage = _bloc_tache(rescue, "Propage l'échec de l'installation Clipstral")
+        self.assertIn("ansible.builtin.fail", propage)
+        self.assertIn("ansible_failed_result", propage)
+
 
 class ServeurVocalPortEtIdempotence(unittest.TestCase):
     """Unité speech-to-speech : port du routeur paramétré, install idempotente.
@@ -193,9 +295,16 @@ class ServeurVocalPortEtIdempotence(unittest.TestCase):
     gardant l'ancienne version) : son ``copy`` est inconditionnel et
     enregistré, et chaque install dépend de ``marker_copy.changed`` ou de
     l'absence de l'interpréteur du venv.
+
+    Depuis TASK-021, la copie du marqueur et les trois installs sont dans un
+    ``block:`` avec ``rescue`` : si un ``uv pip install`` échoue, l'ancien
+    contenu du marqueur est restauré (ou le marqueur supprimé s'il
+    n'existait pas), puis l'échec est repropagé — sinon le marqueur porterait
+    déjà les nouveaux pins et un run suivant sauterait la réinstallation.
     """
 
     TACHE_ECRITURE = "Écrire le marqueur d'installation du serveur vocal"
+    TACHE_SLURP = "Lire l'ancien marqueur du serveur vocal (rollback en cas d'échec)"
     INSTALLS = (
         "Torch CPU (évite ~3 Go de wheels CUDA inutiles sur gfx1013)",
         "Wheel CPU installé avant le paquet (le wheel PyPI est CUDA-only)",
@@ -210,10 +319,8 @@ class ServeurVocalPortEtIdempotence(unittest.TestCase):
     # -- helpers ---------------------------------------------------------
 
     def _bloc(self, nom: str) -> str:
-        """Texte de la tâche `nom`, jusqu'à la tâche suivante du même bloc."""
-        debut = self.taches.index(f"- name: {nom}")
-        suite = self.taches.find("\n    - name: ", debut)
-        return self.taches[debut:suite if suite > -1 else len(self.taches)]
+        """Texte de la tâche `nom`, jusqu'à la tâche suivante de même niveau."""
+        return _bloc_tache(self.taches, nom)
 
     def _version_defaut(self, variable: str) -> str:
         trouve = re.search(
@@ -322,17 +429,16 @@ class ServeurVocalPortEtIdempotence(unittest.TestCase):
                 self.assertNotIn("*", bloc)
         # Aucun paquet nu dans les argv d'install : chaque nom porte `==`.
         # (`uv`, `pip`, `install` et `--python` sont la mécanique de la
-        # commande, pas des paquets.) Les items d'`argv` sont indentés de
-        # 10 espaces, les conditions `when:` de 8 : l'indentation exacte évite
-        # de confondre une condition (`bc250_s2s_marker_copy.changed`) avec un
-        # paquet.
+        # commande, pas des paquets.) Depuis TASK-021, la tâche est dans un
+        # `block:` imbriqué : argv et `when:` partagent la même indentation,
+        # donc on ne scanne que le texte AVANT `changed_when:` (l'argv), à
+        # n'importe quelle indentation.
         mecanique = {"pip", "install", "uv"}
         for install in self.INSTALLS:
+            argv = self._bloc(install).split("changed_when:")[0]
             nus = [
                 nom
-                for nom in re.findall(
-                    r"(?m)^ {10}- ([a-z][a-z0-9_.\-]*)\s*$", self._bloc(install)
-                )
+                for nom in re.findall(r"(?m)^\s+- ([a-z][a-z0-9_.\-]*)\s*$", argv)
                 if nom not in mecanique
             ]
             self.assertEqual(nus, [], f"paquets non épinglés dans {install}: {nus}")
@@ -357,3 +463,62 @@ class ServeurVocalPortEtIdempotence(unittest.TestCase):
         for variable in marqueur.values():
             with self.subTest(variable=variable):
                 self.assertRegex(self._version_defaut(variable), r"^\d+\.\d+")
+
+    def test_rollback_du_marqueur_si_un_install_echoue(self):
+        """TASK-021 : si l'un des trois `uv pip install` échoue après la
+        copie du marqueur, le `rescue` restaure l'ancien contenu du marqueur
+        (ou supprime le marqueur s'il n'existait pas) puis propage l'échec —
+        sinon le marqueur porterait déjà les nouveaux pins et un run suivant
+        sauterait la réinstallation (marqueur inchangé + venv présent)."""
+        taches = self.taches
+        # Ordre imposé : slurp ancien marqueur -> copy marqueur (register)
+        # -> les trois installs -> rescue, tous dans le même `block:`.
+        rang_slurp = taches.index(f"- name: {self.TACHE_SLURP}")
+        rang_copie = taches.index(f"- name: {self.TACHE_ECRITURE}")
+        self.assertLess(rang_slurp, rang_copie)
+        self.assertTrue(_dans_block(taches, self.TACHE_ECRITURE))
+        self.assertTrue(_dans_block(taches, self.TACHE_SLURP))
+        rangs_installs = []
+        for install in self.INSTALLS:
+            with self.subTest(install=install):
+                rang = taches.index(f"- name: {install}")
+                self.assertLess(rang_copie, rang)
+                self.assertTrue(_dans_block(taches, install))
+                rangs_installs.append(rang)
+
+        # Le `rescue` suit le DERNIER install et reste dans le bloc interne
+        # (avant la prochaine tâche du bloc externe, l'unité systemd).
+        pos_rescue = taches.index("\n      rescue:", rangs_installs[-1])
+        self.assertLess(rangs_installs[-1], pos_rescue)
+        self.assertLess(pos_rescue, taches.index("- name: Unité systemd du serveur vocal"))
+
+        # Le contenu ancien est lu (slurp) avant d'être écrasé.
+        slurp = self._bloc(self.TACHE_SLURP)
+        self.assertIn("ansible.builtin.slurp", slurp)
+        self.assertIn('src: "{{ bc250_s2s_root }}/.bc250-s2s-installed"', slurp)
+        self.assertIn("register: bc250_s2s_marker_old", slurp)
+        self.assertIn("when: bc250_s2s_marker_old_stat.stat.exists", slurp)
+
+        rescue = _rescue(taches, self.INSTALLS[-1])
+        # (a) ancien marqueur présent -> on réécrit son ANCIEN contenu vers
+        # la même destination que la copie.
+        restaure = _bloc_tache(rescue, "Restaurer l'ancien marqueur du serveur vocal")
+        self.assertIn("ansible.builtin.copy", restaure)
+        dest_copie = re.search(r'dest: "([^"]+)"', self._bloc(self.TACHE_ECRITURE)).group(1)
+        dest_restaure = re.search(r'dest: "([^"]+)"', restaure).group(1)
+        self.assertEqual(dest_copie, dest_restaure)
+        self.assertIn("bc250_s2s_marker_old.content | b64decode", restaure)
+        self.assertIn("when: bc250_s2s_marker_old_stat.stat.exists", restaure)
+
+        # (b) aucun ancien marqueur -> on supprime le nouveau.
+        supprime = _bloc_tache(rescue, "Supprimer le marqueur du serveur vocal")
+        self.assertIn("ansible.builtin.file", supprime)
+        self.assertIn("state: absent", supprime)
+        self.assertIn('path: "{{ bc250_s2s_root }}/.bc250-s2s-installed"', supprime)
+        self.assertIn("when: not bc250_s2s_marker_old_stat.stat.exists", supprime)
+
+        # (c) l'échec est repropagé : le play reste bruyant, le run suivant
+        # retente l'installation au lieu de la sauter.
+        propage = _bloc_tache(rescue, "Propage l'échec de l'installation du serveur vocal")
+        self.assertIn("ansible.builtin.fail", propage)
+        self.assertIn("ansible_failed_result", propage)

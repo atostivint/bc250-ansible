@@ -132,81 +132,124 @@
     # dérive. Un pin modifié rend le `copy` changed, ce qui relance les installs
     # — même quand le marqueur et l'interpréteur du venv existent déjà (sinon le
     # venv gardait silencieusement l'ancienne version).
-    - name: Écrire le marqueur d'installation du serveur vocal (versions épinglées)
-      ansible.builtin.copy:
-        dest: "{{ bc250_s2s_root }}/.bc250-s2s-installed"
-        content: |
-          # Géré par Ansible (bc250_node/tasks/speech_to_speech.yml) — ne pas éditer.
-          # Ce fichier reflète les pins ci-dessous ; un pin modifié relance l'install.
-          torch=={{ bc250_s2s_torch_version }}
-          torchaudio=={{ bc250_s2s_torchaudio_version }}
-          qwentts_cpp_python=={{ bc250_s2s_qwentts_version }}
-          speech-to-speech=={{ bc250_s2s_package_version }}
-          faster-whisper=={{ bc250_s2s_faster_whisper_version }}
-          kokoro=={{ bc250_s2s_kokoro_version }}
-        owner: root
-        group: root
-        mode: "0644"
-      register: bc250_s2s_marker_copy
-      when: not ansible_check_mode
+    #
+    # TASK-021 : écrire le marqueur AVANT les installs ouvre un trou — si un
+    # `uv pip install` échoue, le marqueur porte déjà les nouveaux pins et un
+    # run suivant sauterait la réinstallation (marqueur inchangé + venv
+    # présent). Le `rescue` ci-dessous restaure l'ancien contenu du marqueur
+    # (ou le supprime s'il n'existait pas), puis propage l'échec : le play
+    # reste bruyant et le run suivant retente l'installation.
+    - name: Marqueur et installs du serveur vocal (rollback du marqueur en cas d'échec)
+      block:
+        - name: État de l'ancien marqueur du serveur vocal
+          ansible.builtin.stat:
+            path: "{{ bc250_s2s_root }}/.bc250-s2s-installed"
+          register: bc250_s2s_marker_old_stat
 
-    - name: Interpréteur du venv du serveur vocal
-      ansible.builtin.stat:
-        path: "{{ bc250_s2s_venv }}/bin/python"
-      register: bc250_s2s_venv_python
+        - name: Lire l'ancien marqueur du serveur vocal (rollback en cas d'échec)
+          ansible.builtin.slurp:
+            src: "{{ bc250_s2s_root }}/.bc250-s2s-installed"
+          register: bc250_s2s_marker_old
+          when: bc250_s2s_marker_old_stat.stat.exists
 
-    - name: Torch CPU (évite ~3 Go de wheels CUDA inutiles sur gfx1013)
-      ansible.builtin.command:
-        argv:
-          - "{{ bc250_s2s_home }}/.local/bin/uv"
-          - pip
-          - install
-          - --python
-          - "{{ bc250_s2s_venv }}/bin/python"
-          - "torch=={{ bc250_s2s_torch_version }}"
-          - "torchaudio=={{ bc250_s2s_torchaudio_version }}"
-          - --index-url
-          - https://download.pytorch.org/whl/cpu
-      register: bc250_s2s_torch_install
-      changed_when: "'Installed' in bc250_s2s_torch_install.stdout or 'Prepared' in bc250_s2s_torch_install.stdout"
-      when:
-        - not ansible_check_mode
-        - bc250_s2s_marker_copy.changed
-          or not bc250_s2s_venv_python.stat.exists
+        - name: Écrire le marqueur d'installation du serveur vocal (versions épinglées)
+          ansible.builtin.copy:
+            dest: "{{ bc250_s2s_root }}/.bc250-s2s-installed"
+            content: |
+              # Géré par Ansible (bc250_node/tasks/speech_to_speech.yml) — ne pas éditer.
+              # Ce fichier reflète les pins ci-dessous ; un pin modifié relance l'install.
+              torch=={{ bc250_s2s_torch_version }}
+              torchaudio=={{ bc250_s2s_torchaudio_version }}
+              qwentts_cpp_python=={{ bc250_s2s_qwentts_version }}
+              speech-to-speech=={{ bc250_s2s_package_version }}
+              faster-whisper=={{ bc250_s2s_faster_whisper_version }}
+              kokoro=={{ bc250_s2s_kokoro_version }}
+            owner: root
+            group: root
+            mode: "0644"
+          register: bc250_s2s_marker_copy
+          when: not ansible_check_mode
 
-    - name: Wheel CPU installé avant le paquet (le wheel PyPI est CUDA-only)
-      ansible.builtin.command:
-        argv:
-          - "{{ bc250_s2s_home }}/.local/bin/uv"
-          - pip
-          - install
-          - --python
-          - "{{ bc250_s2s_venv }}/bin/python"
-          - "{{ bc250_downloads_dir }}/{{ bc250_s2s_qwentts_wheel }}"
-      register: bc250_s2s_qwentts_install
-      changed_when: "'Installed' in bc250_s2s_qwentts_install.stdout"
-      when:
-        - not ansible_check_mode
-        - bc250_s2s_marker_copy.changed
-          or not bc250_s2s_venv_python.stat.exists
+        - name: Interpréteur du venv du serveur vocal
+          ansible.builtin.stat:
+            path: "{{ bc250_s2s_venv }}/bin/python"
+          register: bc250_s2s_venv_python
 
-    - name: Paquet speech-to-speech et backends épinglés
-      ansible.builtin.command:
-        argv:
-          - "{{ bc250_s2s_home }}/.local/bin/uv"
-          - pip
-          - install
-          - --python
-          - "{{ bc250_s2s_venv }}/bin/python"
-          - "speech-to-speech=={{ bc250_s2s_package_version }}"
-          - "faster-whisper=={{ bc250_s2s_faster_whisper_version }}"
-          - "kokoro=={{ bc250_s2s_kokoro_version }}"
-      register: bc250_s2s_pip_install
-      changed_when: "'Installed' in bc250_s2s_pip_install.stdout or 'Prepared' in bc250_s2s_pip_install.stdout"
-      when:
-        - not ansible_check_mode
-        - bc250_s2s_marker_copy.changed
-          or not bc250_s2s_venv_python.stat.exists
+        - name: Torch CPU (évite ~3 Go de wheels CUDA inutiles sur gfx1013)
+          ansible.builtin.command:
+            argv:
+              - "{{ bc250_s2s_home }}/.local/bin/uv"
+              - pip
+              - install
+              - --python
+              - "{{ bc250_s2s_venv }}/bin/python"
+              - "torch=={{ bc250_s2s_torch_version }}"
+              - "torchaudio=={{ bc250_s2s_torchaudio_version }}"
+              - --index-url
+              - https://download.pytorch.org/whl/cpu
+          register: bc250_s2s_torch_install
+          changed_when: "'Installed' in bc250_s2s_torch_install.stdout or 'Prepared' in bc250_s2s_torch_install.stdout"
+          when:
+            - not ansible_check_mode
+            - bc250_s2s_marker_copy.changed
+              or not bc250_s2s_venv_python.stat.exists
+
+        - name: Wheel CPU installé avant le paquet (le wheel PyPI est CUDA-only)
+          ansible.builtin.command:
+            argv:
+              - "{{ bc250_s2s_home }}/.local/bin/uv"
+              - pip
+              - install
+              - --python
+              - "{{ bc250_s2s_venv }}/bin/python"
+              - "{{ bc250_downloads_dir }}/{{ bc250_s2s_qwentts_wheel }}"
+          register: bc250_s2s_qwentts_install
+          changed_when: "'Installed' in bc250_s2s_qwentts_install.stdout"
+          when:
+            - not ansible_check_mode
+            - bc250_s2s_marker_copy.changed
+              or not bc250_s2s_venv_python.stat.exists
+
+        - name: Paquet speech-to-speech et backends épinglés
+          ansible.builtin.command:
+            argv:
+              - "{{ bc250_s2s_home }}/.local/bin/uv"
+              - pip
+              - install
+              - --python
+              - "{{ bc250_s2s_venv }}/bin/python"
+              - "speech-to-speech=={{ bc250_s2s_package_version }}"
+              - "faster-whisper=={{ bc250_s2s_faster_whisper_version }}"
+              - "kokoro=={{ bc250_s2s_kokoro_version }}"
+          register: bc250_s2s_pip_install
+          changed_when: "'Installed' in bc250_s2s_pip_install.stdout or 'Prepared' in bc250_s2s_pip_install.stdout"
+          when:
+            - not ansible_check_mode
+            - bc250_s2s_marker_copy.changed
+              or not bc250_s2s_venv_python.stat.exists
+      rescue:
+        - name: Restaurer l'ancien marqueur du serveur vocal (TASK-021)
+          ansible.builtin.copy:
+            dest: "{{ bc250_s2s_root }}/.bc250-s2s-installed"
+            content: "{{ bc250_s2s_marker_old.content | b64decode }}"
+            owner: root
+            group: root
+            mode: "0644"
+          when: bc250_s2s_marker_old_stat.stat.exists
+
+        - name: Supprimer le marqueur du serveur vocal (aucun avant l'install)
+          ansible.builtin.file:
+            path: "{{ bc250_s2s_root }}/.bc250-s2s-installed"
+            state: absent
+          when: not bc250_s2s_marker_old_stat.stat.exists
+
+        - name: Propage l'échec de l'installation du serveur vocal (marqueur restauré)
+          ansible.builtin.fail:
+            msg: >-
+              L'installation du serveur vocal a échoué ; l'ancien marqueur
+              .bc250-s2s-installed a été restauré (ou supprimé s'il
+              n'existait pas), donc relancer le play retente l'installation.
+              {{ ansible_failed_result.msg | default('') }}
 
     - name: Unité systemd du serveur vocal
       ansible.builtin.template:

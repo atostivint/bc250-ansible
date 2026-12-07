@@ -76,52 +76,95 @@
     # rend le `copy` changed, ce qui relance `uv pip install` — même quand le
     # marqueur et l'interpréteur du venv existent déjà (sinon le venv gardait
     # silencieusement l'ancienne version).
-    - name: Écrire le marqueur d'installation Clipstral (versions épinglées)
-      ansible.builtin.copy:
-        dest: "{{ bc250_clipstral_root }}/.bc250-clipstral-installed"
-        content: |
-          # Géré par Ansible (bc250_node/tasks/clipstral.yml) — ne pas éditer.
-          torch==2.9.1
-          torchvision==0.24.1
-          transformers==5.17.0
-          gguf==0.19.0
-          pillow==11.0.0
-          numpy==1.26.4
-          opencv-python-headless==4.11.0.86
-          fastapi==0.115.6
-          uvicorn==0.32.1
-          pydantic==2.10.3
-        owner: root
-        group: root
-        mode: "0644"
-      register: bc250_clipstral_marker_copy
-      when: not ansible_check_mode
+    #
+    # TASK-021 : écrire le marqueur AVANT l'install ouvre un trou — si
+    # `uv pip install` échoue, le marqueur porte déjà les nouveaux pins et un
+    # run suivant sauterait la réinstallation (marqueur inchangé + venv
+    # présent). Le `rescue` ci-dessous restaure l'ancien contenu du marqueur
+    # (ou le supprime s'il n'existait pas), puis propage l'échec : le play
+    # reste bruyant et le run suivant retente l'installation.
+    - name: Marqueur et dépendances Clipstral (rollback du marqueur en cas d'échec)
+      block:
+        - name: État de l'ancien marqueur Clipstral
+          ansible.builtin.stat:
+            path: "{{ bc250_clipstral_root }}/.bc250-clipstral-installed"
+          register: bc250_clipstral_marker_old_stat
 
-    - name: Dépendances CPU Clipstral (PyTorch + transformers + gguf + FastAPI)
-      ansible.builtin.command:
-        argv:
-          - "{{ bc250_s2s_home }}/.local/bin/uv"
-          - pip
-          - install
-          - --python
-          - "{{ bc250_clipstral_root }}/.venv/bin/python"
-          - --extra-index-url
-          - https://download.pytorch.org/whl/cpu
-          - "torch==2.9.1"
-          - "torchvision==0.24.1"
-          - "transformers==5.17.0"
-          - "gguf==0.19.0"
-          - "pillow==11.0.0"
-          - "numpy==1.26.4"
-          - "opencv-python-headless==4.11.0.86"
-          # Serveur HTTP : FastAPI sert /v1/embeddings, uvicorn le transporte,
-          # pydantic valide le payload. Ces trois-là étaient flottants : une
-          # montée de version cassait le venv sans prévenir.
-          - "fastapi==0.115.6"
-          - "uvicorn==0.32.1"
-          - "pydantic==2.10.3"
-      changed_when: false
-      when:
-        - not ansible_check_mode
-        - bc250_clipstral_marker_copy.changed
-          or not bc250_clipstral_venv_python.stat.exists
+        - name: Lire l'ancien marqueur Clipstral (rollback en cas d'échec)
+          ansible.builtin.slurp:
+            src: "{{ bc250_clipstral_root }}/.bc250-clipstral-installed"
+          register: bc250_clipstral_marker_old
+          when: bc250_clipstral_marker_old_stat.stat.exists
+
+        - name: Écrire le marqueur d'installation Clipstral (versions épinglées)
+          ansible.builtin.copy:
+            dest: "{{ bc250_clipstral_root }}/.bc250-clipstral-installed"
+            content: |
+              # Géré par Ansible (bc250_node/tasks/clipstral.yml) — ne pas éditer.
+              torch==2.9.1
+              torchvision==0.24.1
+              transformers==5.17.0
+              gguf==0.19.0
+              pillow==11.0.0
+              numpy==1.26.4
+              opencv-python-headless==4.11.0.86
+              fastapi==0.115.6
+              uvicorn==0.32.1
+              pydantic==2.10.3
+            owner: root
+            group: root
+            mode: "0644"
+          register: bc250_clipstral_marker_copy
+          when: not ansible_check_mode
+
+        - name: Dépendances CPU Clipstral (PyTorch + transformers + gguf + FastAPI)
+          ansible.builtin.command:
+            argv:
+              - "{{ bc250_s2s_home }}/.local/bin/uv"
+              - pip
+              - install
+              - --python
+              - "{{ bc250_clipstral_root }}/.venv/bin/python"
+              - --extra-index-url
+              - https://download.pytorch.org/whl/cpu
+              - "torch==2.9.1"
+              - "torchvision==0.24.1"
+              - "transformers==5.17.0"
+              - "gguf==0.19.0"
+              - "pillow==11.0.0"
+              - "numpy==1.26.4"
+              - "opencv-python-headless==4.11.0.86"
+              # Serveur HTTP : FastAPI sert /v1/embeddings, uvicorn le transporte,
+              # pydantic valide le payload. Ces trois-là étaient flottants : une
+              # montée de version cassait le venv sans prévenir.
+              - "fastapi==0.115.6"
+              - "uvicorn==0.32.1"
+              - "pydantic==2.10.3"
+          changed_when: false
+          when:
+            - not ansible_check_mode
+            - bc250_clipstral_marker_copy.changed
+              or not bc250_clipstral_venv_python.stat.exists
+      rescue:
+        - name: Restaurer l'ancien marqueur Clipstral (TASK-021)
+          ansible.builtin.copy:
+            dest: "{{ bc250_clipstral_root }}/.bc250-clipstral-installed"
+            content: "{{ bc250_clipstral_marker_old.content | b64decode }}"
+            owner: root
+            group: root
+            mode: "0644"
+          when: bc250_clipstral_marker_old_stat.stat.exists
+
+        - name: Supprimer le marqueur Clipstral (aucun avant l'install)
+          ansible.builtin.file:
+            path: "{{ bc250_clipstral_root }}/.bc250-clipstral-installed"
+            state: absent
+          when: not bc250_clipstral_marker_old_stat.stat.exists
+
+        - name: Propage l'échec de l'installation Clipstral (marqueur restauré)
+          ansible.builtin.fail:
+            msg: >-
+              L'installation des dépendances Clipstral a échoué ; l'ancien
+              marqueur .bc250-clipstral-installed a été restauré (ou supprimé
+              s'il n'existait pas), donc relancer le play retente
+              l'installation. {{ ansible_failed_result.msg | default('') }}
