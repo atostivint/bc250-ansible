@@ -190,7 +190,7 @@ class PresetsParModele(unittest.TestCase):
 
 
 class CorrectionsDeRevue(unittest.TestCase):
-    """Cinq défauts trouvés à la relecture du rôle (29/10/2026), verrouillés.
+    """Six défauts trouvés à la relecture du rôle (29/10 et 07/12/2026), verrouillés.
 
     Chacun a été reproduit avant d'être corrigé ; aucun n'était visible à
     `--syntax-check`.
@@ -231,6 +231,22 @@ class CorrectionsDeRevue(unittest.TestCase):
         inf = _lire(ROLE / "tasks/inference.yml")
         bloc = inf.split("Attendre que le serveur réponde")[1]
         self.assertNotIn("failed_when: false", bloc)
+
+    def test_budget_disque_ne_s_applique_qu_avec_le_tag_models(self):
+        # `preflight.yml` est importé avec `tags: [always]` : sans `when` sur la
+        # tâche, le budget du catalogue complet était exigé même en
+        # `--skip-tags models`, un run qui ne télécharge pourtant aucun poids —
+        # la carte (~52 Gio libres) ne passait jamais ce chemin rapide.
+        pre = _lire(ROLE / "tasks/preflight.yml")
+        bloc = pre.split("- name: Espace disque pour les modèles", 1)[1]
+        bloc = bloc.split("\n- name:", 1)[0]
+        whens = [l.strip() for l in bloc.splitlines() if l.strip().startswith("when:")]
+        self.assertTrue(whens, "la tâche « Espace disque pour les modèles » doit porter un when")
+        self.assertTrue(
+            any("ansible_skip_tags" in w and "'models'" in w for w in whens),
+            "le when doit référencer ansible_skip_tags et le tag models "
+            "(\"'models' not in ansible_skip_tags\")",
+        )
 
 
 class DurcissementDuRole(unittest.TestCase):
