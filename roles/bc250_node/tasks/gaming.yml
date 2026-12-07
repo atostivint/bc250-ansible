@@ -113,9 +113,37 @@
     group: root
     mode: "0644"
 
-- name: Le pilote déclare ses profils d'encodage
+# ── Vérification VA-API headless (TASK-029) ────────────────────────────────
+# Sans session graphique (SSH, console, apply distant) : vainfo s'adresse
+# directement au nœud DRM du GPU avec `--display drm --device`. Le numéro de
+# renderD* dépend de l'ordre d'énumération au boot : on détecte le nœud du GPU
+# AMD par son vendeur 0x1002 dans sysfs, comme preflight.yml le fait déjà pour
+# card*. Aucun nœud n'est supposé en dur.
+- name: Nœud render du GPU AMD (vendeur 0x1002, détecté)
   ansible.builtin.command:
-    cmd: vainfo
+    argv:
+      - bash
+      - -c
+      - >-
+        for r in /sys/class/drm/renderD*; do
+        if [ -r "$r/device/vendor" ] && [ "$(cat "$r/device/vendor")" = 0x1002 ];
+        then basename "$r"; break; fi; done
+  register: bc250_render_probe
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Nœud render retenu (détecté, pas supposé)
+  ansible.builtin.set_fact:
+    bc250_render_node: "{{ bc250_render_probe.stdout | trim }}"
+
+- name: Le pilote déclare ses profils d'encodage (VA-API headless)
+  # Reproductible en SSH, sans session graphique :
+  #   LIBVA_DRIVER_NAME=bc250 vainfo --display drm --device /dev/dri/renderD*
+  # La vérification est non interactive et non bloquante : `failed_when: false`
+  # (un vainfo en échec reste un diagnostic, pas un arrêt du play).
+  ansible.builtin.command:
+    cmd: vainfo --display drm --device /dev/dri/{{ bc250_render_node }}
   # `environment` est un mot-clé de TÂCHE. Niché sous `command:` il devient un
   # paramètre du module, qui le rejette (« Unsupported parameters ») ; avec
   # `failed_when: false`, la vérification ne vérifiait donc rien.
@@ -125,6 +153,7 @@
   register: bc250_vainfo
   changed_when: false
   failed_when: false
+  when: bc250_render_node | length > 0 and not ansible_check_mode
 
 - name: Diagnostic VA-API (sortie brute de vainfo)
   # Volontairement sans logique : trois expressions conditionnelles successives
@@ -132,3 +161,28 @@
   # paresseuse). On imprime la sortie, on la lit.
   ansible.builtin.debug:
     msg: "{{ bc250_vainfo.stdout | default('vainfo indisponible') }}"
+  when: bc250_render_node | length > 0 and not ansible_check_mode
+
+- name: Validation VA-API headless (pilote bc250 + profils exposés)
+  # Valide la présence du pilote bc250 ET des profils exposés (VAProfile) dans
+  # la sortie de vainfo. Non bloquant : un verdict ATTENTION se lit dans le
+  # rapport, il ne casse pas le play.
+  ansible.builtin.debug:
+    msg: >-
+      {% set out = bc250_vainfo.stdout | default('') %}
+      {% set profils = bc250_vainfo.stdout_lines | default([]) | select('search', 'VAProfile') | list %}
+      {% if 'bc250' in out and profils | length > 0 %}
+      OK — pilote bc250 chargé sur /dev/dri/{{ bc250_render_node }}, {{ profils | length }} profil(s) VAProfile exposé(s).
+      {% else %}
+      ATTENTION — vainfo (rc={{ bc250_vainfo.rc | default('n/a') }}) ne remonte ni le pilote bc250 ni de profil VAProfile : l'encodage matériel est indisponible (Sunshine/Steam Link retomberont en logiciel).
+      {% endif %}
+  when: bc250_render_node | length > 0 and not ansible_check_mode
+
+- name: Carte hors mode gaming — vérification VA-API sautée (non bloquant)
+  # Pas de nœud render AMD (vendeur 0x1002) : la carte n'expose pas de GPU en
+  # mode gaming, on le signale sans bloquer le play.
+  ansible.builtin.debug:
+    msg: >-
+      Aucun /sys/class/drm/renderD* avec vendeur 0x1002 : pas de nœud render AMD,
+      vérification VA-API headless sautée.
+  when: bc250_render_node | length == 0
