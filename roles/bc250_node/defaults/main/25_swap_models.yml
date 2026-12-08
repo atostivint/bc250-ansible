@@ -273,6 +273,14 @@ bc250_swap_models:
     kv_type: q8_0
     spec_ngram: true
 
+  - id: Cadence-9B-Q4_K_M
+    name: Cadence 9B (Q4_K_M)
+    file: Cadence-9B-Q4_K_M.gguf
+    ctx: 131072
+    parallel: 1
+    kv_type: q8_0
+    spec_ngram: true
+
   - id: Mellum2.1-12B-A2.5B-Thinking-Q4_K_M
     name: Mellum2.1 12B A2.5B Thinking (Q4_K_M)
     file: Mellum2.1-12B-A2.5B-Thinking-Q4_K_M.gguf

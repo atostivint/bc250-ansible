@@ -94,6 +94,17 @@ bc250_models:
     url: "https://huggingface.co/unsloth/Qwen3.5-9B-GGUF/resolve/main/Qwen3.5-9B-Q4_K_M.gguf"
     sha256: "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8"
     size_gib: 5.29
+  # Cadence-9B : finetune Qwen3.5-9B pour l'écriture naturelle (SFT + DPO sur
+  # des textes humains antérieurs à 2022). Même arch `qwen35` et même empreinte
+  # que le Qwen3.5-9B Q4_K_M : preset 131072 retenu, KV q8_0. Les GGUF viennent
+  # du dépôt communautaire Tehcnological/cadence-9b-GGUF (déposé le 08/12/2026) ;
+  # poids vérifiés par lfs.oid avant installation sur la carte. Le modèle est
+  # calibré avec `enable_thinking: false` (voir reasoning_defaults de la
+  # passerelle) — ce n'est PAS un modèle d'agent/tool-calling.
+  - name: "Cadence-9B-Q4_K_M.gguf"
+    url: "https://huggingface.co/Tehcnological/cadence-9b-GGUF/resolve/main/Cadence-9B-Q4_K_M.gguf"
+    sha256: "e203e0cf8cc2ff58cc52109c6f34926715215b145b2765c094077b361d30f0dc"
+    size_gib: 5.29
   - name: "Mellum2.1-12B-A2.5B-Thinking-Q4_K_M.gguf"
     url: "https://huggingface.co/JetBrains/Mellum2.1-12B-A2.5B-Thinking-GGUF/resolve/main/Mellum2.1-12B-A2.5B-Thinking-Q4_K_M.gguf"
     sha256: "ecc4d5b8107fc219e23c494b2d107552137637b6c6002ee713e0ba8af7fa2755"
