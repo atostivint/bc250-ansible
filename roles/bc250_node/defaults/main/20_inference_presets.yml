@@ -214,9 +214,13 @@ bc250_router_presets:
   # paramètres maintenue sur SSD. Les poids IQ1_S tiennent dans 16 Gio, mais
   # `MemAvailable` est descendu à 184 Mio pendant le banc : rester à 32k et
   # parallel 1, KV q4_0, table CPU. Ne pas monter le contexte sans nouvelle mesure.
+  # TASK-028 (banc live 08/12) : `ubatch-size: 512` sur ce bloc (et non sur le
+  # tronc commun `[*]` qui sert tous les modèles) — prefill mesuré 375,8 →
+  # 537,8 tok/s à 13 249 jetons, decode et mémoire inchangés.
   Qwen4-35B-A3B-UD-IQ1_S:
     c: 32768
     parallel: 1
+    ubatch-size: 512
     cache-type-k: q4_0
     cache-type-v: q4_0
     load-mode: mmap
@@ -224,9 +228,11 @@ bc250_router_presets:
     override-tensor: per_layer_token_embd=CPU
   # Variante Cyber : même base et même fenêtre, avec le LoRA rang 2 monté sur
   # le GGUF stock. L'ID public porte le vrai nom du modèle, pas un alias.
+  # Même ubatch 512 que le preset stock (TASK-028, mesuré sans régression).
   Qwen4-35B-A3B-Cyber-LoRA:
     c: 32768
     parallel: 1
+    ubatch-size: 512
     cache-type-k: q4_0
     cache-type-v: q4_0
     load-mode: mmap

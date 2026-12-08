@@ -605,7 +605,8 @@ class Qwen4Promotion32k(unittest.TestCase):
         self.assertEqual(str(entree["ctx"]), "32768")
         self.assertEqual(str(entree["parallel"]), "1")
         self.assertEqual(entree["kv_type"], "q4_0")
-        self.assertEqual(entree["ubatch"], "{{ bc250_chat_ubatch }}")
+        # TASK-028 : ubatch 512 (`bc250_fast_ubatch`), mesuré en prefill +43 %.
+        self.assertEqual(entree["ubatch"], "{{ bc250_fast_ubatch }}")
         # Le premier shard suffit : llama.cpp ouvre les suivants tout seul.
         self.assertEqual(entree["file"], "Qwen4-35B-A3B-UD-IQ1_S-00001-of-00002.gguf")
         self.assertEqual(
@@ -670,6 +671,64 @@ class Qwen4CyberLora(unittest.TestCase):
         self.assertIn(
             f"lora: /var/lib/bc250/models/{self.LORA}", self.defauts
         )
+
+
+class TASK028Qwen4BenchUb512(unittest.TestCase):
+    """TASK-028 — banc live Qwen4-35B-A3B du 08/12/2026 (b12977, 32k, KV q4_0).
+
+    Mesuré sur la BC-250 (prefill 13 249 jetons, 3 générations de 256 jetons) :
+    ubatch 512 = prefill 537,8 tok/s contre 375,8 à ubatch 128 (+43 %), decode
+    inchangé (61,7 vs 63,2 tok/s, dans le bruit), MemAvailable min 4,8 Gio
+    (contre 5,0 Gio). `--spec-type draft-mtp` (n-max 3 et 4) mesuré en
+    régression (52,5 / 43,3 tok/s decode) : le GGUF porte pourtant une tête
+    nextn, mais le coût du brouillon dépasse le gain sur gfx1013/Vulkan.
+    b13000 et b13077 (testés live, sha256 vérifié) : aucun gain significatif,
+    `bc250_llama_version` reste à b12977. `--slot-save-path` : sauvegarde OK
+    (162 Mo en 70 ms) mais pas de restauration mesurée au cold start →
+    `bc250_slot_save_path` reste vide.
+    """
+
+    QWEN4 = ("Qwen4-35B-A3B-UD-IQ1_S", "Qwen4-35B-A3B-Cyber-LoRA")
+
+    def setUp(self) -> None:
+        self.defauts = _lire_defauts()
+        self.swap = _lire(ROLE / "templates/llama-swap.yaml.j2")
+
+    def test_fast_ubatch_vaut_512(self):
+        self.assertIn("bc250_fast_ubatch: 512", self.defauts)
+
+    def test_ubatch_512_sur_les_deux_presets_swap_qwen4(self):
+        entrees = {e["id"]: e for e in _entrees_swap()}
+        for ident in self.QWEN4:
+            self.assertIn(ident, entrees)
+            self.assertEqual(
+                entrees[ident]["ubatch"], "{{ bc250_fast_ubatch }}", msg=ident
+            )
+
+    def test_ubatch_size_512_dans_les_presets_routeur_qwen4(self):
+        # Surcharge PAR MODÈLE : le tronc commun `[*]` reste à ubatch 128 pour
+        # ne pas changer les autres modèles du routeur natif sans mesure.
+        self.assertIn("  ubatch-size: 128\n", self.defauts)
+        for ident in self.QWEN4:
+            marqueur = f"  {ident}:\n"
+            self.assertIn(marqueur, self.defauts)
+            # Découpe au prochain bloc (ligne indentée de exactement 2 espaces).
+            bloc = re.split(r"\n  (?=\S)", self.defauts.split(marqueur)[1])[0]
+            self.assertIn("ubatch-size: 512", bloc, msg=ident)
+
+    def test_pas_de_draft_mtp_dans_les_presets(self):
+        self.assertNotIn("draft-mtp", self.defauts)
+        self.assertNotIn("draft-mtp", self.swap)
+
+    def test_slot_save_path_reste_desactive(self):
+        self.assertRegex(self.defauts, r'bc250_slot_save_path:\s*""')
+
+    def test_fix_task031_qwen2_5_vl_preserve(self):
+        entrees = {e["id"]: e for e in _entrees_swap()}
+        vl = entrees["Qwen2.5-VL-7B-Instruct-Q4_K_M"]
+        self.assertEqual(str(vl["ctx"]), "8192")
+        self.assertEqual(vl["kv_type"], "q4_0")
+        self.assertIn("GGML_VK_DISABLE_HOST_VISIBLE_VIDMEM", str(vl.get("env")))
 
 
 class EnvironnementHeriteParLlamaSwap(unittest.TestCase):

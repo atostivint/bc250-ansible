@@ -233,14 +233,18 @@ bc250_swap_models:
 
   # Qwen4-35B-A3B : MoE 35B / ~3,8B actifs + table PLE de 20B paramètres
   # maintenue sur SSD. Les poids IQ1_S tiennent dans 16 Gio, mais `MemAvailable`
-  # est descendu à 184 Mio pendant le banc : rester à 32k et parallel 1, KV
-  # q4_0, table CPU. Ne pas monter le contexte sans nouvelle mesure.
+  # est descendu à 184 Mio pendant le banc du 04/12 : rester à 32k et parallel 1,
+  # KV q4_0, table CPU. Ne pas monter le contexte sans nouvelle mesure.
+  # TASK-028 (banc live 08/12, b12977, 32k, prefill 13 249 jetons) : ubatch 512
+  # (`bc250_fast_ubatch`) porte le prefill de 375,8 à 537,8 tok/s (+43 %) sans
+  # régression de decode (61,7 vs 63,2 tok/s, dans le bruit) ni de mémoire
+  # (MemAvailable min 4,8 Gio contre 5,0 Gio à ubatch 128).
   - id: Qwen4-35B-A3B-UD-IQ1_S
     name: Qwen4-35B-A3B (IQ1_S, 32k, PLE sur SSD)
     file: Qwen4-35B-A3B-UD-IQ1_S-00001-of-00002.gguf
     ctx: 32768
     parallel: 1
-    ubatch: "{{ bc250_chat_ubatch }}"
+    ubatch: "{{ bc250_fast_ubatch }}"
     kv_type: q4_0
     spec_ngram: true
     extra_args:
@@ -252,12 +256,14 @@ bc250_swap_models:
   # stock, plus le LoRA de 74 Mo. Banc jetable : médiane 50,0 tok/s sur 3×256
   # jetons, tool call/JSON/français valides, MemAvailable min 374 Mio.
   # ID réel, pas un alias : le client doit choisir explicitement la variante.
+  # TASK-028 : même ubatch 512 que le preset stock (même base) — mesuré à
+  # 529,9 tok/s de prefill et MemAvailable min 4 750 Mio, sans régression.
   - id: Qwen4-35B-A3B-Cyber-LoRA
     name: Qwen4-35B-A3B Cyber (LoRA, 32k, PLE sur SSD)
     file: Qwen4-35B-A3B-UD-IQ1_S-00001-of-00002.gguf
     ctx: 32768
     parallel: 1
-    ubatch: "{{ bc250_chat_ubatch }}"
+    ubatch: "{{ bc250_fast_ubatch }}"
     kv_type: q4_0
     spec_ngram: true
     extra_args:
