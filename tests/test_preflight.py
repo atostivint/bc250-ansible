@@ -1,7 +1,7 @@
 """Pré-vol BC-250 : le budget disque ne compte que les poids ABSENTS (TASK-027).
 
 `roles/bc250_node/tasks/preflight.yml` exigeait `bc250_required_free_gib` —
-catalogue complet + marge, soit 316 Gio (46 entrées pour 275,76 Gio + 40 Gio
+catalogue complet + marge, soit 322 Gio (48 entrées pour 281,12 Gio + 40 Gio
 de marge) — dès que le tag `models` est dans le périmètre, même quand la carte
 a déjà les poids : `get_url` (tasks/models.yml) les skippe pourtant via SHA256.
 La carte n'a que ~52,6 Gio libres sur /var → `--tags models` bloqué alors que
@@ -127,13 +127,13 @@ class BudgetDisquePreflight(unittest.TestCase):
         self.assertNotIn("bc250_models_total_gib }} Gio de poids déclarés", bloc)
 
     def test_calcul_du_budget_sur_la_carte(self):
-        # Le scénario chiffré du constat : 46 entrées, 275,76 Gio déclarés,
-        # plafond + marge = 316 Gio, bien au-delà des ~52,6 Gio libres de /var.
+        # Le scénario chiffré du constat : 48 entrées, 281,12 Gio déclarés,
+        # plafond + marge = 322 Gio, bien au-delà des ~52,6 Gio libres de /var.
         total = sum(t for _, t in self.catalogue)
         marge = _marge_gib(self.defauts)
-        self.assertEqual(len(self.catalogue), 46)
-        self.assertAlmostEqual(total, 275.76, places=2)
-        self.assertEqual(math.ceil(total + marge), 316)
+        self.assertEqual(len(self.catalogue), 48)
+        self.assertAlmostEqual(total, 281.12, places=2)
+        self.assertEqual(math.ceil(total + marge), 322)
         self.assertGreater(math.ceil(total + marge), LIBRES_CARTE_GIB)
         # Correctif : tous les poids déjà présents → il ne reste que la marge,
         # et 40 Gio passent dans les 52,6 Gio libres → `--tags models` débloqué.
@@ -143,7 +143,7 @@ class BudgetDisquePreflight(unittest.TestCase):
         gros = sorted(self.catalogue, key=lambda e: -e[1])[:3]
         requis = math.ceil(sum(t for _, t in gros) + marge)
         self.assertEqual(requis, math.ceil(12.70 + 12.02 + 11.28 + marge))
-        self.assertLess(requis, 316)
+        self.assertLess(requis, 322)
 
     def test_defaults_documentent_le_plafond_et_la_marge(self):
         # `60_extensions.yml` garde la marge et le plafond (catalogue complet),

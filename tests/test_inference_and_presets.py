@@ -511,6 +511,65 @@ class InklingEtArchitecturesExotiques(unittest.TestCase):
             self.assertIn(garde, self.swap)
 
 
+class TASK031Qwen2_5VlCrashSpawn(unittest.TestCase):
+    """TASK-031 : Qwen2.5-VL-7B ne doit plus crasher au spawn (OOM-killer).
+
+    Le 2026-12-08, tout POST sur ce modèle répondait 500 « upstream command
+    exited prematurely » en 0,27 s : le fils llama-server était tué par
+    l'OOM-killer noyau au démarrage (7,8 Go de RAM hôte contre ~6 Go de
+    poids+mmproj, sans compter le KV 32k q8_0 ~1,9 Go). Le gabarit rend
+    `env KEY=value` en préfixe de la commande : la variable
+    `GGML_VK_DISABLE_HOST_VISIBLE_VIDMEM` force les tenseurs en VRAM
+    device-local au lieu de la mémoire hôte visible (RAM système).
+    """
+
+    def setUp(self) -> None:
+        self.defauts = _lire_defauts()
+        self.swap = _lire(ROLE / "templates/llama-swap.yaml.j2")
+
+    def test_qwen2_5_vl_budget_memoire_et_env_vulkan(self):
+        entrees = {e["id"]: e for e in _entrees_swap()}
+        self.assertIn("Qwen2.5-VL-7B-Instruct-Q4_K_M", entrees)
+        entree = entrees["Qwen2.5-VL-7B-Instruct-Q4_K_M"]
+        # Projecteur présent ET câblé dans le catalogue (sinon le GGUF se
+        # charge en texte seul, ou pire : chemin invalide = crash au spawn).
+        self.assertEqual(entree["mmproj"], "mmproj-Qwen2.5-VL-7B-Instruct-f16.gguf")
+        catalogue = self.defauts.split("\nbc250_models:")[1]
+        self.assertIn('name: "Qwen2.5-VL-7B-Instruct-Q4_K_M.gguf"', catalogue)
+        self.assertIn('name: "mmproj-Qwen2.5-VL-7B-Instruct-f16.gguf"', catalogue)
+        # Garde Vulkan : mémoire hôte visible désactivée, comme Inkling.
+        self.assertEqual(
+            entree["env"], {"GGML_VK_DISABLE_HOST_VISIBLE_VIDMEM": "1"}
+        )
+        # Budget mémoire : 8k de contexte max pour un modèle vision (une
+        # image ~768 px = ~616 tokens mesurés) et KV q4_0, pour laisser de
+        # la marge RAM à l'hôte (7,8 Go) au spawn comme en inférence.
+        self.assertLessEqual(int(entree["ctx"]), 8192)
+        self.assertEqual(entree["kv_type"], "q4_0")
+        # Le gabarit doit rendre ce env en préfixe de la commande du modèle.
+        self.assertIn("{% if m.env is defined %}env", self.swap)
+        self.assertIn("{% for kv in m.env | dict2items %}", self.swap)
+
+    def test_tous_les_modeles_mmproj_ont_leur_projecteur_au_catalogue(self):
+        # Non-régression généralisée : toute entrée `mmproj` référence un
+        # fichier listé dans `10_models_catalog.yml` (téléchargé avec le
+        # tag `models`), sinon llama-swap liste un modèle qui crashe au
+        # spawn avec un chemin invalide.
+        catalogue = self.defauts.split("\nbc250_models:")[1]
+        vision = [
+            e
+            for e in _entrees_swap()
+            if e.get("mmproj") and "{{" not in str(e["mmproj"])
+        ]
+        self.assertGreaterEqual(len(vision), 3, "modèles vision attendus")
+        for entree in vision:
+            self.assertIn(
+                f'name: "{entree["mmproj"]}"',
+                catalogue,
+                msg=f'{entree["id"]} : mmproj {entree["mmproj"]} absent du catalogue',
+            )
+
+
 class Qwen4Promotion32k(unittest.TestCase):
     """Qwen4-35B-A3B IQ1_S servi à 32k avec la table PLE sur SSD."""
 

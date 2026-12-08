@@ -187,14 +187,32 @@ bc250_swap_models:
     spec_ngram: true
 
   # Vision : premier GGUF multimodal du nœud (projecteur `mmproj`).
+  # TASK-031 (2026-12-08) : crash 500 « upstream command exited prematurely »
+  # en 0,27 s — le fils llama-server était tué par l'OOM-killer noyau au spawn
+  # (journal : « Out of memory: Killed process llama-server total-vm:7043416kB
+  # » dans le cgroup llama-swap.service). L'hôte n'a que 7,8 Go de RAM
+  # (16 Go − 8 Go de carve-out VRAM) et ce modèle cumule 4,68 Go de poids +
+  # 1,35 Go de mmproj f16 + un KV de 32k q8_0 (~1,9 Go) : dès qu'un autre
+  # consommateur est résident (chat 4B persistant ttl 0, bench Qwen4-35B,
+  # cache de boot), le spawn dépasse la RAM et le fils est tué avant même
+  # de charger le modèle. Deux correctifs :
+  #  - `GGML_VK_DISABLE_HOST_VISIBLE_VIDMEM=1` : sans lui, le pilote Vulkan
+  #    réserve de la mémoire HÔTE visible (RAM système) pour les tenseurs ;
+  #    avec, ils vont en VRAM device-local (carve-out 8 Go) — même garde
+  #    que les entrées Inkling ci-dessous.
+  #  - ctx 32768 → 8192 et KV q4_0 : une image de meme fait ~600-1500 tokens
+  #    (mesuré : 616 tokens à 768 px), 8k suffisent largement ; le KV passe
+  #    de ~1,9 Go à ~0,25 Go.
   - id: Qwen2.5-VL-7B-Instruct-Q4_K_M
     name: Qwen2.5-VL-7B-Instruct (Q4_K_M + mmproj)
     file: Qwen2.5-VL-7B-Instruct-Q4_K_M.gguf
     mmproj: mmproj-Qwen2.5-VL-7B-Instruct-f16.gguf
-    ctx: 32768
+    ctx: 8192
     parallel: 1
-    kv_type: q8_0
+    kv_type: q4_0
     spec_ngram: true
+    env:
+      GGML_VK_DISABLE_HOST_VISIBLE_VIDMEM: 1
 
   - id: Qwen3.6-35B-A3B-UD-IQ2_XXS
     name: Qwen3.6-35B-A3B (IQ2_XXS)
