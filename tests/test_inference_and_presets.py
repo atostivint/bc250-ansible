@@ -574,6 +574,45 @@ class Qwen4Promotion32k(unittest.TestCase):
         self.assertIn("  Qwen4-35B-A3B-UD-IQ1_S:\n    c: 32768\n", self.defauts)
 
 
+class Qwen4CyberLora(unittest.TestCase):
+    """Variante Cyber servie par LoRA sur les poids Qwen4 IQ1_S du stock."""
+
+    LORA = "Qwen4-35B-A3B-Cyber-LoRA.gguf"
+    OID = "db31a6e7ae257a6ccc723ed8599ffc2ce14f911f6a0a871afd9277d6d7892533"
+    ID = "Qwen4-35B-A3B-Cyber-LoRA"
+
+    def setUp(self) -> None:
+        self.defauts = _lire_defauts()
+
+    def test_lora_catalogue_avec_son_oid(self):
+        self.assertIn(f'name: "{self.LORA}"', self.defauts)
+        self.assertIn(f'sha256: "{self.OID}"', self.defauts)
+
+    def test_preset_llama_swap_reste_sur_la_base_stock(self):
+        entrees = {e["id"]: e for e in _entrees_swap()}
+        self.assertIn(self.ID, entrees)
+        entree = entrees[self.ID]
+        self.assertEqual(
+            entree["file"], "Qwen4-35B-A3B-UD-IQ1_S-00001-of-00002.gguf"
+        )
+        self.assertEqual(str(entree["ctx"]), "32768")
+        self.assertEqual(str(entree["parallel"]), "1")
+        self.assertEqual(entree["kv_type"], "q4_0")
+        self.assertIn(
+            f"--lora /var/lib/bc250/models/{self.LORA}", entree["extra_args"]
+        )
+        for flag in ("--load-mode mmap", "--lazy-mode on",
+                     "--override-tensor per_layer_token_embd=CPU"):
+            self.assertIn(flag, entree["extra_args"])
+        self.assertIn("Qwen4-35B-A3B-UD-IQ1_S", entrees)
+
+    def test_preset_routeur_natif_porte_le_lora(self):
+        self.assertIn(f"  {self.ID}:\n    c: 32768\n", self.defauts)
+        self.assertIn(
+            f"lora: /var/lib/bc250/models/{self.LORA}", self.defauts
+        )
+
+
 class EnvironnementHeriteParLlamaSwap(unittest.TestCase):
     """L'unité llama-swap doit lire le MÊME fichier d'environnement.
 

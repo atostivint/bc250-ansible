@@ -230,6 +230,24 @@ bc250_swap_models:
       - "--lazy-mode on"
       - "--override-tensor per_layer_token_embd=CPU"
 
+  # Cyber LoRA (08/12/2026) : même base IQ1_S et mêmes soutes que le preset
+  # stock, plus le LoRA de 74 Mo. Banc jetable : médiane 50,0 tok/s sur 3×256
+  # jetons, tool call/JSON/français valides, MemAvailable min 374 Mio.
+  # ID réel, pas un alias : le client doit choisir explicitement la variante.
+  - id: Qwen4-35B-A3B-Cyber-LoRA
+    name: Qwen4-35B-A3B Cyber (LoRA, 32k, PLE sur SSD)
+    file: Qwen4-35B-A3B-UD-IQ1_S-00001-of-00002.gguf
+    ctx: 32768
+    parallel: 1
+    ubatch: "{{ bc250_chat_ubatch }}"
+    kv_type: q4_0
+    spec_ngram: true
+    extra_args:
+      - "--load-mode mmap"
+      - "--lazy-mode on"
+      - "--override-tensor per_layer_token_embd=CPU"
+      - "--lora /var/lib/bc250/models/Qwen4-35B-A3B-Cyber-LoRA.gguf"
+
   # 4B à 131 072 : ~2,5 Gio de poids, donc deux slots de 65 536 sans coût KV
   # supplémentaire — le meilleur candidat au parallélisme du catalogue.
   - id: Spark-X2.6-4B-Q4_K_M

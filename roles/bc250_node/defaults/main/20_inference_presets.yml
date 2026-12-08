@@ -222,6 +222,17 @@ bc250_router_presets:
     load-mode: mmap
     lazy-mode: "on"
     override-tensor: per_layer_token_embd=CPU
+  # Variante Cyber : même base et même fenêtre, avec le LoRA rang 2 monté sur
+  # le GGUF stock. L'ID public porte le vrai nom du modèle, pas un alias.
+  Qwen4-35B-A3B-Cyber-LoRA:
+    c: 32768
+    parallel: 1
+    cache-type-k: q4_0
+    cache-type-v: q4_0
+    load-mode: mmap
+    lazy-mode: "on"
+    override-tensor: per_layer_token_embd=CPU
+    lora: /var/lib/bc250/models/Qwen4-35B-A3B-Cyber-LoRA.gguf
 
 # Arguments qui désignent la cible du serveur selon le mode. En routeur, les
 # instances héritent des autres arguments (ngl, jinja) et de l'environnement :

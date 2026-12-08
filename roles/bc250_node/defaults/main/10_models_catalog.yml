@@ -322,4 +322,17 @@ bc250_models:
     url: "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/main/UD-IQ1_S/Qwen4-35B-A3B-UD-IQ1_S-00002-of-00002.gguf"
     sha256: "419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4"
     size_gib: 10.73
+  # Qwen4-35B-A3B-Cyber LoRA (08/12/2026) : 168 tenseurs, rang 2, appliqués au
+  # GGUF stock above. Les builds GGUF standalone du dépôt vont de 26,6 à 55,2
+  # GiB et ne tiennent pas sur la carte : seul le LoRA est téléchargé.
+  # Les 84 cibles existent dans le base IQ1_S et le binaire b12977 sait appliquer
+  # un LoRA aux experts MoE. Banc jetable 08/12 à 32k : 51,1 / 50,0 / 41,8
+  # tok/s (médiane 50,0), tool call, JSON strict et français valides,
+  # MemAvailable minimal 374 Mio (même ordre que le preset stock, qui est
+  # mesuré à 184 Mio dans les conditions les plus serrées). Réponse à une sonde
+  # de sécurité en laboratoire autorisé sans refus : l'adaptateur est actif.
+  - name: "Qwen4-35B-A3B-Cyber-LoRA.gguf"
+    url: "https://huggingface.co/sergiogmn/Qwen4-35B-A3B-Cyber-GGUF/resolve/main/Qwen4-35B-A3B-Cyber-LoRA.gguf"
+    sha256: "db31a6e7ae257a6ccc723ed8599ffc2ce14f911f6a0a871afd9277d6d7892533"
+    size_gib: 0.07
 bc250_download_models: true
