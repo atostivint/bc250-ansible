@@ -151,6 +151,16 @@ bc250_router_presets:
     parallel: 1
     cache-type-k: q4_0
     cache-type-v: q4_0
+  # Nanbeige4.3-3B Q6_K (09/12/2026) : aligné sur le preset llama-swap mesuré.
+  # Le chat template active le raisonnement par défaut : ni `chat_template_disable`
+  # côté passerelle, ni `enable_thinking=false` dans ce gabarit.
+  Nanbeige4.3-3B-Q6_K:
+    c: 32768
+    parallel: 1
+    ubatch-size: 128
+    ctx-checkpoints: 0
+    cache-type-k: q5_1
+    cache-type-v: q5_1
   # Mellum2 12B-A2.5B : modèle de CODE du nœud (JetBrains). Contexte natif
   # 131 072 comme gpt-oss, mais 11,3 Go au lieu de 12,7
   # (poids 7,52 Gio) et le meilleur prefill du catalogue (508 tok/s agrégés).

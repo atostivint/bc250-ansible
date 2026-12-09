@@ -473,6 +473,9 @@ class InklingEtArchitecturesExotiques(unittest.TestCase):
         # RNN pur : pas de KV par token à réutiliser, donc pas de cache-reuse,
         # mais son slot reste sauvegardable.
         embeddings = {"Qwen3-Embedding-4B-Q4_K_M", "bge-m3-q8_0"}
+        # Exception mesurée le 09/12/2026 : le cache de prompt 256 en plus du
+        # KV q5_1 de 44 couches logiques a fait OOM-killer llama-server.
+        sans_cache_reuse = {"Nanbeige4.3-3B-Q6_K"}
         regardes = 0
         for entree in entrees:
             for cle in ("id", "name", "file", "ctx", "parallel"):
@@ -491,6 +494,9 @@ class InklingEtArchitecturesExotiques(unittest.TestCase):
             regardes += 1
             self.assertTrue(_actif(entree, "slot_save"), msg=str(entree["id"]))
             if str(entree["id"]).startswith("rwkv7-"):
+                self.assertFalse(_actif(entree, "cache_reuse"), msg=str(entree["id"]))
+                continue
+            if str(entree["id"]) in sans_cache_reuse:
                 self.assertFalse(_actif(entree, "cache_reuse"), msg=str(entree["id"]))
                 continue
             self.assertTrue(_actif(entree, "cache_reuse"), msg=str(entree["id"]))
@@ -842,6 +848,9 @@ SANS_NGRAM = frozenset(
         "bge-m3-q8_0",
         "LightOnOCR-3-4B-Q4_K_M",
         "BitNet-b1.58-2B-4T-i2_s",
+        # 09/12/2026 : avec --cache-reuse 256 + ngram, une génération de 2048
+        # jetons a OOM-killé llama-server sur le split 8 Gio de la carte.
+        "Nanbeige4.3-3B-Q6_K",
     }
 )
 

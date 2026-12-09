@@ -32,6 +32,21 @@ bc250_models:
     url: "https://huggingface.co/bartowski/Nanbeige_Nanbeige4.2-3B-GGUF/resolve/main/Nanbeige_Nanbeige4.2-3B-Q4_K_M.gguf"
     sha256: "b92d2e35c9876b0c4bc671996360204f4149d0546c23d5954d5eb3b106c81f24"
     size_gib: 2.5
+  # Nanbeige4.3-3B : GGUF OFFICIEL (Nanbeige/Nanbeige4.3-3B-GGUF), même arch
+  # `nanbeige` que 4.2 (22 couches physiques × num_loops=2 = 44 passes logiques,
+  # 8 têtes KV, head_dim 128, natif 524288). Le Q6_K est le quant recommandé par
+  # la carte du modèle, QAT avec KV quantifié q8_0/q5_1 — garder q5_1 des deux
+  # côtés sur la BC-250 pour préserver la qualité et rester dans la RAM.
+  # Mesuré le 09/12/2026 sur la carte, ctx 32768, parallel 1, KV q5_1,
+  # ubatch 128, -ctxcp 0, flash-attn, b12977 : chargement 3,7 s, 44,9 tok/s en
+  # génération avec raisonnement ACTIVÉ (6 477 caractères de reasoning_content
+  # puis réponse française, finish_reason stop), tool_calls XML valides,
+  # MemAvailable ~5,6 Gio après chargement. Le raisonnement peut dépasser
+  # 512 jetons : `content` vide et finish_reason=length sous cette limite.
+  - name: "Nanbeige4.3-3B-Q6_K.gguf"
+    url: "https://huggingface.co/Nanbeige/Nanbeige4.3-3B-GGUF/resolve/main/Nanbeige4.3-3B-Q6_K.gguf"
+    sha256: "5d89fb9600b8ffa82a5291f13b5f1f7f6a3ff38d1c6158668621fbbff4bfca1c"
+    size_gib: 3.47
   # TwIL-8B : Granite 4.2 8B post-entraîné (SFT + GRPO) pour maths/code/
   # instruction, arch GGUF `granite` implémentée dans le binaire b12020 épinglé.
   # Mesuré sur la carte le 05/11/2026 (Q4_K_M « balanced », ctx 32k, KV q8_0,

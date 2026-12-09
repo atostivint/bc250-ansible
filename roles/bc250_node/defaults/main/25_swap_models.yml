@@ -156,6 +156,24 @@ bc250_swap_models:
     kv_type: q8_0
     spec_ngram: true
 
+  # 4.3 (09/12/2026) : le thinking est ACTIVÉ par défaut dans son chat template
+  # Jinja — ne PAS ajouter cet id à `reasoning_defaults.chat_template_disable`
+  # de la passerelle. KV q5_1 des deux côtés : cible QAT du Q6_K officiel et
+  # 2,06 Gio à 32k contre 2,92 en q8_0 (44 couches logiques, split 8 Gio).
+  # parallel 1 : une fenêtre entière pour un agent qui raisonne.
+  - id: Nanbeige4.3-3B-Q6_K
+    name: Nanbeige4.3-3B (Q6_K, thinking)
+    file: Nanbeige4.3-3B-Q6_K.gguf
+    ctx: 32768
+    parallel: 1
+    ubatch: "{{ bc250_chat_ubatch }}"
+    ctx_checkpoints: "{{ bc250_chat_ctx_checkpoints }}"
+    kv_type: q5_1
+    # `--cache-reuse 256` + ngram ont fait OOM-kill llama-server sur une
+    # génération de 2048 jetons (split 8 Gio, 09/12/2026) : retirés.
+    cache_reuse: false
+    spec_ngram: false
+
   # 2026-12-05 : parallel 2 (2 slots de 32k avec ctx 65536). Le KV total ne
   # change pas : llama.cpp divise ctx par le nombre de slots. Hindsight envoie
   # jusqu'à 8 appels de fond vers une passerelle qui n'admettait qu'un appel
