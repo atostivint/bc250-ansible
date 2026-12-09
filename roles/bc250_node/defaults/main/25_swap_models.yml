@@ -240,6 +240,20 @@ bc250_swap_models:
     kv_type: q8_0
     spec_ngram: true
 
+  # Variante Distill (09/12/2026) : même base et même fenêtre que le preset
+  # Qwen3.6 stock, plus le LoRA de 41 Mo. Objectif : moins de jetons sur le
+  # code et les outils, pas le débit brut. ID distinct, sans alias.
+  - id: Qwen3.6-35B-A3B-Distill-LoRA
+    name: Qwen3.6-35B-A3B Distill (LoRA)
+    file: Qwen3.6-35B-A3B-UD-IQ2_XXS.gguf
+    ctx: 131072
+    parallel: 1
+    ubatch: "{{ bc250_fast_ubatch }}"
+    kv_type: q8_0
+    spec_ngram: true
+    extra_args:
+      - "--lora /var/lib/bc250/models/lododo-Distill-v1.0-lora-f16.gguf"
+
   - id: Qwen3.8-27B-GSQ-RCO-IQ2_S
     name: Qwen3.8-27B GSQ-RCO (IQ2_S, 64k)
     file: Qwen3.8-27B-GSQ-RCO-IQ2_S.gguf

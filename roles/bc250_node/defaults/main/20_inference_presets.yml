@@ -198,6 +198,13 @@ bc250_router_presets:
   Qwen3.6-35B-A3B-UD-IQ2_XXS:
     c: 131072
     parallel: 1
+  Qwen3.6-35B-A3B-Distill-LoRA:
+    c: 131072
+    parallel: 1
+    ubatch-size: 512
+    cache-type-k: q8_0
+    cache-type-v: q8_0
+    lora: /var/lib/bc250/models/lododo-Distill-v1.0-lora-f16.gguf
   Ornith-1.5-35B-A3B-IQ2_S:
     c: 49152
     parallel: 1

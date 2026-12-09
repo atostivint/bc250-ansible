@@ -173,6 +173,14 @@ bc250_models:
     url: "https://huggingface.co/unsloth/Qwen3.6-35B-A3B-GGUF/resolve/main/Qwen3.6-35B-A3B-UD-IQ2_XXS.gguf"
     sha256: "2e8f5f705355c56311432d0a8a5d14a696dbb7e4b197d05c75ba805fc1857bef"
     size_gib: 10.02
+  # LoRA Distill v1.0 (09/12/2026) : 290 paires, toutes présentes dans la base
+  # non-MTP servie. Banc à 32k : débit brut 72,9 contre 97,0 tok/s pour le
+  # contrôle, mais 56 % de jetons en moins sur la boucle d'outils et 62 % sur
+  # le code, avec un temps total 17,9 s contre 24,3 s. Rejoué deux fois.
+  - name: "lododo-Distill-v1.0-lora-f16.gguf"
+    url: "https://huggingface.co/lododoai/Qwen3.6-35B-A3B-Distill-Qwen3.8-27B-GGUF-lora/resolve/main/lododo-Distill-v1.0-lora-f16.gguf"
+    sha256: "0deeac43ea7c5bb55027942296844b187c6a6d60a6fe6753a73cd75961143720"
+    size_gib: 0.04
   # Ornith-1.5-35B-A3B : 27/36, la meilleure config MONO-CARTE en tâches dures.
   - name: "Ornith-1.5-35B-A3B-IQ2_S.gguf"
     url: "https://huggingface.co/bartowski/Ornith-1.5-35B-A3B-GGUF/resolve/main/Ornith-1.5-35B-A3B-IQ2_S.gguf"

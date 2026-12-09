@@ -769,6 +769,31 @@ class Qwen4LorasBanc09(unittest.TestCase):
         self.assertIn(marc, self.defauts)
 
 
+class Qwen36DistillLora(unittest.TestCase):
+    """LoRA Distill retenu le 09/12/2026 sur la base Qwen3.6 IQ2_XXS."""
+
+    ID = 'Qwen3.6-35B-A3B-Distill-LoRA'
+    FICHIER = 'lododo-Distill-v1.0-lora-f16.gguf'
+    OID = '0deeac43ea7c5bb55027942296844b187c6a6d60a6fe6753a73cd75961143720'
+
+    def setUp(self) -> None:
+        self.defauts = _lire_defauts()
+
+    def test_catalogue_avec_oid(self):
+        self.assertIn(f'name: "{self.FICHIER}"', self.defauts)
+        self.assertIn(f'sha256: "{self.OID}"', self.defauts)
+
+    def test_preset_llama_swap_et_natif(self):
+        entrees = {e['id']: e for e in _entrees_swap()}
+        self.assertIn(self.ID, entrees)
+        e = entrees[self.ID]
+        self.assertEqual(e['file'], 'Qwen3.6-35B-A3B-UD-IQ2_XXS.gguf')
+        self.assertEqual(str(e['ctx']), '131072')
+        self.assertEqual(e['kv_type'], 'q8_0')
+        self.assertIn(f'--lora /var/lib/bc250/models/{self.FICHIER}', e['extra_args'])
+        self.assertIn(f'  {self.ID}:\n    c: 131072\n', self.defauts)
+
+
 class EnvironnementHeriteParLlamaSwap(unittest.TestCase):
     """L'unité llama-swap doit lire le MÊME fichier d'environnement.
 
