@@ -313,7 +313,7 @@
         return_content: true
         # apiKeys actif => /v1/models exige la clé, comme toute l'apiChain.
         headers: >-
-          {{ {'Authorization': 'Bearer ' ~ (bc250_swap_api_key_raw.content | b64decode | trim)}
+          {{ {'Authorization': 'Bearer ' ~ ((bc250_swap_api_key_raw.content | b64decode).splitlines()[0] | trim)}
              if (bc250_api_key_enabled | bool and bc250_swap_api_key_raw.content is defined) else {} }}
       register: bc250_audio_models
       retries: 12
