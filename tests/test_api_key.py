@@ -61,6 +61,12 @@ class CleApiRouteurLlamaSwap(unittest.TestCase):
         self.assertIn('- "{{ bc250_llama_swap_api_key }}"', self.swap)
         self.assertNotRegex(self.swap, r'-\s*"[0-9a-f]{32,}"')
 
+    def test_plusieurs_cles_client_sont_acceptees(self):
+        # La passerelle a une clé par client : llama-swap doit toutes les
+        # accepter, sinon seul un client peut parler au port 8080.
+        self.assertIn("{% for cle in bc250_llama_swap_api_keys %}", self.swap)
+        self.assertIn("bc250_llama_swap_api_keys:", self.audio)
+
     def test_audio_lit_la_cle_sans_log_avant_le_gabarit(self):
         bloc = self.audio.split("Clé d'API lue pour le routeur llama-swap")[1]
         bloc = bloc.split("- name:")[0]

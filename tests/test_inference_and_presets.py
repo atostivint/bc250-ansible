@@ -694,7 +694,8 @@ class TASK028Qwen4BenchUb512(unittest.TestCase):
     `bc250_slot_save_path` reste vide.
     """
 
-    QWEN4 = ("Qwen4-35B-A3B-UD-IQ1_S", "Qwen4-35B-A3B-Cyber-LoRA")
+    QWEN4 = ("Qwen4-35B-A3B-UD-IQ1_S", "Qwen4-35B-A3B-Cyber-LoRA",
+             "Qwen4-35B-A3B-Hermes-Concise-LoRA", "Qwen4-35B-A3B-OMP-v3-LoRA")
 
     def setUp(self) -> None:
         self.defauts = _lire_defauts()
@@ -733,8 +734,39 @@ class TASK028Qwen4BenchUb512(unittest.TestCase):
         entrees = {e["id"]: e for e in _entrees_swap()}
         vl = entrees["Qwen2.5-VL-7B-Instruct-Q4_K_M"]
         self.assertEqual(str(vl["ctx"]), "8192")
-        self.assertEqual(vl["kv_type"], "q4_0")
+        self.assertEqual(str(vl["kv_type"]), "q4_0")
         self.assertIn("GGML_VK_DISABLE_HOST_VISIBLE_VIDMEM", str(vl.get("env")))
+
+
+class Qwen4LorasBanc09(unittest.TestCase):
+    """Deux LoRA retenus le 09/12/2026 après banc de débit et de tâches."""
+
+    ATTACHEES = {
+        "Qwen4-35B-A3B-Hermes-Concise-LoRA": "Qwen4-35B-A3B-Pi-Hermes-Concise-LoRA-f16.gguf",
+        "Qwen4-35B-A3B-OMP-v3-LoRA": "Qwen4-35B-A3B-omp-v3-lora-f16.gguf",
+    }
+
+    def setUp(self) -> None:
+        self.defauts = _lire_defauts()
+
+    def test_catalogue_avec_les_oid_du_banc(self):
+        for oid in (
+            "7c06997ce80fd4307ad54e1db1754282bf8e58aab2843725b64f637458e39ed8",
+            "be8617a284b66a6ffbc9ddb370505af55902d5b25a7fd860abfdbda21024de16",
+        ):
+            self.assertIn(f'sha256: "{oid}"', self.defauts)
+
+    def test_presets_llama_swap_pointent_la_base_stock(self):
+        entrees = {e["id"]: e for e in _entrees_swap()}
+        for ident, fichier in self.ATTACHEES.items():
+            self.assertIn(ident, entrees)
+            e = entrees[ident]
+            self.assertEqual(e["file"], "Qwen4-35B-A3B-UD-IQ1_S-00001-of-00002.gguf")
+            self.assertEqual(str(e["ctx"]), "32768")
+            self.assertEqual(e["kv_type"], "q4_0")
+            self.assertIn(f"--lora /var/lib/bc250/models/{fichier}", e["extra_args"])
+        marc = f"  Qwen4-35B-A3B-OMP-v3-LoRA:\n    c: 32768\n"
+        self.assertIn(marc, self.defauts)
 
 
 class EnvironnementHeriteParLlamaSwap(unittest.TestCase):

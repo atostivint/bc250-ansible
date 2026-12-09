@@ -141,9 +141,10 @@
         - bc250_api_key_enabled | bool
         - not ansible_check_mode
 
-    - name: Clé d'API du routeur (décodée pour le gabarit)
+    - name: Clés d'API du routeur (décodées pour le gabarit)
       ansible.builtin.set_fact:
-        bc250_llama_swap_api_key: "{{ bc250_swap_api_key_raw.content | b64decode | trim }}"
+        bc250_llama_swap_api_keys: "{{ (bc250_swap_api_key_raw.content | b64decode).splitlines() | map('trim') | reject('equalto', '') | list }}"
+        bc250_llama_swap_api_key: "{{ bc250_llama_swap_api_keys[0] | default('') }}"
       no_log: true
       when:
         - bc250_api_key_enabled | bool

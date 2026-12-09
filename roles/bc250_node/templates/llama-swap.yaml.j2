@@ -14,7 +14,13 @@ globalTTL: 0
 # {{ bc250_api_key_file }} (lu dans tasks/audio.yml, jamais loguée) ; le fichier
 # rendu passe en 0640 quand la clé est active pour ne pas exposer le secret.
 apiKeys:
+{% if bc250_llama_swap_api_keys | default([]) | length > 0 %}
+{% for cle in bc250_llama_swap_api_keys %}
+  - "{{ cle }}"
+{% endfor %}
+{% else %}
   - "{{ bc250_llama_swap_api_key }}"
+{% endif %}
 {% endif %}
 
 routing:

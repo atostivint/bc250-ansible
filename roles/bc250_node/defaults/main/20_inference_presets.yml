@@ -249,6 +249,26 @@ bc250_router_presets:
     lazy-mode: "on"
     override-tensor: per_layer_token_embd=CPU
     lora: /var/lib/bc250/models/Qwen4-35B-A3B-Cyber-LoRA.gguf
+  Qwen4-35B-A3B-Hermes-Concise-LoRA:
+    c: 32768
+    parallel: 1
+    ubatch-size: 512
+    cache-type-k: q4_0
+    cache-type-v: q4_0
+    load-mode: mmap
+    lazy-mode: "on"
+    override-tensor: per_layer_token_embd=CPU
+    lora: /var/lib/bc250/models/Qwen4-35B-A3B-Pi-Hermes-Concise-LoRA-f16.gguf
+  Qwen4-35B-A3B-OMP-v3-LoRA:
+    c: 32768
+    parallel: 1
+    ubatch-size: 512
+    cache-type-k: q4_0
+    cache-type-v: q4_0
+    load-mode: mmap
+    lazy-mode: "on"
+    override-tensor: per_layer_token_embd=CPU
+    lora: /var/lib/bc250/models/Qwen4-35B-A3B-omp-v3-lora-f16.gguf
 
 # Arguments qui désignent la cible du serveur selon le mode. En routeur, les
 # instances héritent des autres arguments (ngl, jinja) et de l'environnement :

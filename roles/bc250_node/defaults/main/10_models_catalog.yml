@@ -350,4 +350,19 @@ bc250_models:
     url: "https://huggingface.co/sergiogmn/Qwen4-35B-A3B-Cyber-GGUF/resolve/main/Qwen4-35B-A3B-Cyber-LoRA.gguf"
     sha256: "db31a6e7ae257a6ccc723ed8599ffc2ce14f911f6a0a871afd9277d6d7892533"
     size_gib: 0.07
+  # Deux LoRA retenus après banc le 09/12/2026, sur la même base IQ1_S.
+  # dymoo fused : médiane 75,7 tok/s contre 66,3 pour le contrôle, rejoué
+  # deux fois (75,3 / 75,2 contre 64,0 / 63,8). La variante unmerged vise
+  # 60 tenseurs absents de la base unsloth et est écartée.
+  - name: "Qwen4-35B-A3B-Pi-Hermes-Concise-LoRA-f16.gguf"
+    url: "https://huggingface.co/dymoo/Qwen4-35B-A3B-Pi-Hermes-Concise-LoRA/resolve/main/Qwen4-35B-A3B-Pi-Hermes-Concise-LoRA-f16.gguf"
+    sha256: "7c06997ce80fd4307ad54e1db1754282bf8e58aab2843725b64f637458e39ed8"
+    size_gib: 0.09
+  # wolfiesch OMP v3 : plus lent en tok/s brut (57,7 contre 66,3) mais 23 % de
+  # jetons en moins sur la boucle d'outils, 34 % sur le code et 25 % sur le
+  # style, avec un temps total plus court (6,1 s contre 6,8 s).
+  - name: "Qwen4-35B-A3B-omp-v3-lora-f16.gguf"
+    url: "https://huggingface.co/wolfiesch/Qwen4-35B-A3B-omp-v3-lora/resolve/main/Qwen4-35B-A3B-omp-v3-lora-f16.gguf"
+    sha256: "be8617a284b66a6ffbc9ddb370505af55902d5b25a7fd860abfdbda21024de16"
+    size_gib: 0.05
 bc250_download_models: true
