@@ -5,3 +5,4 @@ __pycache__/
 inventory.yml
 group_vars/bc250.yml
 .DS_Store
+.orchestrator/
