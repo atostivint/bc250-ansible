@@ -102,10 +102,11 @@ bc250_olala_lazy_cache: "3G"
 bc250_olala_cache_type: "q4_0"
 
 # ── Génération d'images (stable-diffusion.cpp Vulkan + Z-Image-Turbo) ────────
-# Opt-in par défaut : active ~6,24 Gio de téléchargements (Z-Image-Turbo Q4_K +
-# VAE FLUX + encodeur Qwen3-4B). Exposé derrière llama-swap dans le groupe par
-# défaut (swap exclusif avec les LLM texte et l'audio sur les 16 Gio unifiés).
-bc250_image_gen_enabled: false
+# Activé le 2026-12-10 pour les tests d'Elektro : ~6,24 Gio de téléchargements
+# (Z-Image-Turbo Q4_K + VAE FLUX + encodeur Qwen3-4B). Exposé derrière
+# llama-swap dans le groupe par défaut (swap exclusif avec les LLM texte et
+# l'audio sur les 16 Gio unifiés), ttl 300 s.
+bc250_image_gen_enabled: true
 bc250_sd_version: "master-1173-95bb623"
 bc250_sd_asset: "sd-master-95bb623-bin-Linux-Ubuntu-26.04-x86_64-vulkan.zip"
 bc250_sd_url: "https://github.com/leejet/stable-diffusion.cpp/releases/download/{{ bc250_sd_version }}/{{ bc250_sd_asset }}"
