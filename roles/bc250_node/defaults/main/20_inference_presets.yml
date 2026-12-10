@@ -7,9 +7,16 @@ bc250_chat_ctx_checkpoints: 0
 # - prompt_cache_reuse : réutilise le KV du system prompt sur les modèles
 #   à attention pure (--cache-reuse N) ;
 # - spec_ngram_enabled : décodage spéculatif n-gram zéro-VRAM sur le code ;
+# - spec_ngram_type : variante llama.cpp. `ngram-simple` est celle retenue le
+#   10/12/2026 : A/B OFF/ON/OFF à `--cache-reuse 0` sur Nemotron 4B, 2,6 à 3,3×
+#   sur un contexte court répété, aucun pénalité sur texte neuf (69,6/69,7 vs
+#   68,7/69,0 tok/s en OFF). `ngram-mod` coûte ~5 % sur texte neuf et `ngram-cache`
+#   jusqu'à ~40 % ; `ngram-map-k` est instable (34 tok/s observés). Voir le banc
+#   `scripts/bench_spec_ngram.py` et `docs/bc250/etat-2026-12-10.md`.
 # - slot_save_path : optionnel pour persister les slots KV sur NVMe.
 bc250_fast_ubatch: 512
 bc250_prompt_cache_reuse: 256
+bc250_spec_ngram_type: ngram-simple
 bc250_spec_ngram_enabled: true
 
 # ── Threads CPU ────────────────────────────────────────────────────────────

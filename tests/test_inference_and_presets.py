@@ -994,14 +994,16 @@ class PresetsSwapOptimises(unittest.TestCase):
                 continue
             self.assertTrue(
                 _actif(entree, "spec_ngram", defaut=False),
-                msg=f"{ident} : --spec-type ngram-mod manquant",
+                msg=f"{ident} : --spec-type manquant",
             )
-        # Le flag reste dans la boucle et sous la garde globale.
+        # Le flag reste dans la boucle et sous la garde globale ; la variante
+        # vient de la variable, pas d'une valeur en dur (10/12/2026).
         self.assertIn(
             "{% if m.spec_ngram | default(false) | bool and bc250_spec_ngram_enabled | bool %}"
-            " --spec-type ngram-mod{% endif %}",
+            " --spec-type {{ bc250_spec_ngram_type | default('ngram-mod') }}{% endif %}",
             _boucle_swap(),
         )
+        self.assertRegex(self.defauts, r"bc250_spec_ngram_type:\s*ngram-simple\b")
 
     def test_parallel_deux_sur_les_petits_modeles_et_embeddings(self):
         for ident in PARALLEL_DEUX:

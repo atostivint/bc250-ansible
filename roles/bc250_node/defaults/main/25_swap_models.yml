@@ -21,8 +21,11 @@
 #   ctx_checkpoints `--ctx-checkpoints` ; absent = `bc250_chat_ctx_checkpoints`,
 #                   `false` = pas de checkpoints (modèles sans KV classique)
 #   kv_type         type KV des deux côtés (`--cache-type-k` ET `-v`)
-#   spec_ngram      ajoute `--spec-type ngram-mod` sous garde
-#                   `bc250_spec_ngram_enabled`. Vrai par défaut sur tout modèle
+#   spec_ngram      ajoute `--spec-type {{ bc250_spec_ngram_type }}` sous garde
+#                   `bc250_spec_ngram_enabled` (variante `ngram-simple` depuis
+#                   le 10/12/2026, mesure détaillée dans
+#                   `scripts/bench_spec_ngram.py`).
+#                   Vrai par défaut sur tout modèle
 #                   texte/chat/code à KV d'attention : le décodage spéculatif
 #                   n-gram ne coûte aucune VRAM (pas de modèle brouillon, la
 #                   table de n-gram vit dans le prompt). FAUX assumé sur les
