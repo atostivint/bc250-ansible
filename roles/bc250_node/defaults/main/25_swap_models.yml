@@ -567,3 +567,14 @@ bc250_swap_models:
       - "--embeddings"
       - "--pooling cls"
       - "--batch-size 2048"
+
+  # Nemotron-Cascade-14B-Thinking : reasoning exclusif, KV q4_0 mesuré à 32k.
+  # Ne PAS mettre spec_ngram : le drafter n'a pas été mesuré sur ce modèle.
+  - id: nvidia_Nemotron-Cascade-14B-Thinking-IQ4_XS
+    name: Nemotron-Cascade-14B-Thinking (IQ4_XS, reasoning, 32k q4_0)
+    file: nvidia_Nemotron-Cascade-14B-Thinking-IQ4_XS.gguf
+    ctx: 32768
+    parallel: 1
+    ubatch: "{{ bc250_chat_ubatch }}"
+    ctx_checkpoints: 0
+    kv_type: q4_0

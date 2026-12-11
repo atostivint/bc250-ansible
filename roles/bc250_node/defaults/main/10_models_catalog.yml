@@ -373,4 +373,20 @@ bc250_models:
     url: "https://huggingface.co/wolfiesch/Qwen4-35B-A3B-omp-v3-lora/resolve/main/Qwen4-35B-A3B-omp-v3-lora-f16.gguf"
     sha256: "be8617a284b66a6ffbc9ddb370505af55902d5b25a7fd860abfdbda21024de16"
     size_gib: 0.05
+  # Nemotron-Cascade-14B-Thinking (11/12/2026) : Qwen3-14B post-entraîné par RL
+  # en mode « thinking » exclusif, arch GGUF `qwen3` (b12977). GGUF communautaire
+  # bartowski : le dépôt NVIDIA officiel ne publie que des safetensors.
+  # 40 couches, 8 têtes KV, head_dim 128, natif 32768 (YaRN requis au-delà).
+  # Banc 11/12 sur la carte après convergence UMA 512 Mo : IQ4_XS, 32k,
+  # parallel 1, KV q4_0, ubatch 128, -ctxcp 0, b12977 — chargement 12,7 s,
+  # 37,05 tok/s médian sur 3×256 jetons (37,04/37,05/37,09), français correct,
+  # 17+5−9=13, tool call get_weather(Rennes) valide, MemAvailable min 3 033 Mio.
+  # Q4_K_M (9,00 Go) mesure 32 tok/s mais tombe à 41 Mio disponibles et
+  # déclenche un OOM killer sur un enfant llama-swap : ÉCARTÉ. Le quant
+  # IQ3_XS (6,38 Go) tourne à 38,5 tok/s mais sera remplacé par IQ4_XS.
+  # `enable_thinking: false` ne coupe PAS le raisonnement : prévoir ≥512 jetons.
+  - name: "nvidia_Nemotron-Cascade-14B-Thinking-IQ4_XS.gguf"
+    url: "https://huggingface.co/bartowski/nvidia_Nemotron-Cascade-14B-Thinking-GGUF/resolve/main/nvidia_Nemotron-Cascade-14B-Thinking-IQ4_XS.gguf"
+    sha256: "a5faccd9f87c3766e58e4afa0a49cde647981272f33f6219ec48fc05364a76c2"
+    size_gib: 7.55
 bc250_download_models: true

@@ -276,6 +276,15 @@ bc250_router_presets:
     lazy-mode: "on"
     override-tensor: per_layer_token_embd=CPU
     lora: /var/lib/bc250/models/Qwen4-35B-A3B-omp-v3-lora-f16.gguf
+  # Nemotron-Cascade-14B-Thinking (11/12/2026) : native 32k, KV q4_0 mesuré,
+  # 37,05 tok/s et 3 033 Mio de marge au banc. Pas de ngram non mesuré.
+  nvidia_Nemotron-Cascade-14B-Thinking-IQ4_XS:
+    c: 32768
+    parallel: 1
+    ubatch-size: 128
+    ctx-checkpoints: 0
+    cache-type-k: q4_0
+    cache-type-v: q4_0
 
 # Arguments qui désignent la cible du serveur selon le mode. En routeur, les
 # instances héritent des autres arguments (ngl, jinja) et de l'environnement :

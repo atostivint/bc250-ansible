@@ -359,8 +359,11 @@ class GenerationImagesZImageTurbo(unittest.TestCase):
         self.image_gen = _lire(ROLE / "tasks/image_gen.yml")
         self.swap = _lire(ROLE / "templates/llama-swap.yaml.j2")
 
-    def test_opt_in_par_defaut_et_binaire_sous_usr_local(self):
-        self.assertIn("bc250_image_gen_enabled: false", self.defauts)
+    def test_generation_images_activee_et_binaire_sous_usr_local(self):
+        # 10/12/2026 : Elektro a activé Z-Image-Turbo pour ses essais ; le
+        # « opt-in par défaut » d'origine est devenu faux. Le test suit la
+        # décision consignée dans defaults/main/60_extensions.yml.
+        self.assertRegex(self.defauts, r"bc250_image_gen_enabled:\s*true")
         m = re.search(r'bc250_sd_root:\s*"([^"]+)"', self.defauts)
         self.assertIsNotNone(m)
         self.assertTrue(m.group(1).startswith("/usr/local/"))
@@ -908,6 +911,10 @@ SANS_NGRAM = frozenset(
         # 09/12/2026 : avec --cache-reuse 256 + ngram, une génération de 2048
         # jetons a OOM-killé llama-server sur le split 8 Gio de la carte.
         "Nanbeige4.3-3B-Q6_K",
+        # 11/12/2026 : Nemotron-Cascade est un raisonneur exclusif, bancé à 32k
+        # sans drafter ; le n-gram n'a pas été mesuré sur ce GGUF, ne pas le
+        # promouvoir par harmonisation (cf. règle A/B du skill BC-250).
+        "nvidia_Nemotron-Cascade-14B-Thinking-IQ4_XS",
     }
 )
 
