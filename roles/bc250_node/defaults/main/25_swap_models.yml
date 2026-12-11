@@ -578,3 +578,19 @@ bc250_swap_models:
     ubatch: "{{ bc250_chat_ubatch }}"
     ctx_checkpoints: 0
     kv_type: q4_0
+
+  # ZAYA1.5-8B-Diffusion : MoE 8,84B / 1,29B actif, 89 tok/s mesures a 32k
+  # en q4_0. `--reasoning off` : le template llama.cpp pense par defaut et
+  # rend sinon `content` vide sous un petit budget. Ni ngram ni cache-reuse.
+  - id: Zaya1.5-8B-Diffusion-Q4_K_M
+    name: ZAYA1.5-8B-Diffusion (Q4_K_M, AR, 32k q4_0)
+    file: Zaya1.5-8B-Diffusion-Q4_K_M.gguf
+    ctx: 32768
+    parallel: 1
+    ubatch: "{{ bc250_chat_ubatch }}"
+    ctx_checkpoints: "0"
+    kv_type: q4_0
+    spec_ngram: false
+    cache_reuse: false
+    extra_args:
+      - "--reasoning off"

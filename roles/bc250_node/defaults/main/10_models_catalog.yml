@@ -389,4 +389,20 @@ bc250_models:
     url: "https://huggingface.co/bartowski/nvidia_Nemotron-Cascade-14B-Thinking-GGUF/resolve/main/nvidia_Nemotron-Cascade-14B-Thinking-IQ4_XS.gguf"
     sha256: "a5faccd9f87c3766e58e4afa0a49cde647981272f33f6219ec48fc05364a76c2"
     size_gib: 7.55
+  # ZAYA1.5-8B-Diffusion (11/12/2026) : MoE 8,84B total / 1,29B actif, arch
+  # GGUF `zaya1` (40 couches CCA + top-1 MoE, 16 experts, vocab 262k, natif
+  # 131072). GGUF OFFICIEL Zyphra, Apache 2.0, SHA = `lfs.oid` de l'API HF.
+  # Le GGUF ne contient QUE le dos autorégressif : les têtes de draft (0,67B)
+  # sont absentes, donc aucun gain de diffusion sous llama.cpp (le 2,1x de
+  # Zyphra exige vLLM single_forward sur B200/H200/MI355X). Banc jetable
+  # 11/12, b13077, Q4_K_M, ctx 32768, KV q4_0, ubatch 128, ctxcp 0 :
+  # 89 tok/s median sur 3x256 jetons (2867/2863/2863 ms), 527 tok/s de
+  # prefill sur 22 432 jetons avec rappel correct, tool call et JSON strict
+  # valides, 7,5 Gio libres sur l'appareil apres charge. `--reasoning off`
+  # est pose dans le preset : la carte GGUF indique que llama.cpp active la
+  # pensee par defaut.
+  - name: "Zaya1.5-8B-Diffusion-Q4_K_M.gguf"
+    url: "https://huggingface.co/Zyphra/ZAYA1.5-8B-Diffusion-GGUF/resolve/main/Zaya1.5-8B-Diffusion-Q4_K_M.gguf"
+    sha256: "bc3200b06c84314d1cf08e03df7cd632cadee3c78572664b96a755ec3c87e0e1"
+    size_gib: 5.23
 bc250_download_models: true

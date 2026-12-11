@@ -478,7 +478,10 @@ class InklingEtArchitecturesExotiques(unittest.TestCase):
         embeddings = {"Qwen3-Embedding-4B-Q4_K_M", "bge-m3-q8_0"}
         # Exception mesurée le 09/12/2026 : le cache de prompt 256 en plus du
         # KV q5_1 de 44 couches logiques a fait OOM-killer llama-server.
-        sans_cache_reuse = {"Nanbeige4.3-3B-Q6_K"}
+        # 11/12/2026 : ZAYA1.5 a ete bancé sans cache-reuse ni ngram ; les deux
+        # ne sont pas mesurés sur ce GGUF, on ne les promouvoit pas par
+        # harmonisation (cf. règle A/B du skill BC-250).
+        sans_cache_reuse = {"Nanbeige4.3-3B-Q6_K", "Zaya1.5-8B-Diffusion-Q4_K_M"}
         regardes = 0
         for entree in entrees:
             for cle in ("id", "name", "file", "ctx", "parallel"):
@@ -915,6 +918,9 @@ SANS_NGRAM = frozenset(
         # sans drafter ; le n-gram n'a pas été mesuré sur ce GGUF, ne pas le
         # promouvoir par harmonisation (cf. règle A/B du skill BC-250).
         "nvidia_Nemotron-Cascade-14B-Thinking-IQ4_XS",
+        # 11/12/2026 : ZAYA1.5-8B-Diffusion, bancé en mode AR sans drafter ;
+        # les GGUF officiels ne portent même pas les têtes de diffusion.
+        "Zaya1.5-8B-Diffusion-Q4_K_M",
     }
 )
 

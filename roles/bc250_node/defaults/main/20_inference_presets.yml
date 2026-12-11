@@ -286,6 +286,16 @@ bc250_router_presets:
     cache-type-k: q4_0
     cache-type-v: q4_0
 
+  # ZAYA1.5-8B-Diffusion (11/12/2026) : bancé à 32k en KV q4_0, 89 tok/s.
+  # Ni ngram ni cache-reuse n'ont été mesurés : on reproduit le banc jetable.
+  Zaya1.5-8B-Diffusion-Q4_K_M:
+    c: 32768
+    parallel: 1
+    ubatch-size: 128
+    ctx-checkpoints: 0
+    cache-type-k: q4_0
+    cache-type-v: q4_0
+
 # Arguments qui désignent la cible du serveur selon le mode. En routeur, les
 # instances héritent des autres arguments (ngl, jinja) et de l'environnement :
 # rien à répéter par modèle — sauf le contexte et la parallélisation, qui vivent
