@@ -594,3 +594,18 @@ bc250_swap_models:
     cache_reuse: false
     extra_args:
       - "--reasoning off"
+
+  # Luciole-8B-Instruct-1.1 (12/12/2026) : hybride Mamba2/attention
+  # (`nemotron_h`), mediane 59,7 tok/s au banc jetable avec deux passes
+  # isolees a ~11 tok/s. 32k, KV q4_0, ni ngram ni cache-reuse : le preset
+  # reproduit le banc mesure, sans optimisation non verifiee.
+  - id: Luciole-8B-Instruct-1.1-Q4_K_M
+    name: Luciole-8B-Instruct-1.1 (Q4_K_M, 32k q4_0)
+    file: Luciole-8B-Instruct-1.1-Q4_K_M.gguf
+    ctx: 32768
+    parallel: 1
+    ubatch: "{{ bc250_chat_ubatch }}"
+    ctx_checkpoints: "0"
+    kv_type: q4_0
+    spec_ngram: false
+    cache_reuse: false

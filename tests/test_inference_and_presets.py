@@ -481,7 +481,8 @@ class InklingEtArchitecturesExotiques(unittest.TestCase):
         # 11/12/2026 : ZAYA1.5 a ete bancé sans cache-reuse ni ngram ; les deux
         # ne sont pas mesurés sur ce GGUF, on ne les promouvoit pas par
         # harmonisation (cf. règle A/B du skill BC-250).
-        sans_cache_reuse = {"Nanbeige4.3-3B-Q6_K", "Zaya1.5-8B-Diffusion-Q4_K_M"}
+        sans_cache_reuse = {"Nanbeige4.3-3B-Q6_K", "Zaya1.5-8B-Diffusion-Q4_K_M",
+                            "Luciole-8B-Instruct-1.1-Q4_K_M"}
         regardes = 0
         for entree in entrees:
             for cle in ("id", "name", "file", "ctx", "parallel"):
@@ -921,6 +922,9 @@ SANS_NGRAM = frozenset(
         # 11/12/2026 : ZAYA1.5-8B-Diffusion, bancé en mode AR sans drafter ;
         # les GGUF officiels ne portent même pas les têtes de diffusion.
         "Zaya1.5-8B-Diffusion-Q4_K_M",
+        # 12/12/2026 : Luciole-8B-Instruct-1.1, banc jetable en mode simple
+        # (prompt non reutilise, pas de drafter) : le n-gram n'a pas ete mesure.
+        "Luciole-8B-Instruct-1.1-Q4_K_M",
     }
 )
 

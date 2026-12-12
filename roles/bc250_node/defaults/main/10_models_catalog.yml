@@ -405,4 +405,17 @@ bc250_models:
     url: "https://huggingface.co/Zyphra/ZAYA1.5-8B-Diffusion-GGUF/resolve/main/Zaya1.5-8B-Diffusion-Q4_K_M.gguf"
     sha256: "bc3200b06c84314d1cf08e03df7cd632cadee3c78572664b96a755ec3c87e0e1"
     size_gib: 5.23
+  # Luciole-8B-Instruct-1.1 (12/12/2026) : modele ouvert de LINAGORA /
+  # OpenLLM-France, Apache 2.0, arch GGUF `nemotron_h` (hybride Mamba2 +
+  # attention). GGUF officiel, SHA = `lfs.oid` de l'API HF. Banc jetable
+  # 12/12, b12977, Q4_K_M, ctx 32768, KV q4_0, ubatch 128, ctxcp 0 :
+  # chargement 7,5 s, mediane 59,7 tok/s sur 3x256 jetons mais deux passes
+  # isolees a ~11 tok/s non expliquees (A/B a refaire avant de promettre un
+  # debit stable). MemAvailable min 2 086 Mio, francais correct, tool call
+  # et JSON strict valides. Le hub annonce 1M de contexte mais la model card
+  # dit 16 384 tokens d'entrainement : preset prudent a 32k.
+  - name: "Luciole-8B-Instruct-1.1-Q4_K_M.gguf"
+    url: "https://huggingface.co/OpenLLM-France/Luciole-8B-Instruct-1.1-GGUF/resolve/main/Luciole-8B-Instruct-1.1-Q4_K_M.gguf"
+    sha256: "3d02a41420877aff876ef8627c0a993bd396c4014ff4184ee6eb7f3a2b8bb2c3"
+    size_gib: 4.62
 bc250_download_models: true
