@@ -482,7 +482,8 @@ class InklingEtArchitecturesExotiques(unittest.TestCase):
         # ne sont pas mesurés sur ce GGUF, on ne les promouvoit pas par
         # harmonisation (cf. règle A/B du skill BC-250).
         sans_cache_reuse = {"Nanbeige4.3-3B-Q6_K", "Zaya1.5-8B-Diffusion-Q4_K_M",
-                            "Luciole-8B-Instruct-1.1-Q4_K_M"}
+                            "Luciole-8B-Instruct-1.1-Q4_K_M",
+                            "SelfForge-35B-LoRA"}
         regardes = 0
         for entree in entrees:
             for cle in ("id", "name", "file", "ctx", "parallel"):
@@ -686,6 +687,48 @@ class Qwen4CyberLora(unittest.TestCase):
         )
 
 
+class SelfForge35BLora(unittest.TestCase):
+    """LoRA SelfForge gen-3.2 monté sur le GGUF Qwen4 IQ1_S du stock."""
+
+    ID = "SelfForge-35B-LoRA"
+    LORA = "selforge-lora-20261214/selfforge-gen3.2-lora-f16-filtered.gguf"
+
+    def setUp(self) -> None:
+        self.defauts = _lire_defauts()
+        self.swap = _lire(ROLE / "templates/llama-swap.yaml.j2")
+
+    def test_preset_swap_sur_la_base_stock(self):
+        entrees = {e["id"]: e for e in _entrees_swap()}
+        self.assertIn(self.ID, entrees)
+        e = entrees[self.ID]
+        self.assertEqual(e["file"], "Qwen4-35B-A3B-UD-IQ1_S-00001-of-00002.gguf")
+        self.assertEqual(str(e["ctx"]), "32768")
+        self.assertEqual(str(e["parallel"]), "1")
+        self.assertEqual(e["kv_type"], "q4_0")
+        self.assertFalse(
+            str(e.get("spec_ngram", False)).lower() == "true"
+        )
+        self.assertFalse(
+            str(e.get("cache_reuse", True)).lower() == "true"
+        )
+        self.assertIn(
+            f"--lora /var/lib/bc250/models/{self.LORA}", e["extra_args"]
+        )
+
+    def test_preset_routeur_natif_sans_ngram(self):
+        marqueur = f"  {self.ID}:\n"
+        self.assertIn(marqueur, self.defauts)
+        bloc = re.split(r"\n  (?=\S)", self.defauts.split(marqueur)[1])[0]
+        self.assertIn("ubatch-size: 512", bloc)
+        self.assertIn("cache-reuse: 0", bloc)
+        self.assertIn(f"lora: /var/lib/bc250/models/{self.LORA}", bloc)
+
+    def test_pas_de_spec_ngram_dans_le_gabarit(self):
+        # Le banc n'a mesuré ni ngram ni cache-reuse : aucun ne doit être
+        # injecté implicitement par le gabarit pour ce preset.
+        self.assertNotIn("SelfForge-35B-LoRA\")", self.swap)
+
+
 class TASK028Qwen4BenchUb512(unittest.TestCase):
     """TASK-028 — banc live Qwen4-35B-A3B du 08/12/2026 (b12977, 32k, KV q4_0).
 
@@ -702,7 +745,8 @@ class TASK028Qwen4BenchUb512(unittest.TestCase):
     """
 
     QWEN4 = ("Qwen4-35B-A3B-UD-IQ1_S", "Qwen4-35B-A3B-Cyber-LoRA",
-             "Qwen4-35B-A3B-Hermes-Concise-LoRA", "Qwen4-35B-A3B-OMP-v3-LoRA")
+             "Qwen4-35B-A3B-Hermes-Concise-LoRA", "Qwen4-35B-A3B-OMP-v3-LoRA",
+             "SelfForge-35B-LoRA")
 
     def setUp(self) -> None:
         self.defauts = _lire_defauts()
@@ -922,6 +966,7 @@ SANS_NGRAM = frozenset(
         # 11/12/2026 : ZAYA1.5-8B-Diffusion, bancé en mode AR sans drafter ;
         # les GGUF officiels ne portent même pas les têtes de diffusion.
         "Zaya1.5-8B-Diffusion-Q4_K_M",
+        "SelfForge-35B-LoRA",
         # 12/12/2026 : Luciole-8B-Instruct-1.1, banc jetable en mode simple
         # (prompt non reutilise, pas de drafter) : le n-gram n'a pas ete mesure.
         "Luciole-8B-Instruct-1.1-Q4_K_M",

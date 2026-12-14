@@ -336,6 +336,25 @@ bc250_swap_models:
       - "--override-tensor per_layer_token_embd=CPU"
       - "--lora /var/lib/bc250/models/Qwen4-35B-A3B-omp-v3-lora-f16.gguf"
 
+  # SelfForge-35B gen-3.2 (14/12/2026) : LoRA rang 64 filtré aux tenseurs
+  # présents dans la base IQ1_S (668 tenseurs conservés sur 1228). Banc
+  # jetable : 46,9 / 53,0 / 53,0 tok/s, tool call et français valides,
+  # MemAvailable min 3 134 Mio. Pas de ngram ni de cache-reuse : non mesurés.
+  - id: SelfForge-35B-LoRA
+    name: SelfForge-35B gen-3.2 (LoRA, 32k, PLE sur SSD)
+    file: Qwen4-35B-A3B-UD-IQ1_S-00001-of-00002.gguf
+    ctx: 32768
+    parallel: 1
+    ubatch: "{{ bc250_fast_ubatch }}"
+    kv_type: q4_0
+    cache_reuse: false
+    spec_ngram: false
+    extra_args:
+      - "--load-mode mmap"
+      - "--lazy-mode on"
+      - "--override-tensor per_layer_token_embd=CPU"
+      - "--lora /var/lib/bc250/models/selforge-lora-20261214/selfforge-gen3.2-lora-f16-filtered.gguf"
+
   # 4B à 131 072 : ~2,5 Gio de poids, donc deux slots de 65 536 sans coût KV
   # supplémentaire — le meilleur candidat au parallélisme du catalogue.
   - id: Spark-X2.6-4B-Q4_K_M
