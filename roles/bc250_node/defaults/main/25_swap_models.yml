@@ -136,6 +136,30 @@ bc250_swap_models:
     kv_type: q8_0
     spec_ngram: true
 
+  # LFM3-Audio-2B (banc du 14/12/2026) : membre du GROUPE AUDIO, comme stt-fr
+  # et tts-fr, pour qu'une session Realtime ne cohabite pas avec le chat.
+  # Flags alignés sur le banc : ni ubatch/checkpoints explicites, ni KV
+  # quantifié, ni cache-reuse, ni slot-save, ni n-gram (non mesurés ici).
+  # `--tts-lang fr` et les deux repeat-* viennent de la doc llama-swap v273
+  # pour éviter les boucles de parole sur ce modèle.
+  - id: LFM3-Audio-2B-Q4_K_M
+    name: LFM3-Audio-2B (Q4_K_M, realtime FR)
+    file: LFM3-Audio-2B-Q4_K_M.gguf
+    mmproj: mmproj-LFM3-Audio-2B-Q4_K_M.gguf
+    ctx: 16384
+    parallel: 1
+    ubatch: false
+    ctx_checkpoints: false
+    flash_attn: false
+    cache_reuse: false
+    spec_ngram: false
+    slot_save: false
+    extra_args:
+      - "--tts-lang fr"
+      - "--repeat-penalty 1.1"
+      - "--repeat-last-n 2048"
+    ttl: 300
+
   # Mellum2 12B-A2.5B : modèle de CODE du nœud (JetBrains), meilleur prefill du
   # catalogue. Le preset .ini le laisse à 131 072 / 1 slot.
   - id: Mellum2-12B-A2.5B-Instruct-Q4_K_M

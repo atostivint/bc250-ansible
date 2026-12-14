@@ -66,6 +66,19 @@ bc250_models:
     url: "https://huggingface.co/LiquidAI/LFM3-1.7B-GGUF/resolve/main/LFM3-1.7B-Q4_K_M.gguf"
     sha256: "3793e1e6e2266919d6e015287221b41100175a98eddaba92e111aed3b05c93c4"
     size_gib: 1.02
+  # LFM3-Audio-2B (14/12/2026) : speech-in, texte/speech-out, `/v1/realtime`
+  # WebSocket en llama.cpp stock. Banc jetable : TTS FR 2,4 s, ASR exact sur
+  # ce même WAV, tool call valide, ~193 tok/s, MemAvailable min 4,17 Gio.
+  # Le projecteur porte l'encodeur audio ET le générateur de parole : il est
+  # aussi indispensable que le GGUF principal.
+  - name: "LFM3-Audio-2B-Q4_K_M.gguf"
+    url: "https://huggingface.co/LiquidAI/LFM3-Audio-2B-GGUF/resolve/main/LFM3-Audio-2B-Q4_K_M.gguf"
+    sha256: "9a773289bd321ed879cd3a76545f6aca506e403851a45fb315420aee45625be2"
+    size_gib: 1.02
+  - name: "mmproj-LFM3-Audio-2B-Q4_K_M.gguf"
+    url: "https://huggingface.co/LiquidAI/LFM3-Audio-2B-GGUF/resolve/main/mmproj-LFM3-Audio-2B-Q4_K_M.gguf"
+    sha256: "1a3a895160aad17c1f52117a6ee4cea8e68988651ea5a33c5b990539e8eae81d"
+    size_gib: 0.16
   # Nemotron-3.5-Bolt-E4B : le nom commercial ne dit rien de l'arch — c'est un
   # GGUF `gemma4` (42 couches, 2 têtes KV, key_length 512, natif 131072).
   # 48,5 tok/s, 6,55 Go à 32k. 2026-12-05 : servi avec --parallel 2 et

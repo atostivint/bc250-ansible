@@ -476,6 +476,10 @@ class InklingEtArchitecturesExotiques(unittest.TestCase):
         # RNN pur : pas de KV par token à réutiliser, donc pas de cache-reuse,
         # mais son slot reste sauvegardable.
         embeddings = {"Qwen3-Embedding-4B-Q4_K_M", "bge-m3-q8_0"}
+        # 14/12/2026 : le preset audio temps réel est un session WebSocket
+        # holdue pendant tout l'appel, pas une suite de requêtes indépendantes :
+        # ni cache de prompt ni slot-save n'ont été mesurés sur ce GGUF.
+        audio_realtime = {"LFM3-Audio-2B-Q4_K_M"}
         # Exception mesurée le 09/12/2026 : le cache de prompt 256 en plus du
         # KV q5_1 de 44 couches logiques a fait OOM-killer llama-server.
         # 11/12/2026 : ZAYA1.5 a ete bancé sans cache-reuse ni ngram ; les deux
@@ -496,6 +500,10 @@ class InklingEtArchitecturesExotiques(unittest.TestCase):
                 continue
             self.assertIn(f'name: "{fichier}"', catalogue, msg=str(entree["id"]))
             if entree["id"] in embeddings:
+                self.assertFalse(_actif(entree, "cache_reuse"), msg=str(entree["id"]))
+                self.assertFalse(_actif(entree, "slot_save"), msg=str(entree["id"]))
+                continue
+            if entree["id"] in audio_realtime:
                 self.assertFalse(_actif(entree, "cache_reuse"), msg=str(entree["id"]))
                 self.assertFalse(_actif(entree, "slot_save"), msg=str(entree["id"]))
                 continue
@@ -1040,6 +1048,9 @@ SANS_NGRAM = frozenset(
         # 12/12/2026 : Luciole-8B-Instruct-1.1, banc jetable en mode simple
         # (prompt non reutilise, pas de drafter) : le n-gram n'a pas ete mesure.
         "Luciole-8B-Instruct-1.1-Q4_K_M",
+        # 14/12/2026 : LFM3-Audio-2B bancé sans drafter ; le n-gram n'a pas
+        # été mesuré sur ce GGUF audio temps réel.
+        "LFM3-Audio-2B-Q4_K_M",
     }
 )
 
