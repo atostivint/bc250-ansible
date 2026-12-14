@@ -1,0 +1,75 @@
+---
+# ── LoRA SelfForge-35B gen-3.2 : génération locale filtrée ──────────────────
+# Le LoRA converti n'a pas d'URL publiée : on télécharge l'adaptateur HF épinglé
+# et on le convertit sur la carte avec le script Python stdlib déployé depuis
+# `files/selfforge_lora_build.py` (aucun torch/transformers/gguf requis). Le
+# filtrage lit les noms de tenseurs dans les en-têtes des deux shards IQ1_S
+# locaux, téléchargés par `tasks/models.yml` juste avant ce fichier.
+
+- name: Répertoire du LoRA SelfForge
+  ansible.builtin.file:
+    path: "{{ bc250_selforge_lora_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  when: bc250_selforge_lora_enabled | bool
+
+- name: LoRA SelfForge — safetensors source épinglé
+  ansible.builtin.get_url:
+    url: "{{ bc250_selforge_lora_source_url }}"
+    dest: "{{ bc250_downloads_dir }}/{{ bc250_selforge_lora_source_name }}"
+    checksum: "sha256:{{ bc250_selforge_lora_source_sha256 }}"
+    owner: root
+    group: root
+    mode: "0644"
+    timeout: 120
+    tmp_dest: "{{ bc250_downloads_dir }}"
+  when:
+    - bc250_selforge_lora_enabled | bool
+    - bc250_download_models | bool
+    - not ansible_check_mode
+
+- name: Script de génération du LoRA SelfForge
+  ansible.builtin.copy:
+    src: selfforge_lora_build.py
+    dest: "{{ bc250_tools_dir }}/selfforge_lora_build.py"
+    owner: root
+    group: root
+    mode: "0755"
+  when: bc250_selforge_lora_enabled | bool
+
+- name: État du LoRA SelfForge filtré
+  ansible.builtin.stat:
+    path: "{{ bc250_selforge_lora_path }}"
+    checksum_algorithm: sha256
+  register: bc250_selforge_lora_stat
+  when: bc250_selforge_lora_enabled | bool
+
+- name: Reconstruction du LoRA SelfForge filtré
+  ansible.builtin.command:
+    argv:
+      - python3
+      - "{{ bc250_tools_dir }}/selfforge_lora_build.py"
+      - --adapter
+      - "{{ bc250_downloads_dir }}/{{ bc250_selforge_lora_source_name }}"
+      - --base-shard
+      - "{{ bc250_models_dir }}/{{ bc250_selforge_lora_base_shards[0] }}"
+      - --base-shard
+      - "{{ bc250_models_dir }}/{{ bc250_selforge_lora_base_shards[1] }}"
+      - --output
+      - "{{ bc250_selforge_lora_path }}"
+      - --expected-sha256
+      - "{{ bc250_selforge_lora_expected_sha256 }}"
+      - --expected-tensors
+      - "{{ bc250_selforge_lora_expected_tensors | string }}"
+      - --expected-size
+      - "{{ bc250_selforge_lora_expected_size | string }}"
+  when:
+    - bc250_selforge_lora_enabled | bool
+    - bc250_download_models | bool
+    - not ansible_check_mode
+    - >-
+      not (bc250_selforge_lora_stat.stat.exists | default(false)
+           and (bc250_selforge_lora_stat.stat.checksum | default(''))
+               == bc250_selforge_lora_expected_sha256)

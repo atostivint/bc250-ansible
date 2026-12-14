@@ -728,6 +728,76 @@ class SelfForge35BLora(unittest.TestCase):
         # injecté implicitement par le gabarit pour ce preset.
         self.assertNotIn("SelfForge-35B-LoRA\")", self.swap)
 
+    def test_generation_reproductible_sans_torch(self):
+        # Pas de GGUF converti publié : le rôle reconstruit le fichier sur une
+        # carte neuve depuis le safetensors épinglé, avec un script stdlib
+        # seulement (pas de torch/transformers/gguf à installer sur la carte).
+        self.assertIn(
+            'bc250_selforge_lora_source_url: '
+            '"https://huggingface.co/joshuaswarren/SelfForge-35B/resolve/main/adapter_model.safetensors"',
+            self.defauts,
+        )
+        self.assertIn(
+            'bc250_selforge_lora_source_sha256: '
+            '"890b7b9f526744a6013cebf262563189f25fa13d034f1de89da00b15fe93c098"',
+            self.defauts,
+        )
+        self.assertIn(
+            'bc250_selforge_lora_expected_sha256: '
+            '"2d70f55cf45036f206a493134bc711f155611a07064ac9c7b6e2d2131e635e6a"',
+            self.defauts,
+        )
+        self.assertIn(
+            'bc250_selforge_lora_relative_dir: "selforge-lora-20261214"', self.defauts
+        )
+        self.assertIn(
+            'bc250_selforge_lora_filename: "selfforge-gen3.2-lora-f16-filtered.gguf"',
+            self.defauts,
+        )
+        self.assertIn("bc250_selforge_lora_expected_tensors: 668", self.defauts)
+        self.assertIn("bc250_selforge_lora_expected_size: 197546528", self.defauts)
+        for shard in (
+            "Qwen4-35B-A3B-UD-IQ1_S-00001-of-00002.gguf",
+            "Qwen4-35B-A3B-UD-IQ1_S-00002-of-00002.gguf",
+        ):
+            self.assertIn(f'  - "{shard}"', self.defauts)
+
+        script = _lire(ROLE / "files/selfforge_lora_build.py")
+        for interdit in (
+            "import torch",
+            "from torch",
+            "import transformers",
+            "from transformers",
+            "import gguf",
+            "from gguf",
+            "import numpy",
+            "from numpy",
+        ):
+            self.assertNotIn(interdit, script)
+        self.assertIn("def base_tensor_names", script)
+        self.assertIn("expected_sha256", script)
+        self.assertIn("indexer", script)
+        self.assertIn("reorder_v_index", script)
+
+        taches = _lire(ROLE / "tasks/selforge_lora.yml")
+        self.assertIn("checksum: \"sha256:{{ bc250_selforge_lora_source_sha256 }}\"", taches)
+        self.assertIn("src: selfforge_lora_build.py", taches)
+        self.assertIn("--expected-sha256", taches)
+        self.assertIn("bc250_selforge_lora_expected_sha256", taches)
+        self.assertIn("ansible.builtin.stat:", taches)
+        self.assertIn("checksum_algorithm: sha256", taches)
+        self.assertNotIn("pip install", taches)
+        self.assertNotIn("rpm-ostree", taches)
+
+        principal = _lire(ROLE / "tasks/main.yml")
+        self.assertIn("import_tasks: selforge_lora.yml", principal)
+        self.assertLess(principal.index("models.yml"), principal.index("selforge_lora.yml"))
+        self.assertLess(principal.index("selforge_lora.yml"), principal.index("inference.yml"))
+        self.assertRegex(
+            principal.split("import_tasks: selforge_lora.yml", 1)[1].split("- name:")[0],
+            r"tags:\s*\[models\]",
+        )
+
 
 class TASK028Qwen4BenchUb512(unittest.TestCase):
     """TASK-028 — banc live Qwen4-35B-A3B du 08/12/2026 (b12977, 32k, KV q4_0).

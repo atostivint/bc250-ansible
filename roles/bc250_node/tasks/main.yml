@@ -22,6 +22,11 @@
   ansible.builtin.import_tasks: models.yml
   tags: [models]
 
+# Après models.yml : le filtrage lit les en-têtes des deux shards IQ1_S locaux.
+- name: LoRA SelfForge-35B (génération locale filtrée)
+  ansible.builtin.import_tasks: selforge_lora.yml
+  tags: [models]
+
 - name: Pile d'inférence
   ansible.builtin.import_tasks: inference.yml
   tags: [inference]

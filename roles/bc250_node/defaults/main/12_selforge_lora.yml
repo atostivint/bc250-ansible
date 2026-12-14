@@ -1,0 +1,25 @@
+# ── LoRA SelfForge-35B gen-3.2 : génération locale filtrée ──────────────────
+# Il n'existe pas de GGUF converti publié : le rôle reconstruit le LoRA sur la
+# carte à partir du safetensors HF épinglé. Le script `files/selfforge_lora_build.py`
+# reproduit en Python stdlib la conversion upstream llama.cpp
+# (convert_lora_to_gguf.py, commit e985837fb173) puis filtre aux tenseurs
+# présents dans les deux shards de la base Qwen4-35B-A3B IQ1_S (déjà téléchargés
+# par `tasks/models.yml`). Aucun torch/transformers/gguf n'est installé sur la
+# carte : seule la sortie F16 filtrée est vérifiée par son SHA-256.
+#
+# Le chemin `selforge-lora-20261214` (sans « l ») est celui du preset
+# `SelfForge-35B-LoRA` ; ne pas le renommer sans changer les presets.
+bc250_selforge_lora_enabled: true
+bc250_selforge_lora_source_url: "https://huggingface.co/joshuaswarren/SelfForge-35B/resolve/main/adapter_model.safetensors"
+bc250_selforge_lora_source_sha256: "890b7b9f526744a6013cebf262563189f25fa13d034f1de89da00b15fe93c098"
+bc250_selforge_lora_source_name: "SelfForge-35B-gen3.2-adapter_model.safetensors"
+bc250_selforge_lora_base_shards:
+  - "Qwen4-35B-A3B-UD-IQ1_S-00001-of-00002.gguf"
+  - "Qwen4-35B-A3B-UD-IQ1_S-00002-of-00002.gguf"
+bc250_selforge_lora_relative_dir: "selforge-lora-20261214"
+bc250_selforge_lora_filename: "selfforge-gen3.2-lora-f16-filtered.gguf"
+bc250_selforge_lora_dir: "{{ bc250_models_dir }}/{{ bc250_selforge_lora_relative_dir }}"
+bc250_selforge_lora_path: "{{ bc250_selforge_lora_dir }}/{{ bc250_selforge_lora_filename }}"
+bc250_selforge_lora_expected_tensors: 668
+bc250_selforge_lora_expected_size: 197546528
+bc250_selforge_lora_expected_sha256: "2d70f55cf45036f206a493134bc711f155611a07064ac9c7b6e2d2131e635e6a"
