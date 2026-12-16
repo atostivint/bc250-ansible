@@ -21,6 +21,8 @@
 #   ctx_checkpoints `--ctx-checkpoints` ; absent = `bc250_chat_ctx_checkpoints`,
 #                   `false` = pas de checkpoints (modèles sans KV classique)
 #   kv_type         type KV des deux côtés (`--cache-type-k` ET `-v`)
+#   backend_sampling  `--backend-sampling` (defaut : bc250_backend_sampling,
+#                   vrai ; ignore si CPU/embeddings/binaire dedie)
 #   spec_ngram      ajoute `--spec-type ngram-mod` sous garde
 #                   `bc250_spec_ngram_enabled`. Vrai par défaut sur tout modèle
 #                   texte/chat/code à KV d'attention : le décodage spéculatif
@@ -69,7 +71,7 @@ bc250_swap_models:
     file: flint-UD-IQ2_XXS.gguf
     ctx: 32768
     parallel: 1
-    ubatch: "{{ bc250_chat_ubatch }}"
+    ubatch: "{{ bc250_fast_ubatch }}"
     kv_type: q8_0
     spec_ngram: true
 
@@ -86,7 +88,7 @@ bc250_swap_models:
     file: LFM2.5-24B-A2B-UD-Q3_K_XL.gguf
     ctx: 49152
     parallel: 1
-    ubatch: "{{ bc250_chat_ubatch }}"
+    ubatch: "{{ bc250_fast_ubatch }}"
     kv_type: q8_0
     spec_ngram: true
 
@@ -177,6 +179,7 @@ bc250_swap_models:
     file: Nanbeige4.2-3B-Q4_K_M.gguf
     ctx: 65536
     parallel: 2
+    ubatch: "{{ bc250_chat_ubatch }}"
     kv_type: q8_0
     spec_ngram: true
 
@@ -224,7 +227,7 @@ bc250_swap_models:
     file: Ornith-1.5-35B-A3B-IQ2_S.gguf
     ctx: 49152
     parallel: 1
-    ubatch: "{{ bc250_chat_ubatch }}"
+    ubatch: "{{ bc250_fast_ubatch }}"
     kv_type: q8_0
     spec_ngram: true
 
@@ -251,6 +254,7 @@ bc250_swap_models:
     mmproj: mmproj-Qwen2.5-VL-7B-Instruct-f16.gguf
     ctx: 8192
     parallel: 1
+    ubatch: "{{ bc250_chat_ubatch }}"
     kv_type: q4_0
     spec_ngram: true
     env:
@@ -421,6 +425,7 @@ bc250_swap_models:
     file: Ternary-Bonsai-2-9B-Q2_0.gguf
     ctx: 32768
     parallel: 1
+    ubatch: "{{ bc250_chat_ubatch }}"
     kv_type: q8_0
     spec_ngram: true
 
@@ -429,6 +434,7 @@ bc250_swap_models:
     file: gemma-4-12b-it-Q4_K_M.gguf
     ctx: 131072
     parallel: 1
+    ubatch: "{{ bc250_chat_ubatch }}"
     kv_type: q8_0
     spec_ngram: true
 
@@ -437,6 +443,7 @@ bc250_swap_models:
     file: Qwen3.5-9B-Q4_K_M.gguf
     ctx: 131072
     parallel: 1
+    ubatch: "{{ bc250_chat_ubatch }}"
     kv_type: q8_0
     spec_ngram: true
 
@@ -461,7 +468,7 @@ bc250_swap_models:
     file: gemma-4-26B-A4B-it-UD-Q3_K_XL.gguf
     ctx: 131072
     parallel: 1
-    ubatch: "{{ bc250_chat_ubatch }}"
+    ubatch: "{{ bc250_fast_ubatch }}"
     kv_type: q4_0
     spec_ngram: true
 
@@ -480,6 +487,7 @@ bc250_swap_models:
     file: ccore-web-coder-Q4_K_M.gguf
     ctx: 262144
     parallel: 1
+    ubatch: "{{ bc250_chat_ubatch }}"
     kv_type: q4_0
     spec_ngram: true
 
@@ -502,6 +510,7 @@ bc250_swap_models:
     mmproj: LightOnOCR-3-4B.mmproj-bf16.gguf
     ctx: 32768
     parallel: 1
+    ubatch: "{{ bc250_chat_ubatch }}"
     kv_type: q8_0
 
   - id: MiniCPM-V-4.7-1B-Q8_0
@@ -557,6 +566,7 @@ bc250_swap_models:
     file: Ministral-3-8B-Instruct-2512-UD-Q4_K_XL.gguf
     ctx: 32768
     parallel: 1
+    ubatch: "{{ bc250_chat_ubatch }}"
     kv_type: q8_0
     spec_ngram: true
 
@@ -594,6 +604,7 @@ bc250_swap_models:
     file: nvidia_NVIDIA-Nemotron-Nano-9B-v2-Q4_K_M.gguf
     ctx: 65536
     parallel: 1
+    ubatch: "{{ bc250_chat_ubatch }}"
     kv_type: q8_0
     spec_ngram: true
 
@@ -648,7 +659,7 @@ bc250_swap_models:
     file: Zaya1.5-8B-Diffusion-Q4_K_M.gguf
     ctx: 32768
     parallel: 1
-    ubatch: "{{ bc250_chat_ubatch }}"
+    ubatch: "{{ bc250_fast_ubatch }}"
     ctx_checkpoints: "0"
     kv_type: q4_0
     spec_ngram: false

@@ -261,10 +261,12 @@ class ReconciliationEtOptimisations(unittest.TestCase):
             "bc250_fast_ubatch:",
             "bc250_prompt_cache_reuse:",
             "bc250_spec_ngram_enabled:",
+            "bc250_backend_sampling:",
         ):
             self.assertIn(var, self.defauts)
         self.assertIn("--cache-reuse {{ bc250_prompt_cache_reuse }}", self.swap)
         self.assertIn("--spec-type ngram-mod", self.swap)
+        self.assertIn("--backend-sampling", self.swap)
         self.assertIn("--ubatch-size {{ bc250_fast_ubatch }}", self.swap)
 
 

@@ -140,3 +140,13 @@ bc250_zimage_vae_sha256: "afc8e28272cd15db3919bacdb6918ce9c1ed22e96cb12c4d5ed0fb
 bc250_zimage_llm_file: "Qwen3-4B-Instruct-2507-Q4_K_M.gguf"
 bc250_zimage_llm_url: "https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF/resolve/main/Qwen3-4B-Instruct-2507-Q4_K_M.gguf"
 bc250_zimage_llm_sha256: "3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597"
+
+# ── Runtime PreonStar (backend BCQ séparé dans llama-swap) ───────────────────
+# Qwen4-35B-A3B BCQ v3.0 : format BCQ natif (dossier), 11,80 Gio GPU + table
+# PLE q4 10,13 Gio mmap. Runtime compilé séparément (glslang + Vulkan-Headers),
+# installé sous /usr/local/lib/bc250/preonstar ; le wrapper fixe le cwd pour
+# trouver les shaders .spv. Backend OpenAI-compatible séparé, pas un remplacement
+# de llama.cpp.
+bc250_preonstar_dir: "/usr/local/lib/bc250/preonstar"
+bc250_preonstar_server: "/usr/local/bin/bc250-preonstar-server"
+bc250_preonstar_ctx: 32768
