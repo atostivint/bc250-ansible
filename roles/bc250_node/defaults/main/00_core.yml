@@ -53,7 +53,7 @@ bc250_llama_bin: "{{ bc250_llama_bin_dir }}/llama-server"
 
 # ── Inkling 2 Mini : arch `inkling2` bouclée ─────────────────────────────────
 # Le GGUF Unsloth stocke 24 couches PHYSIQUES et 3 passes de boucle (48 visites).
-bc250_inkling_ubatch: 128
+bc250_inkling_ubatch: 512
 bc250_inkling_ctx_checkpoints: 0
 
 # Nom du device DRM du GPU (constaté card1 le 28/10 sur cette carte : card0 est
