@@ -154,6 +154,16 @@
     group: root
     mode: "0644"
 
+# Après 3 tentatives en 30 min, le script pose ce sentinel et refuse de
+# continuer. Une fois la cause corrigée (ou le split voulu changé), Ansible
+# doit le retirer : sinon la convergence reste désactivée silencieusement
+# malgré bc250_uma_converge=true, et la carte retombe à 8 Gio à chaque veille.
+- name: Sentinelle d'abandon de la convergence retirée quand elle est active
+  ansible.builtin.file:
+    path: /etc/bc250/uma-converge.disabled
+    state: absent
+  when: bc250_uma_converge | bool
+
 # On l'ACTIVE, on ne la DÉMARRE jamais pendant un apply : si le split courant
 # ne correspond pas encore (c'est le cas juste après avoir écrit le CMOS), la
 # lancer redémarrerait la carte au milieu du playbook.
