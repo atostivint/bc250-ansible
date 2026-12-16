@@ -287,6 +287,24 @@ bc250_swap_models:
     kv_type: q8_0
     spec_ngram: true
 
+  # Loyal 6GB (16/12/2026) : Qwen3.8-27B à poids ternaires TQ1_0 (26,90B
+  # paramètres, fichier 5,74 Gio). `binary` + `env` pointent le runtime
+  # patché `explicit-post` : le llama.cpp amont b12977 refuse ce GGUF.
+  # 64k, KV q8_0, ubatch 128, sans ngram (mesuré contre-productif : 7,0 tok/s
+  # à la 2e passe) ni cache-reuse (non supporté par ce contexte).
+  - id: Loyal-6GB
+    name: Loyal 6GB (TQ1_0, 64k, runtime dédié)
+    file: loyal-6gb.gguf
+    ctx: 65536
+    parallel: 1
+    ubatch: "{{ bc250_chat_ubatch }}"
+    kv_type: q8_0
+    spec_ngram: false
+    cache_reuse: false
+    binary: "{{ bc250_loyal_bin }}"
+    env:
+      LD_LIBRARY_PATH: "{{ bc250_loyal_runtime_dir }}"
+
   # Qwen4-35B-A3B : MoE 35B / ~3,8B actifs + table PLE de 20B paramètres
   # maintenue sur SSD. Les poids IQ1_S tiennent dans 16 Gio, mais `MemAvailable`
   # est descendu à 184 Mio pendant le banc du 04/12 : rester à 32k et parallel 1,

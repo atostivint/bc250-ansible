@@ -101,6 +101,20 @@ bc250_olala_ctx: 32768
 bc250_olala_lazy_cache: "3G"
 bc250_olala_cache_type: "q4_0"
 
+# ── Runtime Loyal 6GB (routeur llama-swap) ───────────────────────────────────
+# Arch `qwen35` avec poids ternaires TQ1_0 ET transformée de Hadamard
+# `prism.hadamard.sign_mode=explicit-post` : le binaire amont b12977 répond
+# « unsupported prism.hadamard.sign_mode » au chargement du GGUF. Base amont
+# 1f1e6cb26a478c772d8d1c1d456f62ecd1a3be6c + runtime/llama-cpp-explicit-post.patch
+# du dépôt LoyalAI/loyal-6gb, compilée avec GGML_VULKAN=ON dans un podman
+# Fedora 43 puis installée sous /usr/local/lib/bc250/llama.cpp/loyal-1f1e6cb
+# (recette et mesures : docs/bc250/etat-2026-12-16.md). Comme SenseNova et
+# Olala, le rôle déploie la configuration et les poids, pas le build.
+bc250_loyal_runtime_dir: "/usr/local/lib/bc250/llama.cpp/loyal-1f1e6cb"
+bc250_loyal_bin: "{{ bc250_loyal_runtime_dir }}/llama-server"
+bc250_loyal_base_commit: "1f1e6cb26a478c772d8d1c1d456f62ecd1a3be6c"
+bc250_loyal_model_sha256: "fd6c4ab8bad7bd626b70c14fe139818b2501c54ced96130672afc01aed8ec079"
+
 # ── Génération d'images (stable-diffusion.cpp Vulkan + Z-Image-Turbo) ────────
 # Activé le 2026-12-10 pour les tests d'Elektro : ~6,24 Gio de téléchargements
 # (Z-Image-Turbo Q4_K + VAE FLUX + encodeur Qwen3-4B). Exposé derrière

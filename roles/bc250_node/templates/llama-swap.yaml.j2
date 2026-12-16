@@ -60,7 +60,7 @@ models:
     name: {{ m.name }}
     proxy: http://127.0.0.1:${PORT}
     cmd: >-
-      {% if m.env is defined %}env{% for kv in m.env | dict2items %} {{ kv.key }}={{ kv.value }}{% endfor %} {% endif %}{{ bc250_llama_bin }}
+      {% if m.env is defined %}env{% for kv in m.env | dict2items %} {{ kv.key }}={{ kv.value }}{% endfor %} {% endif %}{{ m.binary | default(bc250_llama_bin) }}
       --host 127.0.0.1 --port ${PORT}
       --alias {{ m.id }}
       --model {{ bc250_models_dir }}/{{ m.file }}{% if m.mmproj is defined %} --mmproj {{ bc250_models_dir }}/{{ m.mmproj }}{% endif %}
