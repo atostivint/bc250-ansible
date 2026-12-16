@@ -46,6 +46,12 @@
   become: true
 
   pre_tasks:
+    # Un run filtré par `--tags` ou `--skip-tags` saute les pré-tâches sans
+    # tag, y compris le `setup` qui collecte les faits. Le rôle importe ensuite
+    # le pré-vol en `always` et lit `ansible_facts['kernel']` : sans ces tags,
+    # toute application ciblée (`--tags inference,audio`) meurt sur une variable
+    # indéfinie. Le réveil, le keep-awake et les faits sont des prérequis de
+    # toutes les tâches, donc toujours exécutés.
     - name: État de la passerelle de démarrage à froid
       ansible.builtin.uri:
         url: "{{ bc250_gateway_url }}/health"
@@ -58,6 +64,7 @@
       # allumée et joignable en SSH (c'est le `wait_for` qui tranchera).
       failed_when: false
       when: bc250_keep_awake | default(true) | bool
+      tags: [always]
 
     - name: Réveiller la carte si elle dort
       ansible.builtin.uri:
@@ -71,6 +78,7 @@
       when:
         - bc250_keep_awake | default(true) | bool
         - (bc250_gw_health.json.backend | default('')) != 'ready'
+      tags: [always]
 
     - name: Retenir la carte allumée pendant toute l'application
       ansible.builtin.uri:
@@ -85,6 +93,7 @@
       become: false
       changed_when: false
       when: bc250_keep_awake | default(true) | bool
+      tags: [always]
 
     - name: La carte répond en SSH
       ansible.builtin.wait_for:
@@ -94,9 +103,11 @@
       delegate_to: localhost
       become: false
       when: bc250_keep_awake | default(true) | bool
+      tags: [always]
 
     - name: Faits de la carte (après le réveil)
       ansible.builtin.setup:
+      tags: [always]
 
   tasks:
     - name: Configuration du nœud, carte retenue allumée
