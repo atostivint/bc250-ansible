@@ -344,6 +344,18 @@ bc250_models:
     url: "https://huggingface.co/ISTA-DASLab/Qwen3.8-27B-GSQ-RCO-GGUF/resolve/main/Qwen3.8-27B-GSQ-RCO-IQ2_S.gguf"
     sha256: "16c9802111aa9ef3acde465188d6d601f8db128ee3d828ad983a5caca4135ecb"
     size_gib: 8.63
+  # Loyal 6GB (LoyalAI/loyal-6gb, 16/12/2026) : base Qwen3.8-27B à poids
+  # ternaires TQ1_0 (26,90B paramètres, 1,69 bpw), fichier unique 5,74 Gio,
+  # natif 262k. Le GGUF exige le runtime patché `explicit-post` : b12977
+  # refuse au chargement `unsupported prism.hadamard.sign_mode`. Banc jetable
+  # 16/12 à 64k, KV q8_0, ubatch 128, sans ngram : génération stable
+  # 11,35 tok/s (2×128), prefill 91,7 tok/s à 845 jetons, tool call, français
+  # et JSON strict valides ; VRAM 8,28 Gio + GTT 0,49 Gio. Le preset de
+  # production est à valider après apply (mêmes réglages).
+  - name: "loyal-6gb.gguf"
+    url: "https://huggingface.co/LoyalAI/loyal-6gb/resolve/main/loyal-6gb.gguf"
+    sha256: "fd6c4ab8bad7bd626b70c14fe139818b2501c54ced96130672afc01aed8ec079"
+    size_gib: 5.74
   # Qwen4-35B-A3B UD-IQ1_S (04/12/2026) : GGUF en deux fichiers, le second
   # contenant la table PLE de 20B paramètres lue à la demande depuis le SSD.
   # Arch `qwen4exp` supportée par b12977 (b12931 refusait le tokenizer).

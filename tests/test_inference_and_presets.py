@@ -487,7 +487,10 @@ class InklingEtArchitecturesExotiques(unittest.TestCase):
         # harmonisation (cf. règle A/B du skill BC-250).
         sans_cache_reuse = {"Nanbeige4.3-3B-Q6_K", "Zaya1.5-8B-Diffusion-Q4_K_M",
                             "Luciole-8B-Instruct-1.1-Q4_K_M",
-                            "SelfForge-35B-LoRA"}
+                            "SelfForge-35B-LoRA",
+                            # 16/12/2026 : qwen35 hybride lineaire/attention,
+                            # `--cache-reuse` est refuse par le contexte.
+                            "Loyal-6GB"}
         regardes = 0
         for entree in entrees:
             for cle in ("id", "name", "file", "ctx", "parallel"):
@@ -923,6 +926,42 @@ class Qwen36DistillLora(unittest.TestCase):
         self.assertIn(f'  {self.ID}:\n    c: 131072\n', self.defauts)
 
 
+class Loyal6GB(unittest.TestCase):
+    """Loyal 6GB : runtime patché explicite, 64k, sans ngram ni cache-reuse."""
+
+    ID = "Loyal-6GB"
+    FILE = "loyal-6gb.gguf"
+    SHA = "fd6c4ab8bad7bd626b70c14fe139818b2501c54ced96130672afc01aed8ec079"
+
+    def setUp(self) -> None:
+        self.defauts = _lire_defauts()
+        self.swap = _lire(ROLE / "templates/llama-swap.yaml.j2")
+
+    def test_catalogue_avec_sha_de_l_editeur(self):
+        self.assertIn(f'name: "{self.FILE}"', self.defauts)
+        self.assertIn(f'sha256: "{self.SHA}"', self.defauts)
+
+    def test_preset_swap_porte_le_runtime_dedie(self):
+        entrees = {e["id"]: e for e in _entrees_swap()}
+        self.assertIn(self.ID, entrees)
+        e = entrees[self.ID]
+        self.assertEqual(e["file"], self.FILE)
+        self.assertEqual(str(e["ctx"]), "65536")
+        self.assertEqual(str(e["parallel"]), "1")
+        self.assertEqual(e["kv_type"], "q8_0")
+        self.assertEqual(str(e["ubatch"]), "{{ bc250_chat_ubatch }}")
+        self.assertEqual(e["binary"], "{{ bc250_loyal_bin }}")
+        self.assertEqual(e["env"], {"LD_LIBRARY_PATH": "{{ bc250_loyal_runtime_dir }}"})
+        self.assertFalse(_actif(e, "spec_ngram", defaut=False))
+        self.assertFalse(_actif(e, "cache_reuse"))
+
+    def test_gabarit_utilise_le_binaire_par_defaut(self):
+        # La boucle garde le binaire du chat quand `binary` est absent.
+        self.assertIn("{{ m.binary | default(bc250_llama_bin) }}", self.swap)
+        self.assertIn('bc250_loyal_runtime_dir: "/usr/local/lib/bc250/llama.cpp/loyal-1f1e6cb"', self.defauts)
+        self.assertIn('bc250_loyal_bin: "{{ bc250_loyal_runtime_dir }}/llama-server"', self.defauts)
+
+
 class EnvironnementHeriteParLlamaSwap(unittest.TestCase):
     """L'unité llama-swap doit lire le MÊME fichier d'environnement.
 
@@ -1051,6 +1090,9 @@ SANS_NGRAM = frozenset(
         # 14/12/2026 : LFM3-Audio-2B bancé sans drafter ; le n-gram n'a pas
         # été mesuré sur ce GGUF audio temps réel.
         "LFM3-Audio-2B-Q4_K_M",
+        # 16/12/2026 : Loyal 6GB, acceptation ngram ~0,11-0,18 ; la 2e passe
+        # est tombée à 7,0 tok/s contre 11,35 stables sans drafter.
+        "Loyal-6GB",
     }
 )
 
