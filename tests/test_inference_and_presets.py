@@ -409,7 +409,7 @@ class InklingEtArchitecturesExotiques(unittest.TestCase):
         self.swap = _lire(ROLE / "templates/llama-swap.yaml.j2")
 
     def test_inkling_deux_quants_et_cache_prompt_amont(self):
-        self.assertIn('bc250_llama_version: "b12977"', self.defauts)
+        self.assertIn('bc250_llama_version: "b13385"', self.defauts)
         entrees = {e["id"]: e for e in _entrees_swap()}
         for alias in ("Inkling-2-Mini-UD-IQ2_XXS", "Inkling-2-Mini-UD-IQ3_XXS"):
             self.assertIn(alias, entrees)
@@ -603,9 +603,9 @@ class Qwen4Promotion32k(unittest.TestCase):
         self.swap = _lire(ROLE / "templates/llama-swap.yaml.j2")
 
     def test_binaire_avec_tokenizer_qwen4(self):
-        self.assertIn('bc250_llama_version: "b12977"', self.defauts)
+        self.assertIn('bc250_llama_version: "b13385"', self.defauts)
         self.assertIn(
-            'bc250_llama_sha256: "0c594d3959fc30b3bec61f7a6a488552bc78d97f3793ebd9e96400a4c168381a"',
+            'bc250_llama_sha256: "24f846398d81569ac178b6860d439576c2d562e2965d2ede7ec5df98f5fa12a3"',
             self.defauts,
         )
 

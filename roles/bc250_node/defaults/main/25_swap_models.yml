@@ -21,6 +21,8 @@
 #   ctx_checkpoints `--ctx-checkpoints` ; absent = `bc250_chat_ctx_checkpoints`,
 #                   `false` = pas de checkpoints (modèles sans KV classique)
 #   kv_type         type KV des deux côtés (`--cache-type-k` ET `-v`)
+#   backend_sampling  `--backend-sampling` (defaut : bc250_backend_sampling,
+#                   vrai ; ignore si CPU/embeddings/binaire dedie)
 #   spec_ngram      ajoute `--spec-type ngram-mod` sous garde
 #                   `bc250_spec_ngram_enabled`. Vrai par défaut sur tout modèle
 #                   texte/chat/code à KV d'attention : le décodage spéculatif

@@ -11,6 +11,10 @@ bc250_chat_ctx_checkpoints: 0
 bc250_fast_ubatch: 512
 bc250_prompt_cache_reuse: 256
 bc250_spec_ngram_enabled: true
+# - backend_sampling : echantillonnage sur le GPU (--backend-sampling), gain
+#   mesure +2,5 a +4,4 % en decode sur Ornith avec ngram-mod. Auto-desactive
+#   par llama.cpp sur les requetes grammar/JSON (fallback safe).
+bc250_backend_sampling: true
 
 # ── Threads CPU ────────────────────────────────────────────────────────────
 # Une seule valeur pour tous les moteurs qui tournent sur le CPU : Olala

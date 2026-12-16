@@ -26,8 +26,10 @@
 # `qwen4exp` mais refusait le GGUF avec `unknown pre-tokenizer type: 'qwen4'`.
 # Banc du 04/12 valide sur ce tag : Qwen4-35B-A3B-UD-IQ1_S à 32k, médiane
 # 56,0 tok/s sur 3×256 jetons et prefill 354 tok/s à 7,7k.
-bc250_llama_version: "b12977"
-bc250_llama_sha256: "0c594d3959fc30b3bec61f7a6a488552bc78d97f3793ebd9e96400a4c168381a"
+# b13385 (nightly 2026-12-16) : +0,2 a +0,6 % prefill et +0,9 a +1,6 % decode
+# mesures en runs entrelaces sur Ornith et flint (banc 16/12).
+bc250_llama_version: "b13385"
+bc250_llama_sha256: "24f846398d81569ac178b6860d439576c2d562e2965d2ede7ec5df98f5fa12a3"
 
 # ── bc250_memcfg (split RAM/VRAM, écrit dans le CMOS, BIOS stock accepté) ────
 bc250_memcfg_version: "v0.1"
