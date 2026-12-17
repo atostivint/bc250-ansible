@@ -475,7 +475,8 @@ class InklingEtArchitecturesExotiques(unittest.TestCase):
         # lexical n'est pas réutilisé d'une requête à l'autre). RWKV-7 est un
         # RNN pur : pas de KV par token à réutiliser, donc pas de cache-reuse,
         # mais son slot reste sauvegardable.
-        embeddings = {"Qwen3-Embedding-4B-Q4_K_M", "bge-m3-q8_0"}
+        embeddings = {"Qwen3-Embedding-4B-Q4_K_M", "bge-m3-q8_0",
+                      "Qwen3-VL-Embedding-2B-Q4_K_M", "EmbeddingGemma-2-Q8_0"}
         # 14/12/2026 : le preset audio temps réel est un session WebSocket
         # holdue pendant tout l'appel, pas une suite de requêtes indépendantes :
         # ni cache de prompt ni slot-save n'ont été mesurés sur ce GGUF.
@@ -1071,6 +1072,8 @@ SANS_NGRAM = frozenset(
     {
         "Qwen3-Embedding-4B-Q4_K_M",
         "bge-m3-q8_0",
+        "Qwen3-VL-Embedding-2B-Q4_K_M",
+        "EmbeddingGemma-2-Q8_0",
         "LightOnOCR-3-4B-Q4_K_M",
         "BitNet-b1.58-2B-4T-i2_s",
         # 09/12/2026 : avec --cache-reuse 256 + ngram, une génération de 2048
@@ -1104,6 +1107,8 @@ PARALLEL_DEUX = (
     "Spark-X2.6-4B-Q4_K_M",
     "Qwen3-Embedding-4B-Q4_K_M",
     "bge-m3-q8_0",
+    "Qwen3-VL-Embedding-2B-Q4_K_M",
+    "EmbeddingGemma-2-Q8_0",
 )
 
 

@@ -534,6 +534,44 @@ bc250_swap_models:
       - "--embeddings"
       - "--pooling last"
       - "--batch-size 2048"
+  # Embeddings multimodaux (17/12/2026) : texte + image via /v1/embeddings,
+  # projecteur `mmproj` dans le même répertoire. Mêmes règles que les
+  # embedders texte (pas de jinja/cache-reuse/slot). Batch/ubatch 2048 ;
+  # ctx 16384 (8 192 par slot) pour Qwen3-VL, 8192 (4 096 par slot) pour
+  # EmbeddingGemma. Mesuré sur 30 mèmes : Qwen 2,54 s/image (médiane 2,41),
+  # Gemma 0,33 s/image (médiane 0,33).
+  - id: Qwen3-VL-Embedding-2B-Q4_K_M
+    name: Qwen3-VL Embedding 2B (Q4_K_M + mmproj, /v1/embeddings texte + image)
+    file: Qwen.Qwen3-VL-Embedding-2B.Q4_K_M.gguf
+    mmproj: mmproj-Qwen.Qwen3-VL-Embedding-2B.f16.gguf
+    ctx: 16384
+    parallel: 2
+    ubatch: 2048
+    ctx_checkpoints: false
+    cache_reuse: false
+    slot_save: false
+    jinja: false
+    extra_args:
+      - "--embeddings"
+      - "--pooling last"
+      - "--batch-size 2048"
+
+  - id: EmbeddingGemma-2-Q8_0
+    name: EmbeddingGemma 2 (Q8_0 + mmproj, /v1/embeddings texte + image)
+    file: embeddinggemma-2-Q8_0.gguf
+    mmproj: mmproj-embeddinggemma-2-Q8_0.gguf
+    ctx: 8192
+    parallel: 2
+    ubatch: 2048
+    ctx_checkpoints: false
+    cache_reuse: false
+    slot_save: false
+    jinja: false
+    extra_args:
+      - "--embeddings"
+      - "--pooling mean"
+      - "--batch-size 2048"
+
 
   - id: granite-4.0-h-tiny-Q4_K_M
     name: Granite 4.0-H Tiny (Q4_K_M, hybride Mamba-2/MoE, 32k)

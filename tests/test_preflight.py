@@ -127,14 +127,15 @@ class BudgetDisquePreflight(unittest.TestCase):
         self.assertNotIn("bc250_models_total_gib }} Gio de poids déclarés", bloc)
 
     def test_calcul_du_budget_sur_la_carte(self):
-        # État courant : 58 entrées, 309,09 Gio déclarés (Loyal 6GB, 5,74 Gio,
-        # ajouté le 16/12 après les 2 poids LFM3-Audio du 14/12), plafond +
-        # marge = 350 Gio, bien au-delà des ~52,6 Gio libres de /var.
+        # État courant : 62 entrées, 311,69 Gio déclarés (Loyal 6GB, 5,74 Gio,
+        # ajouté le 16/12 ; 4 poids embeddings multimodaux, 2,60 Gio, le 17/12),
+        # plafond +
+        # marge = 352 Gio, bien au-delà des ~52,6 Gio libres de /var.
         total = sum(t for _, t in self.catalogue)
         marge = _marge_gib(self.defauts)
-        self.assertEqual(len(self.catalogue), 58)
-        self.assertAlmostEqual(total, 309.09, places=2)
-        self.assertEqual(math.ceil(total + marge), 350)
+        self.assertEqual(len(self.catalogue), 62)
+        self.assertAlmostEqual(total, 311.69, places=2)
+        self.assertEqual(math.ceil(total + marge), 352)
         self.assertGreater(math.ceil(total + marge), LIBRES_CARTE_GIB)
         # Correctif : tous les poids déjà présents → il ne reste que la marge,
         # et 40 Gio passent dans les 52,6 Gio libres → `--tags models` débloqué.
