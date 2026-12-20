@@ -967,7 +967,7 @@ class Loyal6GB(unittest.TestCase):
 
 
 class MuseGlimmer15(unittest.TestCase):
-    """Muse Glimmer 1.5 30B : quant communautaire DMix IQ3_M, 64k, q8_0."""
+    """Muse Glimmer 1.5 30B : quant communautaire DMix IQ3_M, 128k, q8_0."""
 
     ID = "Muse-Glimmer-1.5-30B-12.4G-DMix-IQ3_M"
     FILE = "Muse-Glimmer-1.5-30B-12.4G-DMix-IQ3_M.gguf"
@@ -986,7 +986,7 @@ class MuseGlimmer15(unittest.TestCase):
         self.assertIn(self.ID, entrees)
         e = entrees[self.ID]
         self.assertEqual(e["file"], self.FILE)
-        self.assertEqual(str(e["ctx"]), "65536")
+        self.assertEqual(str(e["ctx"]), "131072")
         self.assertEqual(str(e["parallel"]), "1")
         self.assertEqual(e["kv_type"], "q8_0")
         self.assertEqual(str(e["ubatch"]), "{{ bc250_chat_ubatch }}")
