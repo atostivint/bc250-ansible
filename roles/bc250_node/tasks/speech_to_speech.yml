@@ -17,7 +17,7 @@
 # routeur (`bc250_llama_port`) devient injoignable et la passerelle coupe la
 # prise.
 - name: Serveur speech-to-speech
-  when: bc250_s2s_enabled | bool
+  when: bc250_s2s_enabled | bool and 'LFM3-Audio-2B-Q4_K_M' in bc250_model_ids_active
   block:
     - name: Répertoires du serveur vocal
       ansible.builtin.file:

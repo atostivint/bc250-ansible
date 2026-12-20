@@ -33,10 +33,12 @@ routing:
         exclusive: true
         persistent: false
         members: [{{ bc250_audio_chat_model }}]
+{% if bc250_audio_group_members | length > 0 %}
       audio:
         swap: true
         exclusive: true
-        members: [stt-fr, tts-fr, LFM3-Audio-2B-Q4_K_M]
+        members: [{{ bc250_audio_group_members | join(', ') }}]
+{% endif %}
 
 models:
   # Modèles llama-server STANDARDS : un bloc par entrée de `bc250_swap_models`
@@ -56,6 +58,7 @@ models:
   # llama-swap est un ensemble de boîtes noires et Grafana ne voit que le débit
   # agrégé du routeur.
 {% for m in bc250_swap_models %}
+{% if (m.always | default(false) or m.id in bc250_model_ids_active) and (m.id != "SelfForge-35B-LoRA" or bc250_selforge_lora_enabled | bool) %}
   {{ m.id }}:
     name: {{ m.name }}
     proxy: http://127.0.0.1:${PORT}
@@ -69,12 +72,14 @@ models:
     checkEndpoint: /health
     ttl: {{ m.ttl | default(300) }}
     unloadTimeout: 60
+{% endif %}
 {% endfor %}
 
   # SenseNova-Loop : runtime dédié (fork patché de llama-server + noyaux
   # Vulkan), donc `--metrics` comme le binaire du chat et pas comme un serveur
   # audio. Non groupé : il entre dans le groupe par défaut, donc swap avec
   # l'audio, et swap avec le chat (desormais non persistant).
+{% if "SenseNova-Loop-9B-abliterated-Q4_K_M" in bc250_model_ids_active %}
   SenseNova-Loop-9B-abliterated-Q4_K_M:
     name: SenseNova-Loop-9B abliterated (Q4_K_M + DFlash)
     proxy: http://127.0.0.1:${PORT}
@@ -95,6 +100,7 @@ models:
     checkEndpoint: /health
     ttl: 300
     unloadTimeout: 60
+{% endif %}
 
   # Olala v1.0 mini (OVHai) : fork dédié, CPU seul (quantifié sur GPU => NaN).
   # Le binaire est installé à la main depuis le commit épinglé dans les defaults
@@ -102,6 +108,7 @@ models:
   # Fork lui aussi dérivé de llama-server : `--metrics` est posé comme dans la
   # boucle, même si le calcul est sur CPU.
   # Groupe par défaut : swap avec le chat et l'audio, un seul modèle texte à la fois.
+{% if "Olala-v1.0-mini-7A1B-q5_k_m" in bc250_model_ids_active %}
   Olala-v1.0-mini-7A1B-q5_k_m:
     name: Olala v1.0 mini 7A1B (q5_k_m, CPU, 32k optimise)
     proxy: http://127.0.0.1:${PORT}
@@ -119,8 +126,10 @@ models:
     checkEndpoint: /health
     ttl: 300
     unloadTimeout: 60
+{% endif %}
 
 {% if bc250_clipstral_enabled | bool %}
+{% if "Mistral-Multimodal-Embed-1B-Q8_0" in bc250_model_ids_active %}
   Mistral-Multimodal-Embed-1B-Q8_0:
     name: Clipstral 1B (Q8_0, CPU, /v1/embeddings texte + image)
     proxy: http://127.0.0.1:${PORT}
@@ -134,9 +143,11 @@ models:
     checkEndpoint: /health
     ttl: 300
     unloadTimeout: 30
+{% endif %}
 {% endif %} 
 
 {% if bc250_image_gen_enabled | bool %}
+{% if "Z-Image-Turbo" in bc250_model_ids_active %}
   Z-Image-Turbo:
     name: Z-Image-Turbo (Q4_K, Vulkan, /v1/images/generations)
     proxy: http://127.0.0.1:${PORT}
@@ -152,9 +163,11 @@ models:
     checkEndpoint: /v1/models
     ttl: {{ bc250_sd_ttl_seconds }}
     unloadTimeout: 60
+{% endif %}
 {% endif %} 
 
 
+{% if "stt-fr" in bc250_model_ids_active %}
   stt-fr:
     name: Whisper large-v3-turbo (FR)
     capabilities: { in: [audio], out: [text] }
@@ -169,7 +182,9 @@ models:
     checkEndpoint: /
     ttl: {{ bc250_audio_ttl_seconds }}
     unloadTimeout: 30
+{% endif %}
 
+{% if "tts-fr" in bc250_model_ids_active %}
   tts-fr:
     name: audio.cpp Vulkan (Kokoro + pack STT/TTS)
     capabilities: { in: [text, audio], out: [audio, text] }
@@ -188,3 +203,4 @@ models:
     checkEndpoint: /health
     ttl: {{ bc250_audio_ttl_seconds }}
     unloadTimeout: 30
+{% endif %}

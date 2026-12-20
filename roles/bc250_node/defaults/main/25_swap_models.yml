@@ -51,6 +51,7 @@ bc250_swap_models:
   - id: "{{ bc250_audio_chat_model }}"
     name: "{{ bc250_audio_chat_model }}"
     file: "{{ bc250_audio_chat_model }}.gguf"
+    always: true
     ctx: 131072
     parallel: 1
     # Ubatch PROPRE au chat vocal (`bc250_audio_chat_ubatch`, plus large que le
