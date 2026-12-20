@@ -462,4 +462,19 @@ bc250_models:
     url: "https://huggingface.co/OpenLLM-France/Luciole-8B-Instruct-1.1-GGUF/resolve/main/Luciole-8B-Instruct-1.1-Q4_K_M.gguf"
     sha256: "3d02a41420877aff876ef8627c0a993bd396c4014ff4184ee6eb7f3a2b8bb2c3"
     size_gib: 4.62
+  # Muse Glimmer 1.5 30B (Meta, Apache 2.0, dense multimodal ; ici texte seul) :
+  # quant communautaire Me-Daniel DMix-IQ3_M 12,4 Go = 12 438 030 432 o
+  # (11,58 Gio), SHA-256 de l API HF. Banc de production 20/12/2026 via
+  # passerelle (b12977, 64k, KV q8_0, ubatch 128, ngram) : chargement 24,4 s,
+  # prefill 105,8 tok/s sur 1 028 tokens, generation 17,1 tok/s mediane
+  # (19,9 / 17,1 / 16,0), MemAvailable 1 576 Mio apres chargement, tool call
+  # deux tours, francais et JSON strict valides. Banc local a chaud a 64k :
+  # 27,3 tok/s median (3x256) ; sclk retombe de 1750 a 1230 MHz a 73 C.
+  # Le modele raisonne par defaut (`reasoning_effort` low/medium/high/xhigh) :
+  # prevoir le budget ou `reasoning_effort: low` cote client. Le quant INT4
+  # officiel 14,61 Gio ne tient pas sur la carte.
+  - name: "Muse-Glimmer-1.5-30B-12.4G-DMix-IQ3_M.gguf"
+    url: "https://huggingface.co/Me-Daniel/Muse-Glimmer-1.5-30B-GGUF/resolve/main/Muse-Glimmer-1.5-30B-12.4G-DMix-IQ3_M.gguf"
+    sha256: "caa785bfbc8557d1188c87276743e775d4f33dd549180b7628fa32135080ae14"
+    size_gib: 11.58
 bc250_download_models: true

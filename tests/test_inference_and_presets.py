@@ -491,7 +491,10 @@ class InklingEtArchitecturesExotiques(unittest.TestCase):
                             "SelfForge-35B-LoRA",
                             # 16/12/2026 : qwen35 hybride lineaire/attention,
                             # `--cache-reuse` est refuse par le contexte.
-                            "Loyal-6GB"}
+                            "Loyal-6GB",
+                            # 20/12/2026 : muse-glimmer hybride SWA/global,
+                            # llama.cpp refuse `--cache-reuse` sur ce contexte.
+                            "Muse-Glimmer-1.5-30B-12.4G-DMix-IQ3_M"}
         regardes = 0
         for entree in entrees:
             for cle in ("id", "name", "file", "ctx", "parallel"):
@@ -961,6 +964,34 @@ class Loyal6GB(unittest.TestCase):
         self.assertIn("{{ m.binary | default(bc250_llama_bin) }}", self.swap)
         self.assertIn('bc250_loyal_runtime_dir: "/usr/local/lib/bc250/llama.cpp/loyal-1f1e6cb"', self.defauts)
         self.assertIn('bc250_loyal_bin: "{{ bc250_loyal_runtime_dir }}/llama-server"', self.defauts)
+
+
+class MuseGlimmer15(unittest.TestCase):
+    """Muse Glimmer 1.5 30B : quant communautaire DMix IQ3_M, 64k, q8_0."""
+
+    ID = "Muse-Glimmer-1.5-30B-12.4G-DMix-IQ3_M"
+    FILE = "Muse-Glimmer-1.5-30B-12.4G-DMix-IQ3_M.gguf"
+    SHA = "caa785bfbc8557d1188c87276743e775d4f33dd549180b7628fa32135080ae14"
+
+    def setUp(self) -> None:
+        self.defauts = _lire_defauts()
+
+    def test_catalogue_avec_sha(self):
+        self.assertIn(f'name: "{self.FILE}"', self.defauts)
+        self.assertIn(f'sha256: "{self.SHA}"', self.defauts)
+        self.assertIn('size_gib: 11.58', self.defauts)
+
+    def test_preset_swap(self):
+        entrees = {e["id"]: e for e in _entrees_swap()}
+        self.assertIn(self.ID, entrees)
+        e = entrees[self.ID]
+        self.assertEqual(e["file"], self.FILE)
+        self.assertEqual(str(e["ctx"]), "65536")
+        self.assertEqual(str(e["parallel"]), "1")
+        self.assertEqual(e["kv_type"], "q8_0")
+        self.assertEqual(str(e["ubatch"]), "{{ bc250_chat_ubatch }}")
+        self.assertTrue(_actif(e, "spec_ngram", defaut=False))
+        self.assertFalse(_actif(e, "cache_reuse"))
 
 
 class EnvironnementHeriteParLlamaSwap(unittest.TestCase):

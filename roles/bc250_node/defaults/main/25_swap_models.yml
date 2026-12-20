@@ -708,3 +708,21 @@ bc250_swap_models:
     kv_type: q4_0
     spec_ngram: false
     cache_reuse: false
+
+  # Muse Glimmer 1.5 30B (dense, hybride 13 couches globales / 39 SWA) :
+  # quant communautaire DMix IQ3_M, 12 438 030 432 o (11,58 Gio). Banc
+  # jetable 20/12/2026, split 512, b12977, 64k, KV q8_0, ubatch 128 :
+  # production via gateway (b12977, 64k, KV q8_0, ubatch 128, ngram) :
+  # chargement 24,4 s, 17,1 tok/s median (19,9 / 17,1 / 16,0), prefill
+  # 105,8 tok/s sur 1 028 tokens, MemAvailable 1 576 Mio apres chargement,
+  # tool call, francais et JSON valides. `--cache-reuse` refuse (hybride).
+  - id: Muse-Glimmer-1.5-30B-12.4G-DMix-IQ3_M
+    name: Muse Glimmer 1.5 30B (DMix IQ3_M, 64k)
+    file: Muse-Glimmer-1.5-30B-12.4G-DMix-IQ3_M.gguf
+    ctx: 65536
+    parallel: 1
+    ubatch: "{{ bc250_chat_ubatch }}"
+    ctx_checkpoints: "0"
+    kv_type: q8_0
+    spec_ngram: true
+    cache_reuse: false
