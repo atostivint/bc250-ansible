@@ -710,16 +710,18 @@ bc250_swap_models:
     cache_reuse: false
 
   # Muse Glimmer 1.5 30B (dense, hybride 13 couches globales / 39 SWA) :
-  # quant communautaire DMix IQ3_M, 12 438 030 432 o (11,58 Gio). Banc
-  # jetable 20/12/2026, split 512, b12977, 64k, KV q8_0, ubatch 128 :
-  # production via gateway (b12977, 64k, KV q8_0, ubatch 128, ngram) :
-  # chargement 24,4 s, 17,1 tok/s median (19,9 / 17,1 / 16,0), prefill
-  # 105,8 tok/s sur 1 028 tokens, MemAvailable 1 576 Mio apres chargement,
-  # tool call, francais et JSON valides. `--cache-reuse` refuse (hybride).
+  # quant communautaire DMix IQ3_M, 12 438 030 432 o (11,58 Gio). Promu en
+  # 64k le 20/12 (b12977, split 512, q8_0, ubatch 128, ngram) : 17,1 tok/s
+  # median, 105,8 tok/s prefill, 1 576 Mio disponibles. Contexte releve a
+  # 128k le 20/12 (demande Elektro) : chargement 24,2 s, 17,5 tok/s median
+  # (20,3 / 17,5 / 14,4), prefill 110,5 tok/s sur 1 028 tokens, MemAvailable
+  # 950 Mio apres chargement, tool call, francais et JSON valides ; n_ctx
+  # 131072 confirme par /props. Marge memoire reduite a ~0,9 Gio.
+  # `--cache-reuse` refuse (hybride).
   - id: Muse-Glimmer-1.5-30B-12.4G-DMix-IQ3_M
-    name: Muse Glimmer 1.5 30B (DMix IQ3_M, 64k)
+    name: Muse Glimmer 1.5 30B (DMix IQ3_M, 128k)
     file: Muse-Glimmer-1.5-30B-12.4G-DMix-IQ3_M.gguf
-    ctx: 65536
+    ctx: 131072
     parallel: 1
     ubatch: "{{ bc250_chat_ubatch }}"
     ctx_checkpoints: "0"
