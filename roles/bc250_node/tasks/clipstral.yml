@@ -8,6 +8,7 @@
   when:
     - bc250_audio_router_enabled | bool
     - bc250_clipstral_enabled | bool
+    - bc250_clipstral_active | bool
   block:
     - name: Répertoires Clipstral
       ansible.builtin.file:

@@ -52,7 +52,7 @@ Tell the user what is required, then verify it in [Step 3](#3-preflight-read-onl
 | SSH | Key-based, non-interactive access from the control host to the board. The agent cannot type a password. |
 | Sudo | `sudo -n true` must succeed for the install account. If it does not, the user runs the playbook themselves (see [Step 4.6](#46-apply)). |
 | Control host | Linux, macOS, or WSL with `git`, `curl`, `tar`, Python 3.10+, and network access to the board on TCP 22 and 8080 |
-| Disk on `/var` | Full catalog: about **203 GiB of weights**, and the preflight requires the catalog total **+ 40 GiB** of headroom (about **243 GiB free**). `--skip-tags models` or a subset avoids this. |
+| Disk on `/var` | Full catalog: about **317 GiB of catalogued GGUF** plus ~24 GiB of optional audio/image/Clipstral assets; preflight requires the catalog total **+ 40 GiB** of headroom (about **357 GiB free** for the GGUF alone). `--skip-tags models` or a subset avoids this. |
 | Optional gateway | An always-on Linux host with Docker Engine + Compose v2 and internet access for the first image build, plus a smart plug that can be switched over HTTP (Home Assistant webhook or REST, Tasmota, Shelly, ...). Kubernetes is possible; see [Step 6.7](#67-kubernetes-alternative). |
 | Optional extras | Home Assistant MQTT for telemetry (off by default here), an off-peak electricity window, and client API keys if the gateway is exposed beyond the LAN |
 
@@ -87,42 +87,50 @@ before running anything. Do not proceed with an unanswered item.
 
 ### Q3 - Model catalog
 
-> Do you want the full model catalog, no model weights, or a subset?
+> Do you want the full model catalog or a subset of it?
 
 Explain the trade-off before they answer:
 
 | Choice | What it does | Disk on `/var` |
 |---|---|---|
-| **Full catalog** (default) | 33 llama-swap presets; 35 weight files including `mmproj` projectors; about 203 GiB of downloads | about 243 GiB free (weights + 40 GiB headroom) |
-| **No weights** | Configures memory, services, router, cooling, CU unlock; no GGUF download. Add models later. | about 40 GiB free |
-| **Subset** | Downloads only the GGUF files the user picks. The preflight budget follows the subset. | subset total + 40 GiB |
+| **Full catalog** (default) | 60 llama-swap model IDs; 64 catalogued GGUF files (316.7 GiB) including SenseNova weights + drafter, plus audio, image and Clipstral assets (~24 GiB) | about 357 GiB free for the catalogue + 40 GiB headroom; allow ~380 GiB in practice |
+| **No weights** | Configures memory, services, router, cooling, CU unlock; no model download (`--skip-tags models`, or `bc250_download_models: false`) | about 40 GiB free |
+| **Subset** | Downloads and exposes only the chosen model IDs and their dependent files (mmproj, LoRA, shards, drafter) | subset total + 40 GiB |
 
-The preflight budget is derived from `bc250_models`, so **a subset or a no-weights
-install must override `bc250_models`** (Step 4.4). `--skip-tags models` alone still
-demands the full-catalog budget.
+The public manifest is `roles/bc250_node/defaults/main/10_models_catalog.yml`
+(64 GGUF entries) plus `15_model_selection.yml` (60 IDs and their file bundles).
+Set `bc250_models_enabled` to a list of IDs; leave it unset or `[]` for the full
+catalog. `bc250_models_enabled` replaces the old `bc250_models` override: do
+not override `bc250_models` itself. Unknown IDs fail in preflight.
 
-To help the user choose a subset, list the catalog (run from the repo root, after
-Step 4.1):
+To list the IDs and their files (run from the repo root after Step 4.1):
 
 ```bash
 .venv/bin/python - <<'PY'
 import pathlib, yaml
 
-# The role defaults are split per domain in roles/bc250_node/defaults/main/*.yml
-# and Ansible loads them by alphabetical file name. Merge them the same way.
 main = pathlib.Path("roles/bc250_node/defaults/main")
 data = {}
 for f in sorted(main.glob("*.yml")):
     data.update(yaml.safe_load(f.read_text(encoding="utf-8")) or {})
 
-for m in data["bc250_models"]:
-    print(f"{m['name']:<48} {m['size_gib']:>6} GiB")
+sizes = {m["name"]: m["size_gib"] for m in data["bc250_models"]}
+for b in data["bc250_model_bundles"]:
+    gib = sum(sizes.get(f, 0.0) for f in b["files"])
+    print(f"{b['id']:<52} {gib:6.2f} GiB  -> {', '.join(b['files'])}")
 PY
 ```
 
-Ask for **file names** from that list. Good small picks: `Qwen3.5-4B-Q6_K.gguf`
-(chat, 3.3 GiB), `bge-m3-q8_0.gguf` (embeddings, 0.6 GiB),
-`Qwen2.5-VL-7B-Instruct-Q4_K_M.gguf` + its `mmproj` (vision).
+Ask for **IDs** from that list. Good small picks: `Qwen3.5-4B-Q6_K` (chat,
+always kept active, 3.28 GiB), `bge-m3-q8_0` (embeddings, 0.59 GiB),
+`Qwen2.5-VL-7B-Instruct-Q4_K_M` (vision + mmproj, 5.62 GiB),
+`gpt-oss-20b-MXFP4` (11.28 GiB), `Muse-Glimmer-1.5-30B-12.4G-DMix-IQ3_M`
+(11.58 GiB). `Qwen3.5-4B-Q6_K` is added automatically to any non-empty subset
+because the vocal router keeps it resident. Special engines outside the GGUF
+catalogue have dedicated switches: `bc250_clipstral_enabled`,
+`bc250_image_gen_enabled`, `bc250_audio_extra_models_enabled`; their IDs
+(`Mistral-Multimodal-Embed-1B-Q8_0`, `Z-Image-Turbo`, `stt-fr`, `tts-fr`) can
+also be selected in `bc250_models_enabled`.
 
 ### Q4 - Gateway, smart plug, and off-peak hours
 
@@ -274,50 +282,38 @@ Do not enable the API key here. The verification commands assume it is off.
 
 ### 4.4 Choose the model path
 
-**Full catalog** - do nothing. Make sure no stale override exists:
+**Full catalog** - do nothing; leave `bc250_models_enabled` unset (or `[]`).
+Remove any stale override that set `bc250_models` directly:
 
 ```bash
 rm -f host_vars/bc250-node.yml
 ```
 
-**No model weights** - override the catalog so the preflight budget matches:
+**No model weights** - keep the full config but skip the `models` tag (and the
+model download tasks) during the playbook run (Step 4.6), or set
+`bc250_download_models: false` in `group_vars/bc250.yml`. Do not set
+`bc250_models_enabled: []`: empty means the full catalogue.
+
+**Subset** - write the selected IDs in `host_vars/bc250-node.yml` (replace the
+example list with the IDs the user picked):
 
 ```bash
 mkdir -p host_vars
-printf 'bc250_models: []\n' > host_vars/bc250-node.yml
+cat > host_vars/bc250-node.yml <<'EOF'
+bc250_models_enabled:
+  - Qwen3.5-4B-Q6_K
+  - bge-m3-q8_0
+  - Muse-Glimmer-1.5-30B-12.4G-DMix-IQ3_M
+EOF
 ```
 
-**Subset** - generate the override from the shipped catalog. Replace the `wanted`
-set with the file names the user picked:
-
-```bash
-.venv/bin/python - <<'PY'
-import pathlib, yaml
-wanted = {"Qwen3.5-4B-Q6_K.gguf", "bge-m3-q8_0.gguf"}   # REPLACE with the answer
-
-# The role defaults are split per domain in roles/bc250_node/defaults/main/*.yml
-# and Ansible loads them by alphabetical file name. Merge them the same way.
-main = pathlib.Path("roles/bc250_node/defaults/main")
-defaults = {}
-for f in sorted(main.glob("*.yml")):
-    defaults.update(yaml.safe_load(f.read_text(encoding="utf-8")) or {})
-
-selected = [m for m in defaults["bc250_models"] if m["name"] in wanted]
-missing = wanted - {m["name"] for m in selected}
-if missing:
-    raise SystemExit(f"unknown model file(s): {sorted(missing)}")
-out = pathlib.Path("host_vars/bc250-node.yml")
-out.parent.mkdir(exist_ok=True)
-out.write_text(yaml.safe_dump({"bc250_models": selected}, sort_keys=False))
-print(f"wrote {out} with {len(selected)} file(s)")
-PY
-```
-
-The `host_vars` file wins over the role default, so the preflight budget, the
-downloads, and the report all agree on the same set.
-
-To add weights later, delete `host_vars/bc250-node.yml` for the full catalog, or
-regenerate it with a larger selection, then run the playbook again.
+The preflight disk budget, the `get_url` downloads, the llama-swap model list
+and the report all follow `bc250_models_enabled`. Dependencies such as `mmproj`,
+LoRA adapters, the second Qwen4 shard and the SenseNova drafter are included
+automatically. Unselected files that are already on disk are not deleted
+(`bc250_models_prune` is false by default). To add models later, extend the list
+and run the playbook again; to return to everything, delete the override or set
+`bc250_models_enabled: []`.
 
 ### 4.5 Validate and simulate
 
@@ -722,7 +718,7 @@ placeholder addresses; update it to the user's answers.
 | `bc250_gateway_url is undefined` | `bc250_keep_awake` defaults to true in the playbook. Set it to `false` without a gateway, or provide both `bc250_gateway_url` and `bc250_wake_timeout`. |
 | `bc250_wake_timeout is undefined` | Same: it has no role default. Set `240` when using the gateway. |
 | Preflight: "ne ressemble pas ... BC-250 attendue" | Wrong host, not Bazzite, vCPU count outside 12/16, or a forbidden kernel (`6.15.0`-`6.15.6`, `6.17.8`-`6.17.10`). Change the kernel or the host; do not edit the role. |
-| Preflight: disk refusal | `/var` has less than catalog total + 40 GiB. Free space, or use a subset / `bc250_models: []`. |
+| Preflight: disk refusal | `/var` has less than catalog total + 40 GiB. Free space, or use a subset (`bc250_models_enabled`) / `--skip-tags models`. |
 | `vulkaninfo ... RADV` missing | `sudo rpm-ostree install vulkan-tools`, reboot, re-check. Without RADV there is no inference backend. |
 | `git` missing on the board | `sudo rpm-ostree install git`, reboot, re-check. |
 | A sudo password prompt hangs the agent | Stop. The user runs the playbook with `--ask-become-pass` in their terminal. |
@@ -730,7 +726,7 @@ placeholder addresses; update it to the user's answers.
 | Chat returns `401` | `bc250_api_key_enabled` is on. Either send `Authorization: Bearer <key>` (`sudo cat /etc/bc250/llama-api-key`) or set it back to false. |
 | Chat returns `500` on every generation | The service must be a **user** unit. Do not convert it to a system unit: SELinux `init_t` breaks the router's internal connections. Re-run the playbook and check `systemctl --user` for the `bc250-llm` account. |
 | Empty `content` from a reasoning model | Raise `max_tokens`, or send `chat_template_kwargs.enable_thinking=false` / `reasoning_effort="disabled"`. |
-| No model loads, `/v1/models` is empty | With `bc250_models: []` or a subset, the selected file is not installed. Download it or pick an installed model. |
+| No model loads, `/v1/models` is empty | With a subset (`bc250_models_enabled`) or `--skip-tags models`, the selected file is not installed. Download it or pick an installed model. |
 | Gateway `/v1/models` returns 503 when asleep | The disk cache is empty until the first wake. `POST /admin/wake` once. |
 | Gateway wakes nothing | Check `.env` webhook IDs, the plug's own app, and the board's DHCP reservation. `wake_failures` in `/admin/status` counts consecutive failures. |
 | Ansible stops at the gateway call | The gateway is not reachable from the Ansible host, or its `/admin/*` routes require a key. Start it first, check the URL, or keep `bc250_keep_awake: false`. |

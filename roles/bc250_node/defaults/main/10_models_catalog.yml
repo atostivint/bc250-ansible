@@ -153,10 +153,18 @@ bc250_models:
     url: "https://huggingface.co/ccore/CCORE-Web-Coder-4B/resolve/main/ccore-web-coder-Q4_K_M.gguf"
     sha256: "23ee1f8153ca83076294425e0596606b42fedb8457e3de3ed1e993d689f5c183"
     size_gib: 2.52
-  # SenseNova-Loop : arch `sensenova_loop` ABSENTE de llama.cpp amont. Le GGUF
-  # est déclaré ici pour l'inventaire et le SHA256. Il EST servi dans llama-swap,
-  # mais seulement avec le fork GuideboardLabs et son drafter (voir le gabarit
-  # llama-swap.yaml.j2) ; le binaire amont, lui, rendrait HTTP 500.
+  # SenseNova-Loop : arch `sensenova_loop` ABSENTE de llama.cpp amont. Les deux
+  # GGUF sont servis dans llama-swap avec le fork GuideboardLabs et le drafter
+  # DFlash (voir le gabarit llama-swap.yaml.j2) ; le binaire amont rendrait
+  # HTTP 500. Tailles et SHA256 vérifiés sur l'API Hugging Face et sur la carte.
+  - name: "SenseNova-Loop-9B-abliterated-Q4_K_M.gguf"
+    url: "https://huggingface.co/satellitedown/SenseNova-Loop-9B-abliterated-GGUF/resolve/main/SenseNova-Loop-9B-abliterated-Q4_K_M.gguf"
+    sha256: "af9d1ee39eb2e5fe3bc6090ec57ea407e9057364f5a8fdc6c0458898490e6a4e"
+    size_gib: 5.25
+  - name: "SenseNova-Loop-9B-abliterated-drafter-2-Q4_K_M.gguf"
+    url: "https://huggingface.co/satellitedown/SenseNova-Loop-9B-abliterated-GGUF/resolve/main/SenseNova-Loop-9B-abliterated-drafter-2-Q4_K_M.gguf"
+    sha256: "18f05878ae8790b0d28015be1a744f0c8207050d026917d5adddab5727261eaf"
+    size_gib: 0.85
   - name: "Mellum2-12B-A2.5B-Instruct-Q4_K_M.gguf"
     url: "https://huggingface.co/JetBrains/Mellum2-12B-A2.5B-Instruct-GGUF-Q4_K_M/resolve/main/Mellum2-12B-A2.5B-Instruct-Q4_K_M.gguf"
     sha256: "b04281c27de5d968d577f310d982273b1b13bdbd8117b3ecffffeebfe222f0a7"
@@ -239,15 +247,10 @@ bc250_models:
     url: "https://huggingface.co/OVHaiLLM/Olala-v1.0-mini-7A1B-GGUF/resolve/main/Olala-v1.0-mini-7A1B-q5_k_m.gguf"
     sha256: "ed353d2632c406be9ca2022b35e4c13049d6f8f7390b1c1bb61d6a7d6b971860"
     size_gib: 5.58
-  # Inkling 2 Mini ( Thinking Machines Lab, 20/11/2026 ) : 26,4B totaux,
-  # 5,4B actifs effectifs après 3 passes. Arch GGUF `inkling2_loop` (24 blocs
-  # physiques + boucles), absente des releases b125xx. Le GGUF racine annonce
-  # 48 blocs pour 24 tensors et ne charge pas : utiliser le Shard_Rewrite.
-  # Ancien quant 12,70 Gio conservé pour repli, plus servi depuis le 28/11.
-  - name: "Inkling-2-Mini-UD-Q3_K_XL-Loop.gguf"
-    url: "https://huggingface.co/unsloth/Inkling-2-Mini-GGUF/resolve/main/Shard_Rewrite/Inkling-2-Mini-UD-Q3_K_XL.gguf_file"
-    sha256: "e2d03e8c92ac21cff0e3309b95f40dfd27d1825184f0d2bc09db249797273639"
-    size_gib: 12.70
+  # Inkling 2 Mini (Thinking Machines Lab, 20/11/2026) : 26,4B totaux, 5,4B
+  # actifs après 3 passes. Arch GGUF `inkling2_loop` (24 blocs physiques +
+  # boucles). L'ancien quant Q3_K_XL (12,70 Gio) n'est plus sur la carte ni
+  # servi : il est retiré du catalogue pour rester aligné sur les poids réels.
   # Quant retenu pour le 64k (banc du 28/11) : déjà au layout inkling2_loop,
   # 8 couches pleines logiques, SHA LFS vérifié. Perte de qualité assumée
   # (94,7 % top-token contre 96,3 % en Q3_K_XL) contre un contexte x4.

@@ -4,6 +4,15 @@
 # reste (mémoire, binaire, service, encodage) sans tirer un seul octet de GGUF.
 # Aucun plafond écrit de mémoire : `bc250_models` porte la taille ET le SHA256
 # fournis par l'API HuggingFace, et get_url refuse un fichier qui n'y correspond pas.
+# Seule la sélection `bc250_models_active` est téléchargée et vérifiée ; les
+# fichiers hors catalogue complet restent signalés comme orphelins.
+
+- name: Sélection des modèles publiés actifs
+  ansible.builtin.debug:
+    msg: >-
+      {{ bc250_models_active | length }} fichiers GGUF actifs sur
+      {{ bc250_models | length }} publiés (bc250_models_enabled :
+      {{ bc250_models_enabled if bc250_models_enabled | length > 0 else "tout" }}).
 
 - name: Modèles GGUF
   ansible.builtin.get_url:
@@ -16,7 +25,7 @@
     timeout: 120
     # /tmp est un tmpfs (moitié de la RAM) sur Fedora : 12 Go y échoueraient.
     tmp_dest: "{{ bc250_downloads_dir }}"
-  loop: "{{ bc250_models }}"
+  loop: "{{ bc250_models_active }}"
   loop_control:
     label: "{{ item.name }} ({{ item.size_gib }} Gio)"
   when: bc250_download_models | bool and not ansible_check_mode
@@ -24,7 +33,7 @@
 - name: Le téléchargement peut être coupé — l'état est vérifiable
   ansible.builtin.stat:
     path: "{{ bc250_models_dir }}/{{ item.name }}"
-  loop: "{{ bc250_models }}"
+  loop: "{{ bc250_models_active }}"
   loop_control:
     label: "{{ item.name }}"
   register: bc250_model_files

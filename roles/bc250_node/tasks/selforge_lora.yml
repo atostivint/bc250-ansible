@@ -13,7 +13,9 @@
     owner: root
     group: root
     mode: "0755"
-  when: bc250_selforge_lora_enabled | bool
+  when:
+    - bc250_selforge_lora_enabled | bool
+    - "'SelfForge-35B-LoRA' in bc250_model_ids_active"
 
 - name: LoRA SelfForge — safetensors source épinglé
   ansible.builtin.get_url:
@@ -27,6 +29,7 @@
     tmp_dest: "{{ bc250_downloads_dir }}"
   when:
     - bc250_selforge_lora_enabled | bool
+    - "'SelfForge-35B-LoRA' in bc250_model_ids_active"
     - bc250_download_models | bool
     - not ansible_check_mode
 
@@ -37,14 +40,18 @@
     owner: root
     group: root
     mode: "0755"
-  when: bc250_selforge_lora_enabled | bool
+  when:
+    - bc250_selforge_lora_enabled | bool
+    - "'SelfForge-35B-LoRA' in bc250_model_ids_active"
 
 - name: État du LoRA SelfForge filtré
   ansible.builtin.stat:
     path: "{{ bc250_selforge_lora_path }}"
     checksum_algorithm: sha256
   register: bc250_selforge_lora_stat
-  when: bc250_selforge_lora_enabled | bool
+  when:
+    - bc250_selforge_lora_enabled | bool
+    - "'SelfForge-35B-LoRA' in bc250_model_ids_active"
 
 - name: Reconstruction du LoRA SelfForge filtré
   ansible.builtin.command:
@@ -67,6 +74,7 @@
       - "{{ bc250_selforge_lora_expected_size | string }}"
   when:
     - bc250_selforge_lora_enabled | bool
+    - "'SelfForge-35B-LoRA' in bc250_model_ids_active"
     - bc250_download_models | bool
     - not ansible_check_mode
     - >-
