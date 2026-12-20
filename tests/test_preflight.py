@@ -127,24 +127,24 @@ class BudgetDisquePreflight(unittest.TestCase):
         self.assertNotIn("bc250_models_total_gib }} Gio de poids déclarés", bloc)
 
     def test_calcul_du_budget_sur_la_carte(self):
-        # État courant : 62 entrées, 311,69 Gio déclarés (Loyal 6GB, 5,74 Gio,
-        # ajouté le 16/12 ; 4 poids embeddings multimodaux, 2,60 Gio, le 17/12),
-        # plafond +
-        # marge = 352 Gio, bien au-delà des ~52,6 Gio libres de /var.
+        # État courant : 63 entrées, 323,27 Gio déclarés (Muse Glimmer 1.5
+        # DMix IQ3_M, 11,58 Gio, ajouté le 20/12 ; 4 poids embeddings
+        # multimodaux, 2,60 Gio, le 17/12), plafond +
+        # marge = 364 Gio, bien au-delà des ~52,6 Gio libres de /var.
         total = sum(t for _, t in self.catalogue)
         marge = _marge_gib(self.defauts)
-        self.assertEqual(len(self.catalogue), 62)
-        self.assertAlmostEqual(total, 311.69, places=2)
-        self.assertEqual(math.ceil(total + marge), 352)
+        self.assertEqual(len(self.catalogue), 63)
+        self.assertAlmostEqual(total, 323.27, places=2)
+        self.assertEqual(math.ceil(total + marge), 364)
         self.assertGreater(math.ceil(total + marge), LIBRES_CARTE_GIB)
         # Correctif : tous les poids déjà présents → il ne reste que la marge,
         # et 40 Gio passent dans les 52,6 Gio libres → `--tags models` débloqué.
         self.assertLessEqual(marge, LIBRES_CARTE_GIB)
         # Cas mixte : seuls les absents comptent. Les trois plus gros poids
-        # absents (12,70 + 12,02 + 11,28 Gio) + marge doivent seuls décider.
+        # absents (12,70 + 12,02 + 11,58 Gio) + marge doivent seuls décider.
         gros = sorted(self.catalogue, key=lambda e: -e[1])[:3]
         requis = math.ceil(sum(t for _, t in gros) + marge)
-        self.assertEqual(requis, math.ceil(12.70 + 12.02 + 11.28 + marge))
+        self.assertEqual(requis, math.ceil(12.70 + 12.02 + 11.58 + marge))
         self.assertLess(requis, 322)
 
     def test_defaults_documentent_le_plafond_et_la_marge(self):
