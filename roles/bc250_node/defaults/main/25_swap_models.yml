@@ -166,12 +166,30 @@ bc250_swap_models:
   # jusqu'à 8 appels de fond vers une passerelle qui n'admettait qu'un appel
   # low ; deux slots servent deux appels de 32k sans coût mémoire
   # supplémentaire.
+  # Ticket #206 — banc qualitatif du 21/12/2026 (artefact LU sur la carte :
+  # /var/tmp/bc250-opt-audit/audit-run/bench-b-results.json et le log serveur
+  # server-NVIDIA-Nemotron-3.5-Bolt-E4B-UD-Q4_K_XL.log du même dossier) :
+  # la configuration notée 5/5 en ingestion Hindsight FR, JSON strict valide,
+  # est -c 4096 -np 1 avec KV K=q8_0 / V=q4_0, sur le binaire PATCHÉ de
+  # l'audit (pas le b12977 de production). Mesures : TTFT 0,704 s sur T1,
+  # 67,94 t/s, GTT max 5 102,9 Mio, MemAvailable min 8 329,3 Mio.
+  # Le V passe à q4_0 pour reproduire cette configuration mesurée et réduire
+  # le prix du KV (marge gagnée pour le batching) ; le K reste q8_0.
+  # Les AUTRES valeurs restent celles du déploiement : 65 536 et 2 slots ne
+  # sont pas modifiés faute de mesure de débit agrégé à -np 4, et aucun sweep
+  # -ub 256/512 ni test --slot-save-path n'a été fait sur ce GGUF. Le banc de
+  # référence tournait SANS ngram ni cache-reuse : ne pas en déduire un gain
+  # ici. Procédure de mesure : README, « Banc Hindsight / Nemotron ».
+  # NON FAIT / BLOQUÉ : le backup LFM3-1.7B-Q4_K_M n'a PAS été évalué sur
+  # 50–100 chunks Hindsight FR réels (carte en lecture seule, aucun benchmark
+  # GPU autorisé dans cette passe, aucun jeu de chunks réels disponible).
   - id: NVIDIA-Nemotron-3.5-Bolt-E4B-UD-Q4_K_XL
     name: NVIDIA-Nemotron-3.5-Bolt-E4B (Q4_K_XL)
     file: NVIDIA-Nemotron-3.5-Bolt-E4B-UD-Q4_K_XL.gguf
     ctx: 65536
     parallel: 2
-    kv_type: q8_0
+    kv_type_k: q8_0
+    kv_type_v: q4_0
     spec_ngram: true
 
   - id: OpenAI-20B-NEOPlus-Uncensored-IQ4_NL
