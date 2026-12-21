@@ -21,6 +21,14 @@
 #   ctx_checkpoints `--ctx-checkpoints` ; absent = `bc250_chat_ctx_checkpoints`,
 #                   `false` = pas de checkpoints (modèles sans KV classique)
 #   kv_type         type KV des deux côtés (`--cache-type-k` ET `-v`)
+#   kv_type_k /     KV asymétrique : rend `--cache-type-k <k>` et
+#   kv_type_v       `--cache-type-v <v>` quand LES DEUX sont définis ; sinon
+#                   `kv_type` garde le rendu symétrique d'avant
+#   batch           `--batch-size <batch>` ; absent = aucun `--batch-size`
+#                   implicite
+#   spec_type       variante de `--spec-type` (ex. `ngram-simple`), sous la
+#                   garde `bc250_spec_ngram_enabled` ; PRIME sur `spec_ngram`.
+#                   Sans `spec_type`, `spec_ngram: true` rend `ngram-mod`.
 #   spec_ngram      ajoute `--spec-type ngram-mod` sous garde
 #                   `bc250_spec_ngram_enabled`. Vrai par défaut sur tout modèle
 #                   texte/chat/code à KV d'attention : le décodage spéculatif
@@ -719,13 +727,19 @@ bc250_swap_models:
   # 950 Mio apres chargement, tool call, francais et JSON valides ; n_ctx
   # 131072 confirme par /props. Marge memoire reduite a ~0,9 Gio.
   # `--cache-reuse` refuse (hybride).
+  # Glimmer Lab v2/v3 : ubatch 384 + batch 4096 + KV K=q8_0/V=q4_0 +
+  # ngram-simple retenus : +18,8 % prefill 800, +16,7 % prefill 8192,
+  # 26,35 tok/s prose, 0 guard, qualite 3/3.
   - id: Muse-Glimmer-1.5-30B-12.4G-DMix-IQ3_M
     name: Muse Glimmer 1.5 30B (DMix IQ3_M, 128k)
     file: Muse-Glimmer-1.5-30B-12.4G-DMix-IQ3_M.gguf
     ctx: 131072
     parallel: 1
-    ubatch: "{{ bc250_chat_ubatch }}"
+    ubatch: 384
+    batch: 4096
     ctx_checkpoints: "0"
-    kv_type: q8_0
+    kv_type_k: q8_0
+    kv_type_v: q4_0
     spec_ngram: true
+    spec_type: ngram-simple
     cache_reuse: false

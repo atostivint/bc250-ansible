@@ -877,7 +877,7 @@ class TASK028Qwen4BenchUb512(unittest.TestCase):
 class Qwen4LorasBanc09(unittest.TestCase):
     """Deux LoRA retenus le 09/12/2026 après banc de débit et de tâches."""
 
-    ATTACHEES = {
+    ATTACHEES = {  # noqa: RUF012
         "Qwen4-35B-A3B-Hermes-Concise-LoRA": "Qwen4-35B-A3B-Pi-Hermes-Concise-LoRA-f16.gguf",
         "Qwen4-35B-A3B-OMP-v3-LoRA": "Qwen4-35B-A3B-omp-v3-lora-f16.gguf",
     }
@@ -901,7 +901,7 @@ class Qwen4LorasBanc09(unittest.TestCase):
             self.assertEqual(str(e["ctx"]), "32768")
             self.assertEqual(e["kv_type"], "q4_0")
             self.assertIn(f"--lora /var/lib/bc250/models/{fichier}", e["extra_args"])
-        marc = f"  Qwen4-35B-A3B-OMP-v3-LoRA:\n    c: 32768\n"
+        marc = "  Qwen4-35B-A3B-OMP-v3-LoRA:\n    c: 32768\n"
         self.assertIn(marc, self.defauts)
 
 
@@ -967,7 +967,7 @@ class Loyal6GB(unittest.TestCase):
 
 
 class MuseGlimmer15(unittest.TestCase):
-    """Muse Glimmer 1.5 30B : quant communautaire DMix IQ3_M, 128k, q8_0."""
+    """Muse Glimmer 1.5 30B : DMix IQ3_M, 128k, KV asymétrique, ngram-simple."""
 
     ID = "Muse-Glimmer-1.5-30B-12.4G-DMix-IQ3_M"
     FILE = "Muse-Glimmer-1.5-30B-12.4G-DMix-IQ3_M.gguf"
@@ -988,10 +988,80 @@ class MuseGlimmer15(unittest.TestCase):
         self.assertEqual(e["file"], self.FILE)
         self.assertEqual(str(e["ctx"]), "131072")
         self.assertEqual(str(e["parallel"]), "1")
-        self.assertEqual(e["kv_type"], "q8_0")
-        self.assertEqual(str(e["ubatch"]), "{{ bc250_chat_ubatch }}")
+        self.assertEqual(e["kv_type_k"], "q8_0")
+        self.assertEqual(e["kv_type_v"], "q4_0")
+        self.assertNotIn("kv_type", e)
+        self.assertEqual(str(e["ubatch"]), "384")
+        self.assertEqual(str(e["batch"]), "4096")
+        self.assertEqual(e["spec_type"], "ngram-simple")
         self.assertTrue(_actif(e, "spec_ngram", defaut=False))
         self.assertFalse(_actif(e, "cache_reuse"))
+
+
+class ChampsSwapAvances(unittest.TestCase):
+    """KV asymétrique, `--batch-size` et `--spec-type` configurable.
+
+    Comme partout dans ce fichier, le contrat est vérifié en TEXTE (ni YAML ni
+    moteur Jinja2) : ce sont les fragments conditionnels du gabarit qui sont
+    verrouillés, avec les données qui les alimentent. Les entrées historiques
+    (`kv_type`, `spec_ngram: true`) doivent rendre exactement les mêmes flags.
+    """
+
+    ID = "Muse-Glimmer-1.5-30B-12.4G-DMix-IQ3_M"
+
+    def setUp(self) -> None:
+        self.boucle = _boucle_swap()
+        self.entrees = {str(e["id"]): e for e in _entrees_swap()}
+
+    def test_kv_asymetrique_avec_fallback_symetrique(self):
+        self.assertIn(
+            "{% if m.kv_type_k is defined and m.kv_type_v is defined %}"
+            "--cache-type-k {{ m.kv_type_k }} --cache-type-v {{ m.kv_type_v }} "
+            "{% elif m.kv_type is defined %}"
+            "--cache-type-k {{ m.kv_type }} --cache-type-v {{ m.kv_type }} "
+            "{% endif %}",
+            self.boucle,
+        )
+        asymetriques = [i for i, e in self.entrees.items() if "kv_type_k" in e]
+        self.assertEqual(asymetriques, [self.ID])
+        e = self.entrees[self.ID]
+        self.assertEqual(e["kv_type_k"], "q8_0")
+        self.assertEqual(e["kv_type_v"], "q4_0")
+        self.assertNotIn("kv_type", e)
+        # Rétrocompatibilité : aucune entrée historique ne mélange les deux
+        # formes, donc le rendu `--cache-type-k X --cache-type-v X` reste.
+        for ident, entree in self.entrees.items():
+            if ident == self.ID:
+                continue
+            if "kv_type" in entree:
+                self.assertNotIn("kv_type_k", entree, msg=ident)
+                self.assertNotIn("kv_type_v", entree, msg=ident)
+
+    def test_batch_size_sans_valeur_implicite(self):
+        self.assertIn(
+            "{% if m.batch is defined %} --batch-size {{ m.batch }}{% endif %}",
+            self.boucle,
+        )
+        self.assertEqual(self.boucle.count("--batch-size {{ m.batch }}"), 1)
+        avec_batch = [i for i, e in self.entrees.items() if "batch" in e]
+        self.assertEqual(avec_batch, [self.ID])
+        self.assertEqual(str(self.entrees[self.ID]["batch"]), "4096")
+
+    def test_spec_type_sous_garde_et_heritage_ngram_mod(self):
+        self.assertIn(
+            "{% if m.spec_type is defined and bc250_spec_ngram_enabled | bool %}"
+            " --spec-type {{ m.spec_type }}{% else %}"
+            "{% if m.spec_ngram | default(false) | bool and "
+            "bc250_spec_ngram_enabled | bool %} --spec-type ngram-mod"
+            "{% endif %}{% endif %}",
+            self.boucle,
+        )
+        avec_spec_type = [i for i, e in self.entrees.items() if "spec_type" in e]
+        self.assertEqual(avec_spec_type, [self.ID])
+        self.assertEqual(self.entrees[self.ID]["spec_type"], "ngram-simple")
+        # `spec_ngram: true` reste posé sur Muse : la variante prime sur la
+        # valeur historique, une seule ligne `--spec-type` est rendue.
+        self.assertTrue(_actif(self.entrees[self.ID], "spec_ngram", defaut=False))
 
 
 class EnvironnementHeriteParLlamaSwap(unittest.TestCase):
