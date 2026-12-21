@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import re
 import unittest
+from typing import ClassVar
 
 from tests._helpers import DEFAUTS, ROLE, _fichiers_taches, _lire, _lire_defauts
 
@@ -127,7 +128,7 @@ class PresetsParModele(unittest.TestCase):
         # que 32 768 tokens et un agent etait refuse en 400). Qwen3-8B a quitte
         # le catalogue le 13/11/2026. Figer ici un chiffre ou un nom de modele
         # transforme un releve en regression : ce test garde la forme.
-        bloc = self.defauts.split("bc250_router_presets:")[1].split("\n\n")[0]
+        bloc = self.defauts.split("bc250_router_presets:", 1)[1].split("\nbc250_router_preset_args:", 1)[0]
         presets = re.findall(r"^  ([^\s:]+):\n((?:    [^\n]*(?:\n|$))+)", bloc, re.MULTILINE)
         noms = {nom for nom, _ in presets}
         self.assertIn("gpt-oss-20b-MXFP4", noms)
@@ -178,7 +179,7 @@ class PresetsParModele(unittest.TestCase):
         self.assertIn("ecc4d5b8107fc219e23c494b2d107552137637b6c6002ee713e0ba8af7fa2755", catalogue)
         self.assertRegex(catalogue, r"size_gib:\s*7\.52")
         self.assertNotIn('name: "Mellum2-12B-A2.5B-Instruct-Q4_K_M.gguf"', catalogue)
-        presets = self.defauts.split("bc250_router_presets:")[1].split("\n\n")[0]
+        presets = self.defauts.split("bc250_router_presets:", 1)[1].split("\nbc250_router_preset_args:", 1)[0]
         self.assertNotIn("Mellum2-12B-A2.5B-Instruct-Q4_K_M:", presets)
 
     def test_marge_memoire_toujours_au_dessus_du_plus_gros_preset(self):
@@ -1349,8 +1350,9 @@ class DoublonsDirectsRetires(unittest.TestCase):
         "Mellum2-12B-A2.5B-Instruct-Q4_K_M",
         "Nanbeige4.2-3B-Q4_K_M",
     )
+    # Ternary-Bonsai-2.5-27B-Q2_0, successeur du lot 1, est lui-même retiré
+    # par le lot 2 : il n'est plus attendu ici.
     SUCCESSEURS = (
-        "Ternary-Bonsai-2.5-27B-Q2_0",
         "Mellum2.1-12B-A2.5B-Thinking-Q4_K_M",
         "Nanbeige4.3-3B-Q6_K",
     )
@@ -1361,7 +1363,7 @@ class DoublonsDirectsRetires(unittest.TestCase):
 
     def test_aucune_entree_active_ne_declare_les_retires(self):
         catalogue = self.defauts.split("\nbc250_models:")[1].split("\nbc250_download_models:")[0]
-        presets = self.defauts.split("bc250_router_presets:")[1].split("\n\n")[0]
+        presets = self.defauts.split("bc250_router_presets:", 1)[1].split("\nbc250_router_preset_args:", 1)[0]
         selection = _lire(DEFAUTS / "15_model_selection.yml")
         for ident in self.RETIRES:
             self.assertNotIn(ident, self.entrees_swap)
@@ -1378,3 +1380,113 @@ class DoublonsDirectsRetires(unittest.TestCase):
         for ident in ("Inkling-2-Mini-UD-IQ2_XXS", "Inkling-2-Mini-UD-IQ3_XXS"):
             self.assertIn(ident, self.entrees_swap)
             self.assertIn(f'name: "{ident}.gguf"', catalogue)
+
+
+class ModelesRedondantsRetires(unittest.TestCase):
+    """Lot 2 (21/12/2026) : les 5 gros modèles redondants ne sont plus publiés."""
+
+    RETIRES = (
+        "flint-UD-IQ2_XXS",
+        "Ornith-1.5-35B-A3B-IQ2_S",
+        "Ternary-Bonsai-2.5-27B-Q2_0",
+        "Mistral-Small-3.2-24B-Instruct-2506-IQ3_XS",
+        "DaisyRose-27B-Q2_K_XL",
+    )
+    FICHIERS_RETIRES = (
+        "flint-UD-IQ2_XXS.gguf",
+        "Ornith-1.5-35B-A3B-IQ2_S.gguf",
+        "Ternary-Bonsai-2.5-27B-Q2_0.gguf",
+        "mistralai_Mistral-Small-3.2-24B-Instruct-2506-IQ3_XS.gguf",
+        "DaisyRose-27B-Q2_K_XL.gguf",
+        "mmproj-DaisyRose-27B-BF16.gguf",
+    )
+    #: Modèles explicitement conservés par l'utilisateur : ident, fichier,
+    #: URL, SHA256 et taille du catalogue doivent rester inchangés.
+    CONSERVES = (
+        ("OpenAI-20B-NEOPlus-Uncensored-IQ4_NL", "OpenAI-20B-NEOPlus-Uncensored-IQ4_NL.gguf",
+         "https://huggingface.co/DavidAU/OpenAi-GPT-oss-20b-abliterated-uncensored-NEO-Imatrix-gguf/resolve/main/OpenAI-20B-NEOPlus-Uncensored-IQ4_NL.gguf",
+         "274ffaaf0783270c071006842ffe60af73600fc63c2b6153c0701b596fc3b122", "11.0"),
+        ("Ministral-3-14B-Instruct-2512-UD-Q4_K_XL", "Ministral-3-14B-Instruct-2512-UD-Q4_K_XL.gguf",
+         "https://huggingface.co/unsloth/Ministral-3-14B-Instruct-2512-GGUF/resolve/main/Ministral-3-14B-Instruct-2512-UD-Q4_K_XL.gguf",
+         "70b28fa330d8b4231f772ae557badabe68a648db1d9c6c9d509a1cde4df39a6e", "7.79"),
+        ("Qwen2.5-VL-7B-Instruct-Q4_K_M", "Qwen2.5-VL-7B-Instruct-Q4_K_M.gguf",
+         "https://huggingface.co/ggml-org/Qwen2.5-VL-7B-Instruct-GGUF/resolve/main/Qwen2.5-VL-7B-Instruct-Q4_K_M.gguf",
+         "9258bf05b12686d097ff3b6b18d968ab393649780aa2b3cd67fec43d50554392", "4.36"),
+        ("MiniCPM-V-4.7-1B-Q8_0", "MiniCPM-V-4_7-1B-Q8_0.gguf",
+         "https://huggingface.co/openbmb/MiniCPM-V-4.7-1B-gguf/resolve/main/MiniCPM-V-4_7-1B-Q8_0.gguf",
+         "32322779352e9c6e7b9748ecbf62c9b8a6570bb8630fa4dddb9d0394528ea7fa", "1.01"),
+        ("LightOnOCR-3-4B-Q4_K_M", "LightOnOCR-3-4B.Q4_K_M.gguf",
+         "https://huggingface.co/prithivMLmods/LightOnOCR-3-4B-GGUF/resolve/main/LightOnOCR-3-4B.Q4_K_M.gguf",
+         "65a9f78fd67102aeffa98790b3e3eeb33855ded764f94d1cdb42fd0532dda497", "2.52"),
+    )
+    #: Projecteurs des trois modèles conservés qui en portent un : côté swap,
+    #: l'id porte la clé `mmproj` ; au catalogue, le projecteur est une entrée
+    #: à part entière (nom, URL, SHA256, taille).
+    MMPROJ: ClassVar[dict[str, tuple[str, str, str, str]]] = {
+        "Qwen2.5-VL-7B-Instruct-Q4_K_M": (
+            "mmproj-Qwen2.5-VL-7B-Instruct-f16.gguf",
+            "https://huggingface.co/ggml-org/Qwen2.5-VL-7B-Instruct-GGUF/resolve/main/mmproj-Qwen2.5-VL-7B-Instruct-f16.gguf",
+            "c24a7f5fcfc68286f0a217023b6738e73bea4f11787a43e8238d4bb1b8604cde", "1.26"),
+        "MiniCPM-V-4.7-1B-Q8_0": (
+            "mmproj-MiniCPM-V-4_7-1B-f16-4x.gguf",
+            "https://huggingface.co/openbmb/MiniCPM-V-4.7-1B-gguf/resolve/main/mmproj-model-f16-4x.gguf",
+            "1e0ab439877e6896ded59ff24cdd242fdffb236394f6fc4a5b019cbd60bb5f4a", "0.84"),
+        "LightOnOCR-3-4B-Q4_K_M": (
+            "LightOnOCR-3-4B.mmproj-bf16.gguf",
+            "https://huggingface.co/prithivMLmods/LightOnOCR-3-4B-GGUF/resolve/main/LightOnOCR-3-4B.mmproj-bf16.gguf",
+            "4c4f14c8bda8cd67cf4822f99c7c57b6353fd4907cba38d5535987d0db06dd8e", "0.63"),
+    }
+
+    def setUp(self) -> None:
+        self.defauts = _lire_defauts()
+        self.entrees_swap = {str(e["id"]): e for e in _entrees_swap()}
+
+    @staticmethod
+    def _entree_catalogue(catalogue: str, fichier: str) -> str:
+        """Bloc `- name` d'un fichier du catalogue (ses seules clés propres)."""
+        for bloc in catalogue.split('\n  - name: "')[1:]:
+            if bloc.startswith(fichier + '"'):
+                lignes = []
+                for ligne in bloc.splitlines()[1:]:
+                    if ligne.startswith("    ") and ":" in ligne:
+                        lignes.append(ligne)
+                    else:
+                        break  # commentaire ou entrée suivante
+                return "\n".join(lignes)
+        raise AssertionError(f"{fichier} absent du catalogue")
+
+    def test_aucune_entree_active_ne_declare_les_retires(self):
+        catalogue = self.defauts.split("\nbc250_models:")[1].split("\nbc250_download_models:")[0]
+        presets = self.defauts.split("bc250_router_presets:", 1)[1].split("\nbc250_router_preset_args:", 1)[0]
+        selection = _lire(DEFAUTS / "15_model_selection.yml")
+        for ident in self.RETIRES:
+            self.assertNotIn(ident, self.entrees_swap)
+            self.assertNotIn(ident, catalogue)
+            self.assertNotIn(ident, presets)
+            self.assertNotIn(f'id: "{ident}"', selection)
+        for fichier in self.FICHIERS_RETIRES:
+            self.assertNotIn(f'name: "{fichier}"', catalogue)
+            self.assertNotIn(fichier, selection)
+
+    def test_les_modeles_conserves_restent_intacts(self):
+        catalogue = self.defauts.split("\nbc250_models:")[1].split("\nbc250_download_models:")[0]
+        selection = _lire(DEFAUTS / "15_model_selection.yml")
+        for ident, fichier, url, sha256, taille in self.CONSERVES:
+            self.assertIn(ident, self.entrees_swap)
+            self.assertIn(f'id: "{ident}"', selection)
+            # Contrôles dans l'entrée PROPRE au modèle : une URL ou un SHA
+            # déplacé vers un autre modèle ne doit pas passer.
+            bloc = self._entree_catalogue(catalogue, fichier)
+            self.assertIn(f'url: "{url}"', bloc)
+            self.assertIn(f'sha256: "{sha256}"', bloc)
+            self.assertRegex(bloc, rf"size_gib:\s*{re.escape(taille)}\b")
+            if ident in self.MMPROJ:
+                mmproj, url_mmproj, sha_mmproj, taille_mmproj = self.MMPROJ[ident]
+                self.assertEqual(self.entrees_swap[ident].get("mmproj"), mmproj)
+                bloc_mmproj = self._entree_catalogue(catalogue, mmproj)
+                self.assertIn(f'url: "{url_mmproj}"', bloc_mmproj)
+                self.assertIn(f'sha256: "{sha_mmproj}"', bloc_mmproj)
+                self.assertRegex(bloc_mmproj, rf"size_gib:\s*{re.escape(taille_mmproj)}\b")
+        # Les deux modèles conservés sans projecteur n'en déclarent pas non plus.
+        for ident in ("OpenAI-20B-NEOPlus-Uncensored-IQ4_NL", "Ministral-3-14B-Instruct-2512-UD-Q4_K_XL"):
+            self.assertNotIn("mmproj", self.entrees_swap[ident])

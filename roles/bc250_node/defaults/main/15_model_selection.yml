@@ -15,8 +15,6 @@ bc250_models_enabled: []
 bc250_model_bundles:
   - id: "Qwen3.5-4B-Q6_K"
     files: ["Qwen3.5-4B-Q6_K.gguf"]
-  - id: "flint-UD-IQ2_XXS"
-    files: ["flint-UD-IQ2_XXS.gguf"]
   - id: "gpt-oss-20b-MXFP4"
     files: ["gpt-oss-20b-MXFP4.gguf"]
   - id: "LFM2.5-24B-A2B-UD-Q3_K_XL"
@@ -37,8 +35,6 @@ bc250_model_bundles:
     files: ["NVIDIA-Nemotron-3.5-Bolt-E4B-UD-Q4_K_XL.gguf"]
   - id: "OpenAI-20B-NEOPlus-Uncensored-IQ4_NL"
     files: ["OpenAI-20B-NEOPlus-Uncensored-IQ4_NL.gguf"]
-  - id: "Ornith-1.5-35B-A3B-IQ2_S"
-    files: ["Ornith-1.5-35B-A3B-IQ2_S.gguf"]
   - id: "Qwen2.5-VL-7B-Instruct-Q4_K_M"
     files: ["Qwen2.5-VL-7B-Instruct-Q4_K_M.gguf", "mmproj-Qwen2.5-VL-7B-Instruct-f16.gguf"]
   - id: "Qwen3.6-35B-A3B-UD-IQ2_XXS"
@@ -71,12 +67,8 @@ bc250_model_bundles:
     files: ["Mellum2.1-12B-A2.5B-Thinking-Q4_K_M.gguf"]
   - id: "gemma-4-26B-A4B-it-UD-Q3_K_XL"
     files: ["gemma-4-26B-A4B-it-UD-Q3_K_XL.gguf"]
-  - id: "Ternary-Bonsai-2.5-27B-Q2_0"
-    files: ["Ternary-Bonsai-2.5-27B-Q2_0.gguf"]
   - id: "ccore-web-coder-Q4_K_M"
     files: ["ccore-web-coder-Q4_K_M.gguf"]
-  - id: "DaisyRose-27B-Q2_K_XL"
-    files: ["DaisyRose-27B-Q2_K_XL.gguf", "mmproj-DaisyRose-27B-BF16.gguf"]
   - id: "LightOnOCR-3-4B-Q4_K_M"
     files: ["LightOnOCR-3-4B.Q4_K_M.gguf", "LightOnOCR-3-4B.mmproj-bf16.gguf"]
   - id: "MiniCPM-V-4.7-1B-Q8_0"
@@ -89,8 +81,6 @@ bc250_model_bundles:
     files: ["embeddinggemma-2-Q8_0.gguf", "mmproj-embeddinggemma-2-Q8_0.gguf"]
   - id: "granite-4.0-h-tiny-Q4_K_M"
     files: ["granite-4.0-h-tiny-Q4_K_M.gguf"]
-  - id: "Mistral-Small-3.2-24B-Instruct-2506-IQ3_XS"
-    files: ["mistralai_Mistral-Small-3.2-24B-Instruct-2506-IQ3_XS.gguf"]
   - id: "Ministral-3-8B-Instruct-2512-UD-Q4_K_XL"
     files: ["Ministral-3-8B-Instruct-2512-UD-Q4_K_XL.gguf"]
   - id: "Ministral-3-14B-Instruct-2512-UD-Q4_K_XL"

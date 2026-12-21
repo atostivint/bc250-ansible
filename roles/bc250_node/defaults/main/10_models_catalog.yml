@@ -9,9 +9,9 @@ bc250_llama_model_file: "OpenAI-20B-NEOPlus-Uncensored-IQ4_NL.gguf"
 # un modèle dont le contexte natif ne couvre pas ça n'est pas un backend viable.
 # gpt-oss-20b est natif 128k et entraîné au tool-calling ; Nanbeige4.3-3B est
 # natif 524k et appelle les tools aussi (vérifié, voir ci-dessous).
-# Les doublons directs retirés du catalogue (lot 1 du 21/12/2026) ne sont plus
-# déclarés ; `bc250_llama_model_file` permet de choisir un autre backend en
-# mode mono-modèle.
+# Les modèles redondants retirés du catalogue (lots 1 et 2 du 21/12/2026) ne
+# sont plus déclarés ; `bc250_llama_model_file` permet de choisir un autre
+# backend en mode mono-modèle.
 bc250_models:
   - name: "OpenAI-20B-NEOPlus-Uncensored-IQ4_NL.gguf"
     url: "https://huggingface.co/DavidAU/OpenAi-GPT-oss-20b-abliterated-uncensored-NEO-Imatrix-gguf/resolve/main/OpenAI-20B-NEOPlus-Uncensored-IQ4_NL.gguf"
@@ -116,13 +116,8 @@ bc250_models:
     url: "https://huggingface.co/unsloth/gemma-4-26B-A4B-it-GGUF/resolve/main/gemma-4-26B-A4B-it-UD-Q3_K_XL.gguf"
     sha256: "90a918830420e6a36e01c0d219e563f1d0ca7f223dffd90ad4e02ef4f3253fde"
     size_gib: 12.02
-  # Veille Reddit/HF du 28/11 : Q2_0 de Bonsai 2.5 compatible b12576
-  # (Hadamard depuis b11556), KV q4_0. CCORE est un finetune Qwen3.5-4B-Base
-  # specialise HTML/React ; le tool-calling n'est pas fiable.
-  - name: "Ternary-Bonsai-2.5-27B-Q2_0.gguf"
-    url: "https://huggingface.co/prism-ml/Ternary-Bonsai-2.5-27B-GGUF/resolve/main/Ternary-Bonsai-2.5-27B-Q2_0.gguf"
-    sha256: "84496171ca79d4d33fb45612a2afd8303ec494baf916281023b7dc9cb3b3b9fa"
-    size_gib: 7.15
+  # CCORE est un finetune Qwen3.5-4B-Base specialise HTML/React ; le
+  # tool-calling n'est pas fiable.
   - name: "ccore-web-coder-Q4_K_M.gguf"
     url: "https://huggingface.co/ccore/CCORE-Web-Coder-4B/resolve/main/ccore-web-coder-Q4_K_M.gguf"
     sha256: "23ee1f8153ca83076294425e0596606b42fedb8457e3de3ed1e993d689f5c183"
@@ -171,23 +166,12 @@ bc250_models:
     url: "https://huggingface.co/lododoai/Qwen3.6-35B-A3B-Distill-Qwen3.8-27B-GGUF-lora/resolve/main/lododo-Distill-v1.0-lora-f16.gguf"
     sha256: "0deeac43ea7c5bb55027942296844b187c6a6d60a6fe6753a73cd75961143720"
     size_gib: 0.04
-  # Ornith-1.5-35B-A3B : 27/36, la meilleure config MONO-CARTE en tâches dures.
-  - name: "Ornith-1.5-35B-A3B-IQ2_S.gguf"
-    url: "https://huggingface.co/bartowski/Ornith-1.5-35B-A3B-GGUF/resolve/main/Ornith-1.5-35B-A3B-IQ2_S.gguf"
-    sha256: "49b923ebe5f4d4a4384ccb86dd2b93effacc96ec1a3054a0192cc61dc045ebab"
-    size_gib: 10.7
   # LFM2.5-24B-A2B : le plus rapide de la carte (49 tok/s) mais 21/36 et le pire
   # en sous-titres. À garder comme repère de vitesse, pas comme défaut.
   - name: "LFM2.5-24B-A2B-UD-Q3_K_XL.gguf"
     url: "https://huggingface.co/unsloth/LFM2.5-24B-A2B-GGUF/resolve/main/LFM2.5-24B-A2B-UD-Q3_K_XL.gguf"
     sha256: "d54834c785c7e265f1cb7375e47aa6f55a0b7cfab75816254c4d2e0c82fd5efc"
     size_gib: 10.2
-  # flint 39.8B-A2.5B : 26/36 seul, 31/36 en split deux cartes (le meilleur score
-  # global du banc). Gardé ici pour la variante mono-carte.
-  - name: "flint-UD-IQ2_XXS.gguf"
-    url: "https://huggingface.co/unsloth/flint-GGUF/resolve/main/flint-UD-IQ2_XXS.gguf"
-    sha256: "c1fa4a6d5ec67fbeff460c68829984e4aa3eea95dc9d2067691f19e5406deeee"
-    size_gib: 11.04
   # Qwen2.5-VL-7B : le premier modèle qui VOIT (vision, 14/11/2026). 4,68 Go de
   # poids Q4_K_M + 1,35 Go de projecteur f16 (le projecteur n'est pas quantifié,
   # c'est lui qui décide de la lecture du texte dans une image).
@@ -234,14 +218,6 @@ bc250_models:
     sha256: "2f953a44281cf861b19ccfdb2ce65f7648e1e92bda4af3729893604fd907c544"
     size_gib: 7.90
   # Vague models.dev du 01/12/2026 : vision, OCR et embeddings (/v1/embeddings).
-  - name: "DaisyRose-27B-Q2_K_XL.gguf"
-    url: "https://huggingface.co/RadixArk/DaisyRose-27B-GGUF/resolve/main/DaisyRose-27B-Q2_K_XL.gguf"
-    sha256: "e7833b76788d99a0381287b319ab3f77f3ea899b70ebfbe44bc336a0f5e743cd"
-    size_gib: 9.31
-  - name: "mmproj-DaisyRose-27B-BF16.gguf"
-    url: "https://huggingface.co/RadixArk/DaisyRose-27B-GGUF/resolve/main/mmproj-DaisyRose-27B-BF16.gguf"
-    sha256: "eee068e5186499b834ac5d0876a268a2fd560eeb7598d1b9e2a8e00ad1838617"
-    size_gib: 0.87
   - name: "LightOnOCR-3-4B.Q4_K_M.gguf"
     url: "https://huggingface.co/prithivMLmods/LightOnOCR-3-4B-GGUF/resolve/main/LightOnOCR-3-4B.Q4_K_M.gguf"
     sha256: "65a9f78fd67102aeffa98790b3e3eeb33855ded764f94d1cdb42fd0532dda497"
@@ -290,11 +266,6 @@ bc250_models:
     url: "https://huggingface.co/ibm-granite/granite-4.0-h-tiny-GGUF/resolve/main/granite-4.0-h-tiny-Q4_K_M.gguf"
     sha256: "5a38b08c441ae1adbafb1d2b8a7167e0d48734d83af68b268cefea1eec553dcd"
     size_gib: 3.94
-  # Bench du 02/12/2026 : francais natif 24B (25,8 tok/s gen, 138 tok/s prefill, 4/4 faits FR, 0 bruit).
-  - name: "mistralai_Mistral-Small-3.2-24B-Instruct-2506-IQ3_XS.gguf"
-    url: "https://huggingface.co/bartowski/mistralai_Mistral-Small-3.2-24B-Instruct-2506-GGUF/resolve/main/mistralai_Mistral-Small-3.2-24B-Instruct-2506-IQ3_XS.gguf"
-    sha256: "a473aa7ba6fe482fec25c80bd732f00a224db87a4c38abb32fc11de4d0f08b6c"
-    size_gib: 9.23
   # Bench du 02/12/2026 : Ministral 3 8B FR natif (48,7 tok/s gen, 454 tok/s prefill, 4/4 faits FR, 0 bruit, 32k q8_0).
   - name: "Ministral-3-8B-Instruct-2512-UD-Q4_K_XL.gguf"
     url: "https://huggingface.co/unsloth/Ministral-3-8B-Instruct-2512-GGUF/resolve/main/Ministral-3-8B-Instruct-2512-UD-Q4_K_XL.gguf"
