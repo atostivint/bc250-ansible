@@ -541,41 +541,50 @@ class InklingEtArchitecturesExotiques(unittest.TestCase):
             self.assertIn(garde, self.swap)
 
 
-class TASK031Qwen2_5VlCrashSpawn(unittest.TestCase):
-    """TASK-031 : Qwen2.5-VL-7B ne doit plus crasher au spawn (OOM-killer).
+class GardeVulkanQwen3Vl(unittest.TestCase):
+    """TASK-031 : garde Vulkan conservée sur le modèle vision Qwen3-VL-8B.
 
-    Le 2026-12-08, tout POST sur ce modèle répondait 500 « upstream command
-    exited prematurely » en 0,27 s : le fils llama-server était tué par
-    l'OOM-killer noyau au démarrage (7,8 Go de RAM hôte contre ~6 Go de
-    poids+mmproj, sans compter le KV 32k q8_0 ~1,9 Go). Le gabarit rend
-    `env KEY=value` en préfixe de la commande : la variable
-    `GGML_VK_DISABLE_HOST_VISIBLE_VIDMEM` force les tenseurs en VRAM
+    Le correctif TASK-031 (2026-12-08) avait été posé sur l'ancien modèle
+    vision, tué par l'OOM-killer noyau au spawn sans la variable. Son
+    remplaçant Qwen3VL-8B-Instruct (banc du 21/12/2026) garde la même garde :
+    le gabarit rend `env KEY=value` en préfixe de la commande et
+    `GGML_VK_DISABLE_HOST_VISIBLE_VIDMEM=1` force les tenseurs en VRAM
     device-local au lieu de la mémoire hôte visible (RAM système).
     """
+
+    ID = "Qwen3VL-8B-Instruct-Q4_K_M"
+    MMPROJ = "mmproj-Qwen3VL-8B-Instruct-Q8_0.gguf"
 
     def setUp(self) -> None:
         self.defauts = _lire_defauts()
         self.swap = _lire(ROLE / "templates/llama-swap.yaml.j2")
 
-    def test_qwen2_5_vl_budget_memoire_et_env_vulkan(self):
+    def test_qwen3_vl_budget_memoire_et_env_vulkan(self):
         entrees = {e["id"]: e for e in _entrees_swap()}
-        self.assertIn("Qwen2.5-VL-7B-Instruct-Q4_K_M", entrees)
-        entree = entrees["Qwen2.5-VL-7B-Instruct-Q4_K_M"]
+        self.assertIn(self.ID, entrees)
+        entree = entrees[self.ID]
         # Projecteur présent ET câblé dans le catalogue (sinon le GGUF se
         # charge en texte seul, ou pire : chemin invalide = crash au spawn).
-        self.assertEqual(entree["mmproj"], "mmproj-Qwen2.5-VL-7B-Instruct-f16.gguf")
+        self.assertEqual(entree["mmproj"], self.MMPROJ)
         catalogue = self.defauts.split("\nbc250_models:")[1]
-        self.assertIn('name: "Qwen2.5-VL-7B-Instruct-Q4_K_M.gguf"', catalogue)
-        self.assertIn('name: "mmproj-Qwen2.5-VL-7B-Instruct-f16.gguf"', catalogue)
+        self.assertIn(f'name: "{self.ID}.gguf"', catalogue)
+        self.assertIn(f'name: "{self.MMPROJ}"', catalogue)
         # Garde Vulkan : mémoire hôte visible désactivée, comme Inkling.
         self.assertEqual(
             entree["env"], {"GGML_VK_DISABLE_HOST_VISIBLE_VIDMEM": "1"}
         )
-        # Budget mémoire : 8k de contexte max pour un modèle vision (une
-        # image ~768 px = ~616 tokens mesurés) et KV q4_0, pour laisser de
-        # la marge RAM à l'hôte (7,8 Go) au spawn comme en inférence.
-        self.assertLessEqual(int(entree["ctx"]), 8192)
-        self.assertEqual(entree["kv_type"], "q4_0")
+        # Preset mesuré au banc du 21/12/2026 : 64k (58,2/58,5 tok/s, prefill
+        # 505 tok/s, OCR/vision parfait en 4,0 s, MemAvailable min 3 790 Mio),
+        # KV asymétrique K=q8_0 / V=q4_0, ubatch 384, batch 4096, ngram.
+        self.assertEqual(str(entree["ctx"]), "65536")
+        self.assertEqual(str(entree["parallel"]), "1")
+        self.assertEqual(entree["kv_type_k"], "q8_0")
+        self.assertEqual(entree["kv_type_v"], "q4_0")
+        self.assertNotIn("kv_type", entree)
+        self.assertEqual(str(entree["ubatch"]), "384")
+        self.assertEqual(str(entree["batch"]), "4096")
+        self.assertEqual(entree["spec_type"], "ngram-mod,ngram-simple")
+        self.assertTrue(_actif(entree, "spec_ngram", defaut=False))
         # Le gabarit doit rendre ce env en préfixe de la commande du modèle.
         self.assertIn("{% if m.env is defined %}env", self.swap)
         self.assertIn("{% for kv in m.env | dict2items %}", self.swap)
@@ -867,11 +876,12 @@ class TASK028Qwen4BenchUb512(unittest.TestCase):
     def test_slot_save_path_reste_desactive(self):
         self.assertRegex(self.defauts, r'bc250_slot_save_path:\s*""')
 
-    def test_fix_task031_qwen2_5_vl_preserve(self):
+    def test_fix_task031_qwen3_vl_preserve(self):
         entrees = {e["id"]: e for e in _entrees_swap()}
-        vl = entrees["Qwen2.5-VL-7B-Instruct-Q4_K_M"]
-        self.assertEqual(str(vl["ctx"]), "8192")
-        self.assertEqual(str(vl["kv_type"]), "q4_0")
+        vl = entrees["Qwen3VL-8B-Instruct-Q4_K_M"]
+        self.assertEqual(str(vl["ctx"]), "65536")
+        self.assertEqual(vl["kv_type_k"], "q8_0")
+        self.assertEqual(vl["kv_type_v"], "q4_0")
         self.assertIn("GGML_VK_DISABLE_HOST_VISIBLE_VIDMEM", str(vl.get("env")))
 
 
@@ -1009,6 +1019,18 @@ class ChampsSwapAvances(unittest.TestCase):
     """
 
     ID = "Muse-Glimmer-1.5-30B-12.4G-DMix-IQ3_M"
+    #: Lot 3 du 21/12/2026 : Qwen3VL et Devstral mesurés en K=q8_0 / V=q4_0.
+    ASYMETRIQUES = (
+        ID,
+        "Qwen3VL-8B-Instruct-Q4_K_M",
+        "Devstral-Small-2-24B-Instruct-2512-UD-IQ3_XXS",
+    )
+    AVEC_BATCH = (
+        ID,
+        "GLM-4.7-Flash-UD-IQ3_XXS",
+        "Qwen3VL-8B-Instruct-Q4_K_M",
+        "Devstral-Small-2-24B-Instruct-2512-UD-IQ3_XXS",
+    )
 
     def setUp(self) -> None:
         self.boucle = _boucle_swap()
@@ -1024,16 +1046,21 @@ class ChampsSwapAvances(unittest.TestCase):
             self.boucle,
         )
         asymetriques = [i for i, e in self.entrees.items() if "kv_type_k" in e]
-        self.assertEqual(asymetriques, [self.ID])
-        e = self.entrees[self.ID]
-        self.assertEqual(e["kv_type_k"], "q8_0")
-        self.assertEqual(e["kv_type_v"], "q4_0")
-        self.assertNotIn("kv_type", e)
+        self.assertEqual(asymetriques, list(self.ASYMETRIQUES))
+        for ident in self.ASYMETRIQUES:
+            e = self.entrees[ident]
+            self.assertEqual(e["kv_type_k"], "q8_0", msg=ident)
+            self.assertEqual(e["kv_type_v"], "q4_0", msg=ident)
+            self.assertNotIn("kv_type", e, msg=ident)
+        # GLM-4.7-Flash refuse le KV asymétrique : il reste en kv_type q4_0
+        # symétrique, jamais en kv_type_k / kv_type_v.
+        glm = self.entrees["GLM-4.7-Flash-UD-IQ3_XXS"]
+        self.assertEqual(glm["kv_type"], "q4_0")
+        self.assertNotIn("kv_type_k", glm)
+        self.assertNotIn("kv_type_v", glm)
         # Rétrocompatibilité : aucune entrée historique ne mélange les deux
         # formes, donc le rendu `--cache-type-k X --cache-type-v X` reste.
         for ident, entree in self.entrees.items():
-            if ident == self.ID:
-                continue
             if "kv_type" in entree:
                 self.assertNotIn("kv_type_k", entree, msg=ident)
                 self.assertNotIn("kv_type_v", entree, msg=ident)
@@ -1045,8 +1072,9 @@ class ChampsSwapAvances(unittest.TestCase):
         )
         self.assertEqual(self.boucle.count("--batch-size {{ m.batch }}"), 1)
         avec_batch = [i for i, e in self.entrees.items() if "batch" in e]
-        self.assertEqual(avec_batch, [self.ID])
-        self.assertEqual(str(self.entrees[self.ID]["batch"]), "4096")
+        self.assertEqual(avec_batch, list(self.AVEC_BATCH))
+        for ident in self.AVEC_BATCH:
+            self.assertEqual(str(self.entrees[ident]["batch"]), "4096", msg=ident)
 
     def test_spec_type_sous_garde_et_heritage_ngram_mod(self):
         self.assertIn(
@@ -1058,11 +1086,20 @@ class ChampsSwapAvances(unittest.TestCase):
             self.boucle,
         )
         avec_spec_type = [i for i, e in self.entrees.items() if "spec_type" in e]
-        self.assertEqual(avec_spec_type, [self.ID])
+        self.assertEqual(avec_spec_type, list(self.AVEC_BATCH))
         self.assertEqual(self.entrees[self.ID]["spec_type"], "ngram-simple")
-        # `spec_ngram: true` reste posé sur Muse : la variante prime sur la
-        # valeur historique, une seule ligne `--spec-type` est rendue.
-        self.assertTrue(_actif(self.entrees[self.ID], "spec_ngram", defaut=False))
+        for ident in (
+            "GLM-4.7-Flash-UD-IQ3_XXS",
+            "Qwen3VL-8B-Instruct-Q4_K_M",
+            "Devstral-Small-2-24B-Instruct-2512-UD-IQ3_XXS",
+        ):
+            self.assertEqual(
+                self.entrees[ident]["spec_type"], "ngram-mod,ngram-simple", msg=ident
+            )
+        # `spec_ngram: true` reste posé sur ces entrées : la variante prime
+        # sur la valeur historique, une seule ligne `--spec-type` est rendue.
+        for ident in self.AVEC_BATCH:
+            self.assertTrue(_actif(self.entrees[ident], "spec_ngram", defaut=False), msg=ident)
 
 
 class EnvironnementHeriteParLlamaSwap(unittest.TestCase):
@@ -1409,9 +1446,6 @@ class ModelesRedondantsRetires(unittest.TestCase):
         ("Ministral-3-14B-Instruct-2512-UD-Q4_K_XL", "Ministral-3-14B-Instruct-2512-UD-Q4_K_XL.gguf",
          "https://huggingface.co/unsloth/Ministral-3-14B-Instruct-2512-GGUF/resolve/main/Ministral-3-14B-Instruct-2512-UD-Q4_K_XL.gguf",
          "70b28fa330d8b4231f772ae557badabe68a648db1d9c6c9d509a1cde4df39a6e", "7.79"),
-        ("Qwen2.5-VL-7B-Instruct-Q4_K_M", "Qwen2.5-VL-7B-Instruct-Q4_K_M.gguf",
-         "https://huggingface.co/ggml-org/Qwen2.5-VL-7B-Instruct-GGUF/resolve/main/Qwen2.5-VL-7B-Instruct-Q4_K_M.gguf",
-         "9258bf05b12686d097ff3b6b18d968ab393649780aa2b3cd67fec43d50554392", "4.36"),
         ("MiniCPM-V-4.7-1B-Q8_0", "MiniCPM-V-4_7-1B-Q8_0.gguf",
          "https://huggingface.co/openbmb/MiniCPM-V-4.7-1B-gguf/resolve/main/MiniCPM-V-4_7-1B-Q8_0.gguf",
          "32322779352e9c6e7b9748ecbf62c9b8a6570bb8630fa4dddb9d0394528ea7fa", "1.01"),
@@ -1419,14 +1453,10 @@ class ModelesRedondantsRetires(unittest.TestCase):
          "https://huggingface.co/prithivMLmods/LightOnOCR-3-4B-GGUF/resolve/main/LightOnOCR-3-4B.Q4_K_M.gguf",
          "65a9f78fd67102aeffa98790b3e3eeb33855ded764f94d1cdb42fd0532dda497", "2.52"),
     )
-    #: Projecteurs des trois modèles conservés qui en portent un : côté swap,
+    #: Projecteurs des deux modèles conservés qui en portent un : côté swap,
     #: l'id porte la clé `mmproj` ; au catalogue, le projecteur est une entrée
     #: à part entière (nom, URL, SHA256, taille).
     MMPROJ: ClassVar[dict[str, tuple[str, str, str, str]]] = {
-        "Qwen2.5-VL-7B-Instruct-Q4_K_M": (
-            "mmproj-Qwen2.5-VL-7B-Instruct-f16.gguf",
-            "https://huggingface.co/ggml-org/Qwen2.5-VL-7B-Instruct-GGUF/resolve/main/mmproj-Qwen2.5-VL-7B-Instruct-f16.gguf",
-            "c24a7f5fcfc68286f0a217023b6738e73bea4f11787a43e8238d4bb1b8604cde", "1.26"),
         "MiniCPM-V-4.7-1B-Q8_0": (
             "mmproj-MiniCPM-V-4_7-1B-f16-4x.gguf",
             "https://huggingface.co/openbmb/MiniCPM-V-4.7-1B-gguf/resolve/main/mmproj-model-f16-4x.gguf",
@@ -1490,3 +1520,175 @@ class ModelesRedondantsRetires(unittest.TestCase):
         # Les deux modèles conservés sans projecteur n'en déclarent pas non plus.
         for ident in ("OpenAI-20B-NEOPlus-Uncensored-IQ4_NL", "Ministral-3-14B-Instruct-2512-UD-Q4_K_XL"):
             self.assertNotIn("mmproj", self.entrees_swap[ident])
+
+
+class Lot3GlmQwen3VlDevstral(unittest.TestCase):
+    """Lot 3 (21/12/2026) : GLM-4.7-Flash, Qwen3VL-8B et Devstral-Small-2-24B.
+
+    Qwen3VL-8B-Instruct remplace Qwen2.5-VL-7B-Instruct-Q4_K_M (dégradé 0/3
+    en production). URLs, SHA256 et tailles sont ceux vérifiés au banc du
+    21/12/2026 (qualité 3/3 + SHA256) : aucune valeur inventée.
+    """
+
+    ANCIEN_ID = "Qwen2.5-VL-7B-Instruct-Q4_K_M"
+
+    #: id -> (fichier, url, sha256, taille_gib)
+    FICHIERS = {  # noqa: RUF012
+        "GLM-4.7-Flash-UD-IQ3_XXS": (
+            "GLM-4.7-Flash-UD-IQ3_XXS.gguf",
+            "https://huggingface.co/unsloth/GLM-4.7-Flash-GGUF/resolve/main/GLM-4.7-Flash-UD-IQ3_XXS.gguf",
+            "36b022b9cc24dd09bac703def9b065267e7ea3e51367d927958baa21484d745c",
+            "12.02",
+        ),
+        "Qwen3VL-8B-Instruct-Q4_K_M": (
+            "Qwen3VL-8B-Instruct-Q4_K_M.gguf",
+            "https://huggingface.co/Qwen/Qwen3-VL-8B-Instruct-GGUF/resolve/main/Qwen3VL-8B-Instruct-Q4_K_M.gguf",
+            "67d1659bfe71b89d50b45a4ad1a9e5b997e5bb16ce5da66a6a6167abd569e9e2",
+            "4.68",
+        ),
+        "Devstral-Small-2-24B-Instruct-2512-UD-IQ3_XXS": (
+            "Devstral-Small-2-24B-Instruct-2512-UD-IQ3_XXS.gguf",
+            "https://huggingface.co/unsloth/Devstral-Small-2-24B-Instruct-2512-GGUF/resolve/main/Devstral-Small-2-24B-Instruct-2512-UD-IQ3_XXS.gguf",
+            "6ab6264a46f5c530cee3a999a57e828ed4609770d01172e8124c1876e80e6415",
+            "8.76",
+        ),
+    }
+    MMPROJ_QWEN3VL = (
+        "mmproj-Qwen3VL-8B-Instruct-Q8_0.gguf",
+        "https://huggingface.co/Qwen/Qwen3-VL-8B-Instruct-GGUF/resolve/main/mmproj-Qwen3VL-8B-Instruct-Q8_0.gguf",
+        "c6ba85508d82f42590e6eb77d5340369ab6fecf107a7561d809523d8aa5f3bfd",
+        "0.70",
+    )
+    #: id -> (ctx, mmproj attendu ou None, mode KV)
+    PRESETS = {  # noqa: RUF012
+        "GLM-4.7-Flash-UD-IQ3_XXS": ("65536", None, "q4_0_symetrique"),
+        "Qwen3VL-8B-Instruct-Q4_K_M": ("65536", "mmproj-Qwen3VL-8B-Instruct-Q8_0.gguf", "q8_0_q4_0"),
+        "Devstral-Small-2-24B-Instruct-2512-UD-IQ3_XXS": ("32768", None, "q8_0_q4_0"),
+    }
+
+    def setUp(self) -> None:
+        self.defauts = _lire_defauts()
+        self.catalogue = self.defauts.split("\nbc250_models:")[1].split(
+            "\nbc250_download_models:"
+        )[0]
+        self.presets = self.defauts.split("bc250_router_presets:", 1)[1].split(
+            "\nbc250_router_preset_args:", 1
+        )[0]
+        self.selection = _lire(DEFAUTS / "15_model_selection.yml")
+        self.entrees = {str(e["id"]): e for e in _entrees_swap()}
+
+    @staticmethod
+    def _entree_catalogue(catalogue: str, fichier: str) -> str:
+        for bloc in catalogue.split('\n  - name: "')[1:]:
+            if bloc.startswith(fichier + '"'):
+                lignes = []
+                for ligne in bloc.splitlines()[1:]:
+                    if ligne.startswith("    ") and ":" in ligne:
+                        lignes.append(ligne)
+                    else:
+                        break
+                return "\n".join(lignes)
+        raise AssertionError(f"{fichier} absent du catalogue")
+
+    def test_catalogue_urls_sha256_et_tailles_exacts(self):
+        entrees = list(self.FICHIERS.items()) + [
+            ("Qwen3VL-8B-Instruct-Q4_K_M#mmproj", self.MMPROJ_QWEN3VL)
+        ]
+        for ident, (fichier, url, sha256, taille) in entrees:
+            self.assertEqual(len(sha256), 64, msg=ident)
+            self.assertRegex(sha256, r"^[0-9a-f]{64}$", msg=ident)
+            self.assertIn(f'name: "{fichier}"', self.catalogue, msg=ident)
+            bloc = self._entree_catalogue(self.catalogue, fichier)
+            self.assertIn(f'url: "{url}"', bloc, msg=ident)
+            self.assertIn(f'sha256: "{sha256}"', bloc, msg=ident)
+            self.assertRegex(bloc, rf"size_gib:\s*{re.escape(taille)}\b", msg=ident)
+
+    def test_presets_llama_swap_mesures(self):
+        for ident, (ctx, mmproj, mode_kv) in self.PRESETS.items():
+            self.assertIn(ident, self.entrees, msg=ident)
+            e = self.entrees[ident]
+            self.assertEqual(e["file"], self.FICHIERS[ident][0], msg=ident)
+            self.assertEqual(str(e["ctx"]), ctx, msg=ident)
+            self.assertEqual(str(e["parallel"]), "1", msg=ident)
+            self.assertEqual(str(e["ubatch"]), "384", msg=ident)
+            self.assertEqual(str(e["batch"]), "4096", msg=ident)
+            self.assertEqual(e["spec_type"], "ngram-mod,ngram-simple", msg=ident)
+            self.assertTrue(_actif(e, "spec_ngram", defaut=False), msg=ident)
+            if mmproj is None:
+                self.assertNotIn("mmproj", e, msg=ident)
+            else:
+                self.assertEqual(e["mmproj"], mmproj, msg=ident)
+            if mode_kv == "q4_0_symetrique":
+                self.assertEqual(e["kv_type"], "q4_0", msg=ident)
+                self.assertNotIn("kv_type_k", e, msg=ident)
+                self.assertNotIn("kv_type_v", e, msg=ident)
+            else:
+                self.assertEqual(e["kv_type_k"], "q8_0", msg=ident)
+                self.assertEqual(e["kv_type_v"], "q4_0", msg=ident)
+                self.assertNotIn("kv_type", e, msg=ident)
+        # Qwen3VL garde la garde Vulkan héritée de TASK-031.
+        self.assertEqual(
+            self.entrees["Qwen3VL-8B-Instruct-Q4_K_M"]["env"],
+            {"GGML_VK_DISABLE_HOST_VISIBLE_VIDMEM": "1"},
+        )
+        # Devstral : 32k pour garantir > 512 Mio de MemAvailable.
+        self.assertEqual(
+            str(self.entrees["Devstral-Small-2-24B-Instruct-2512-UD-IQ3_XXS"]["ctx"]),
+            "32768",
+        )
+
+    def test_bundles_et_presets_routeur_coherents(self):
+        for ident in self.FICHIERS:
+            self.assertIn(f'  {ident}:\n', self.presets, msg=ident)
+        # Bloc EXACT de chaque bundle : l'id et ses fichiers doivent être
+        # adjacents dans 15_model_selection.yml (une simple présence globale
+        # laisserait passer des fichiers inversés entre deux bundles).
+        for ident, fichier in (
+            ("GLM-4.7-Flash-UD-IQ3_XXS", "GLM-4.7-Flash-UD-IQ3_XXS.gguf"),
+            (
+                "Devstral-Small-2-24B-Instruct-2512-UD-IQ3_XXS",
+                "Devstral-Small-2-24B-Instruct-2512-UD-IQ3_XXS.gguf",
+            ),
+        ):
+            self.assertIn(
+                f'  - id: "{ident}"\n    files: ["{fichier}"]',
+                self.selection,
+                msg=ident,
+            )
+        self.assertIn(
+            '  - id: "Qwen3VL-8B-Instruct-Q4_K_M"\n'
+            '    files: ["Qwen3VL-8B-Instruct-Q4_K_M.gguf", "mmproj-Qwen3VL-8B-Instruct-Q8_0.gguf"]',
+            self.selection,
+        )
+        self.assertIn(
+            'mmproj: "/var/lib/bc250/models/mmproj-Qwen3VL-8B-Instruct-Q8_0.gguf"',
+            self.presets,
+        )
+        # Presets routeur natif : contextes, KV, ubatch et batch mesurés.
+        blocs = {
+            "Qwen3VL-8B-Instruct-Q4_K_M": ("c: 65536", "q8_0", "q4_0"),
+            "GLM-4.7-Flash-UD-IQ3_XXS": ("c: 65536", "q4_0", "q4_0"),
+            "Devstral-Small-2-24B-Instruct-2512-UD-IQ3_XXS": ("c: 32768", "q8_0", "q4_0"),
+        }
+        for ident, (c, kvk, kvv) in blocs.items():
+            marqueur = f"  {ident}:\n"
+            self.assertIn(marqueur, self.presets, msg=ident)
+            bloc = re.split(r"\n  (?=\S)", self.presets.split(marqueur)[1])[0]
+            self.assertIn(c, bloc, msg=ident)
+            self.assertIn(f"cache-type-k: {kvk}", bloc, msg=ident)
+            self.assertIn(f"cache-type-v: {kvv}", bloc, msg=ident)
+            self.assertIn("ubatch-size: 384", bloc, msg=ident)
+            self.assertIn("batch-size: 4096", bloc, msg=ident)
+
+    def test_ancien_modele_vision_retire_des_structures_actives(self):
+        self.assertNotIn(self.ANCIEN_ID, self.entrees)
+        self.assertNotIn(self.ANCIEN_ID, self.catalogue)
+        self.assertNotIn(self.ANCIEN_ID, self.presets)
+        self.assertNotIn(f'id: "{self.ANCIEN_ID}"', self.selection)
+        for fichier in (
+            "Qwen2.5-VL-7B-Instruct-Q4_K_M.gguf",
+            "mmproj-Qwen2.5-VL-7B-Instruct-f16.gguf",
+        ):
+            self.assertNotIn(f'name: "{fichier}"', self.catalogue)
+            self.assertNotIn(fichier, self.selection)
+            self.assertNotIn(fichier, self.defauts.split("bc250_router_presets:", 1)[1])

@@ -127,24 +127,27 @@ class BudgetDisquePreflight(unittest.TestCase):
         self.assertNotIn("bc250_models_total_gib }} Gio de poids déclarés", bloc)
 
     def test_calcul_du_budget_sur_la_carte(self):
-        # État courant : 54 entrées, 248,87 Gio déclarés (SenseNova et son
+        # État courant : 56 entrées, 269,41 Gio déclarés (SenseNova et son
         # drafter ajoutés, ancien Inkling Q3_K_XL, 4 doublons directs du lot 1
-        # puis 5 modèles redondants du lot 2 retirés), plafond + marge =
-        # 289 Gio, bien au-delà des ~52,6 Gio libres de /var.
+        # puis 5 modèles redondants du lot 2 retirés, lot 3 du 21/12 :
+        # Qwen2.5-VL et son mmproj retirés, GLM-4.7-Flash, Qwen3VL et son mmproj,
+        # Devstral ajoutés), plafond + marge = 310 Gio, bien au-delà des
+        # ~52,6 Gio libres de /var.
         total = sum(t for _, t in self.catalogue)
         marge = _marge_gib(self.defauts)
-        self.assertEqual(len(self.catalogue), 54)
-        self.assertAlmostEqual(total, 248.87, places=2)
-        self.assertEqual(math.ceil(total + marge), 289)
+        self.assertEqual(len(self.catalogue), 56)
+        self.assertAlmostEqual(total, 269.41, places=2)
+        self.assertEqual(math.ceil(total + marge), 310)
         self.assertGreater(math.ceil(total + marge), LIBRES_CARTE_GIB)
         # Correctif : tous les poids déjà présents → il ne reste que la marge,
         # et 40 Gio passent dans les 52,6 Gio libres → `--tags models` débloqué.
         self.assertLessEqual(marge, LIBRES_CARTE_GIB)
         # Cas mixte : seuls les absents comptent. Les trois plus gros poids
-        # absents (12,02 + 11,58 + 11,28 Gio) + marge doivent seuls décider.
+        # absents (12,02 + 12,02 + 11,58 Gio : GLM-4.7-Flash, gemma-4-26B et
+        # Muse Glimmer) + marge doivent seuls décider.
         gros = sorted(self.catalogue, key=lambda e: -e[1])[:3]
         requis = math.ceil(sum(t for _, t in gros) + marge)
-        self.assertEqual(requis, math.ceil(12.02 + 11.58 + 11.28 + marge))
+        self.assertEqual(requis, math.ceil(12.02 + 12.02 + 11.58 + marge))
         self.assertLess(requis, 322)
 
     def test_defaults_documentent_le_plafond_et_la_marge(self):

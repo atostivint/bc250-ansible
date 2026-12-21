@@ -154,7 +154,7 @@ class TestDryRun(unittest.TestCase):
         self.assertEqual(code, 0)
         plan = sortie.getvalue()
         ligne_modeles = next(l for l in plan.splitlines() if l.startswith("Modèles ("))
-        self.assertIn("Modèles (41)", ligne_modeles)
+        self.assertIn("Modèles (43)", ligne_modeles)
         self.assertIn("Qwen3.5-4B-Q6_K", ligne_modeles)
         self.assertNotIn("Qwen3-Embedding-4B-Q4_K_M", ligne_modeles)
         self.assertNotIn("bge-m3-q8_0", ligne_modeles)
@@ -162,16 +162,16 @@ class TestDryRun(unittest.TestCase):
 
 
 class TestResolutionModeles(unittest.TestCase):
-    def test_catalogue_du_depot_45_ids_dont_4_embeddings(self):
+    def test_catalogue_du_depot_47_ids_dont_4_embeddings(self):
         args = catalogue.build_parser().parse_args([])
         modeles, ignores = catalogue.resolve_models(args)
-        self.assertEqual(len(modeles), 45)
+        self.assertEqual(len(modeles), 47)
         self.assertEqual(ignores, [])
         self.assertIn("Qwen3.5-4B-Q6_K", modeles)
 
         args = catalogue.build_parser().parse_args(["--skip-embeddings"])
         modeles, ignores = catalogue.resolve_models(args)
-        self.assertEqual(len(modeles), 41)
+        self.assertEqual(len(modeles), 43)
         self.assertEqual(
             set(ignores),
             {
