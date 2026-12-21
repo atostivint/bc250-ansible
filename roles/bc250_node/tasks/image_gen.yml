@@ -6,6 +6,7 @@
   when:
     - bc250_audio_router_enabled | bool
     - bc250_image_gen_enabled | bool
+    - bc250_image_gen_active | bool
   block:
     - name: Répertoires stable-diffusion.cpp et modèles image
       ansible.builtin.file:

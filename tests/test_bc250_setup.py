@@ -22,10 +22,12 @@ Depuis le découpage par domaine, ce module n'est plus qu'un point d'entrée :
 
 - `test_atomic_and_pins.py` — image atomique, épinglage SHA256, gabarits ;
 - `test_inference_and_presets.py` — llama-swap, routeur, presets, catalogue ;
+- `test_model_selection.py` — alignement catalogue/poids et sélection par le déployeur ;
 - `test_audio_and_s2s.py` — pack audio étendu (STT/TTS) ;
 - `test_telemetry.py` — télémétrie MQTT ;
 - `test_power_and_cooling.py` — veille, refroidissement, gouverneur ;
-- `test_playbook.py` — invariants de `playbooks/bc250-setup.yml`.
+- `test_playbook.py` — invariants de `playbooks/bc250-setup.yml` ;
+- `test_uma_converge.py` — coupe-circuit anti-boucle de la convergence VRAM.
 
 Deux façons de tout jouer, équivalentes :
 
@@ -43,18 +45,22 @@ from tests import (
     test_atomic_and_pins,
     test_audio_and_s2s,
     test_inference_and_presets,
+    test_model_selection,
     test_playbook,
     test_power_and_cooling,
     test_telemetry,
+    test_uma_converge,
 )
 
 MODULES_DE_DOMAINE = (
     test_atomic_and_pins,
     test_inference_and_presets,
+    test_model_selection,
     test_audio_and_s2s,
     test_telemetry,
     test_power_and_cooling,
     test_playbook,
+    test_uma_converge,
 )
 
 

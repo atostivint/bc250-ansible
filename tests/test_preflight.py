@@ -81,7 +81,7 @@ class BudgetDisquePreflight(unittest.TestCase):
         # périmètre (même when que l'assert : preflight est importé `always`).
         bloc = _bloc_tache(self.pre, "Poids déjà présents sur la carte")
         self.assertIn('path: "{{ bc250_models_dir }}/{{ item.name }}"', bloc)
-        self.assertIn('loop: "{{ bc250_models }}"', bloc)
+        self.assertIn('loop: "{{ bc250_models_active }}"', bloc)
         self.assertIn("register:", bloc)
         self.assertIn("'models' not in ansible_skip_tags", bloc)
 
@@ -127,22 +127,23 @@ class BudgetDisquePreflight(unittest.TestCase):
         self.assertNotIn("bc250_models_total_gib }} Gio de poids déclarés", bloc)
 
     def test_calcul_du_budget_sur_la_carte(self):
-        # État courant : 49 entrées, 284,59 Gio déclarés, plafond + marge =
-        # 325 Gio, bien au-delà des ~52,6 Gio libres de /var.
+        # État courant : 64 entrées, 316,67 Gio déclarés (SenseNova et son
+        # drafter ajoutés, ancien Inkling Q3_K_XL retiré), plafond + marge =
+        # 357 Gio, bien au-delà des ~52,6 Gio libres de /var.
         total = sum(t for _, t in self.catalogue)
         marge = _marge_gib(self.defauts)
-        self.assertEqual(len(self.catalogue), 49)
-        self.assertAlmostEqual(total, 284.59, places=2)
-        self.assertEqual(math.ceil(total + marge), 325)
+        self.assertEqual(len(self.catalogue), 64)
+        self.assertAlmostEqual(total, 316.67, places=2)
+        self.assertEqual(math.ceil(total + marge), 357)
         self.assertGreater(math.ceil(total + marge), LIBRES_CARTE_GIB)
         # Correctif : tous les poids déjà présents → il ne reste que la marge,
         # et 40 Gio passent dans les 52,6 Gio libres → `--tags models` débloqué.
         self.assertLessEqual(marge, LIBRES_CARTE_GIB)
         # Cas mixte : seuls les absents comptent. Les trois plus gros poids
-        # absents (12,70 + 12,02 + 11,28 Gio) + marge doivent seuls décider.
+        # absents (12,02 + 11,58 + 11,28 Gio) + marge doivent seuls décider.
         gros = sorted(self.catalogue, key=lambda e: -e[1])[:3]
         requis = math.ceil(sum(t for _, t in gros) + marge)
-        self.assertEqual(requis, math.ceil(12.70 + 12.02 + 11.28 + marge))
+        self.assertEqual(requis, math.ceil(12.02 + 11.58 + 11.28 + marge))
         self.assertLess(requis, 322)
 
     def test_defaults_documentent_le_plafond_et_la_marge(self):

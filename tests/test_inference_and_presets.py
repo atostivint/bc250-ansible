@@ -359,8 +359,11 @@ class GenerationImagesZImageTurbo(unittest.TestCase):
         self.image_gen = _lire(ROLE / "tasks/image_gen.yml")
         self.swap = _lire(ROLE / "templates/llama-swap.yaml.j2")
 
-    def test_opt_in_par_defaut_et_binaire_sous_usr_local(self):
-        self.assertIn("bc250_image_gen_enabled: false", self.defauts)
+    def test_generation_images_activee_et_binaire_sous_usr_local(self):
+        # 10/12/2026 : Elektro a activé Z-Image-Turbo pour ses essais ; le
+        # « opt-in par défaut » d'origine est devenu faux. Le test suit la
+        # décision consignée dans defaults/main/60_extensions.yml.
+        self.assertRegex(self.defauts, r"bc250_image_gen_enabled:\s*true")
         m = re.search(r'bc250_sd_root:\s*"([^"]+)"', self.defauts)
         self.assertIsNotNone(m)
         self.assertTrue(m.group(1).startswith("/usr/local/"))
@@ -472,10 +475,26 @@ class InklingEtArchitecturesExotiques(unittest.TestCase):
         # lexical n'est pas réutilisé d'une requête à l'autre). RWKV-7 est un
         # RNN pur : pas de KV par token à réutiliser, donc pas de cache-reuse,
         # mais son slot reste sauvegardable.
-        embeddings = {"Qwen3-Embedding-4B-Q4_K_M", "bge-m3-q8_0"}
+        embeddings = {"Qwen3-Embedding-4B-Q4_K_M", "bge-m3-q8_0",
+                      "Qwen3-VL-Embedding-2B-Q4_K_M", "EmbeddingGemma-2-Q8_0"}
+        # 14/12/2026 : le preset audio temps réel est un session WebSocket
+        # holdue pendant tout l'appel, pas une suite de requêtes indépendantes :
+        # ni cache de prompt ni slot-save n'ont été mesurés sur ce GGUF.
+        audio_realtime = {"LFM3-Audio-2B-Q4_K_M"}
         # Exception mesurée le 09/12/2026 : le cache de prompt 256 en plus du
         # KV q5_1 de 44 couches logiques a fait OOM-killer llama-server.
-        sans_cache_reuse = {"Nanbeige4.3-3B-Q6_K"}
+        # 11/12/2026 : ZAYA1.5 a ete bancé sans cache-reuse ni ngram ; les deux
+        # ne sont pas mesurés sur ce GGUF, on ne les promouvoit pas par
+        # harmonisation (cf. règle A/B du skill BC-250).
+        sans_cache_reuse = {"Nanbeige4.3-3B-Q6_K", "Zaya1.5-8B-Diffusion-Q4_K_M",
+                            "Luciole-8B-Instruct-1.1-Q4_K_M",
+                            "SelfForge-35B-LoRA",
+                            # 16/12/2026 : qwen35 hybride lineaire/attention,
+                            # `--cache-reuse` est refuse par le contexte.
+                            "Loyal-6GB",
+                            # 20/12/2026 : muse-glimmer hybride SWA/global,
+                            # llama.cpp refuse `--cache-reuse` sur ce contexte.
+                            "Muse-Glimmer-1.5-30B-12.4G-DMix-IQ3_M"}
         regardes = 0
         for entree in entrees:
             for cle in ("id", "name", "file", "ctx", "parallel"):
@@ -488,6 +507,10 @@ class InklingEtArchitecturesExotiques(unittest.TestCase):
                 continue
             self.assertIn(f'name: "{fichier}"', catalogue, msg=str(entree["id"]))
             if entree["id"] in embeddings:
+                self.assertFalse(_actif(entree, "cache_reuse"), msg=str(entree["id"]))
+                self.assertFalse(_actif(entree, "slot_save"), msg=str(entree["id"]))
+                continue
+            if entree["id"] in audio_realtime:
                 self.assertFalse(_actif(entree, "cache_reuse"), msg=str(entree["id"]))
                 self.assertFalse(_actif(entree, "slot_save"), msg=str(entree["id"]))
                 continue
@@ -679,6 +702,118 @@ class Qwen4CyberLora(unittest.TestCase):
         )
 
 
+class SelfForge35BLora(unittest.TestCase):
+    """LoRA SelfForge gen-3.2 monté sur le GGUF Qwen4 IQ1_S du stock."""
+
+    ID = "SelfForge-35B-LoRA"
+    LORA = "selforge-lora-20261214/selfforge-gen3.2-lora-f16-filtered.gguf"
+
+    def setUp(self) -> None:
+        self.defauts = _lire_defauts()
+        self.swap = _lire(ROLE / "templates/llama-swap.yaml.j2")
+
+    def test_preset_swap_sur_la_base_stock(self):
+        entrees = {e["id"]: e for e in _entrees_swap()}
+        self.assertIn(self.ID, entrees)
+        e = entrees[self.ID]
+        self.assertEqual(e["file"], "Qwen4-35B-A3B-UD-IQ1_S-00001-of-00002.gguf")
+        self.assertEqual(str(e["ctx"]), "32768")
+        self.assertEqual(str(e["parallel"]), "1")
+        self.assertEqual(e["kv_type"], "q4_0")
+        self.assertFalse(
+            str(e.get("spec_ngram", False)).lower() == "true"
+        )
+        self.assertFalse(
+            str(e.get("cache_reuse", True)).lower() == "true"
+        )
+        self.assertIn(
+            f"--lora /var/lib/bc250/models/{self.LORA}", e["extra_args"]
+        )
+
+    def test_preset_routeur_natif_sans_ngram(self):
+        marqueur = f"  {self.ID}:\n"
+        self.assertIn(marqueur, self.defauts)
+        bloc = re.split(r"\n  (?=\S)", self.defauts.split(marqueur)[1])[0]
+        self.assertIn("ubatch-size: 512", bloc)
+        self.assertIn("cache-reuse: 0", bloc)
+        self.assertIn(f"lora: /var/lib/bc250/models/{self.LORA}", bloc)
+
+    def test_pas_de_spec_ngram_dans_le_gabarit(self):
+        # Le banc n'a mesuré ni ngram ni cache-reuse : aucun ne doit être
+        # injecté implicitement par le gabarit pour ce preset.
+        self.assertNotIn("SelfForge-35B-LoRA\")", self.swap)
+
+    def test_generation_reproductible_sans_torch(self):
+        # Pas de GGUF converti publié : le rôle reconstruit le fichier sur une
+        # carte neuve depuis le safetensors épinglé, avec un script stdlib
+        # seulement (pas de torch/transformers/gguf à installer sur la carte).
+        self.assertIn(
+            'bc250_selforge_lora_source_url: '
+            '"https://huggingface.co/joshuaswarren/SelfForge-35B/resolve/main/adapter_model.safetensors"',
+            self.defauts,
+        )
+        self.assertIn(
+            'bc250_selforge_lora_source_sha256: '
+            '"890b7b9f526744a6013cebf262563189f25fa13d034f1de89da00b15fe93c098"',
+            self.defauts,
+        )
+        self.assertIn(
+            'bc250_selforge_lora_expected_sha256: '
+            '"2d70f55cf45036f206a493134bc711f155611a07064ac9c7b6e2d2131e635e6a"',
+            self.defauts,
+        )
+        self.assertIn(
+            'bc250_selforge_lora_relative_dir: "selforge-lora-20261214"', self.defauts
+        )
+        self.assertIn(
+            'bc250_selforge_lora_filename: "selfforge-gen3.2-lora-f16-filtered.gguf"',
+            self.defauts,
+        )
+        self.assertIn("bc250_selforge_lora_expected_tensors: 668", self.defauts)
+        self.assertIn("bc250_selforge_lora_expected_size: 197546528", self.defauts)
+        for shard in (
+            "Qwen4-35B-A3B-UD-IQ1_S-00001-of-00002.gguf",
+            "Qwen4-35B-A3B-UD-IQ1_S-00002-of-00002.gguf",
+        ):
+            self.assertIn(f'  - "{shard}"', self.defauts)
+
+        script = _lire(ROLE / "files/selfforge_lora_build.py")
+        for interdit in (
+            "import torch",
+            "from torch",
+            "import transformers",
+            "from transformers",
+            "import gguf",
+            "from gguf",
+            "import numpy",
+            "from numpy",
+        ):
+            self.assertNotIn(interdit, script)
+        self.assertIn("def base_tensor_names", script)
+        self.assertIn("expected_sha256", script)
+        self.assertIn("indexer", script)
+        self.assertIn("reorder_v_index", script)
+
+        taches = _lire(ROLE / "tasks/selforge_lora.yml")
+        self.assertIn("checksum: \"sha256:{{ bc250_selforge_lora_source_sha256 }}\"", taches)
+        self.assertIn("src: selfforge_lora_build.py", taches)
+        self.assertIn("--expected-sha256", taches)
+        self.assertIn("bc250_selforge_lora_expected_sha256", taches)
+        self.assertIn("ansible.builtin.stat:", taches)
+        self.assertIn("checksum_algorithm: sha256", taches)
+        self.assertNotIn("pip install", taches)
+        self.assertNotIn("rpm-ostree", taches)
+
+        principal = _lire(ROLE / "tasks/main.yml")
+        self.assertIn("import_tasks: selforge_lora.yml", principal)
+        self.assertLess(principal.index("models.yml"), principal.index("selforge_lora.yml"))
+        self.assertLess(principal.index("selforge_lora.yml"), principal.index("inference.yml"))
+        self.assertRegex(
+            principal.split("import_tasks: selforge_lora.yml", 1)[1].split("- name:")[0],
+            r"tags:\s*\[models\]",
+        )
+
+
 class TASK028Qwen4BenchUb512(unittest.TestCase):
     """TASK-028 — banc live Qwen4-35B-A3B du 08/12/2026 (b12977, 32k, KV q4_0).
 
@@ -694,7 +829,9 @@ class TASK028Qwen4BenchUb512(unittest.TestCase):
     `bc250_slot_save_path` reste vide.
     """
 
-    QWEN4 = ("Qwen4-35B-A3B-UD-IQ1_S", "Qwen4-35B-A3B-Cyber-LoRA")
+    QWEN4 = ("Qwen4-35B-A3B-UD-IQ1_S", "Qwen4-35B-A3B-Cyber-LoRA",
+             "Qwen4-35B-A3B-Hermes-Concise-LoRA", "Qwen4-35B-A3B-OMP-v3-LoRA",
+             "SelfForge-35B-LoRA")
 
     def setUp(self) -> None:
         self.defauts = _lire_defauts()
@@ -733,8 +870,128 @@ class TASK028Qwen4BenchUb512(unittest.TestCase):
         entrees = {e["id"]: e for e in _entrees_swap()}
         vl = entrees["Qwen2.5-VL-7B-Instruct-Q4_K_M"]
         self.assertEqual(str(vl["ctx"]), "8192")
-        self.assertEqual(vl["kv_type"], "q4_0")
+        self.assertEqual(str(vl["kv_type"]), "q4_0")
         self.assertIn("GGML_VK_DISABLE_HOST_VISIBLE_VIDMEM", str(vl.get("env")))
+
+
+class Qwen4LorasBanc09(unittest.TestCase):
+    """Deux LoRA retenus le 09/12/2026 après banc de débit et de tâches."""
+
+    ATTACHEES = {
+        "Qwen4-35B-A3B-Hermes-Concise-LoRA": "Qwen4-35B-A3B-Pi-Hermes-Concise-LoRA-f16.gguf",
+        "Qwen4-35B-A3B-OMP-v3-LoRA": "Qwen4-35B-A3B-omp-v3-lora-f16.gguf",
+    }
+
+    def setUp(self) -> None:
+        self.defauts = _lire_defauts()
+
+    def test_catalogue_avec_les_oid_du_banc(self):
+        for oid in (
+            "7c06997ce80fd4307ad54e1db1754282bf8e58aab2843725b64f637458e39ed8",
+            "be8617a284b66a6ffbc9ddb370505af55902d5b25a7fd860abfdbda21024de16",
+        ):
+            self.assertIn(f'sha256: "{oid}"', self.defauts)
+
+    def test_presets_llama_swap_pointent_la_base_stock(self):
+        entrees = {e["id"]: e for e in _entrees_swap()}
+        for ident, fichier in self.ATTACHEES.items():
+            self.assertIn(ident, entrees)
+            e = entrees[ident]
+            self.assertEqual(e["file"], "Qwen4-35B-A3B-UD-IQ1_S-00001-of-00002.gguf")
+            self.assertEqual(str(e["ctx"]), "32768")
+            self.assertEqual(e["kv_type"], "q4_0")
+            self.assertIn(f"--lora /var/lib/bc250/models/{fichier}", e["extra_args"])
+        marc = f"  Qwen4-35B-A3B-OMP-v3-LoRA:\n    c: 32768\n"
+        self.assertIn(marc, self.defauts)
+
+
+class Qwen36DistillLora(unittest.TestCase):
+    """LoRA Distill retenu le 09/12/2026 sur la base Qwen3.6 IQ2_XXS."""
+
+    ID = 'Qwen3.6-35B-A3B-Distill-LoRA'
+    FICHIER = 'lododo-Distill-v1.0-lora-f16.gguf'
+    OID = '0deeac43ea7c5bb55027942296844b187c6a6d60a6fe6753a73cd75961143720'
+
+    def setUp(self) -> None:
+        self.defauts = _lire_defauts()
+
+    def test_catalogue_avec_oid(self):
+        self.assertIn(f'name: "{self.FICHIER}"', self.defauts)
+        self.assertIn(f'sha256: "{self.OID}"', self.defauts)
+
+    def test_preset_llama_swap_et_natif(self):
+        entrees = {e['id']: e for e in _entrees_swap()}
+        self.assertIn(self.ID, entrees)
+        e = entrees[self.ID]
+        self.assertEqual(e['file'], 'Qwen3.6-35B-A3B-UD-IQ2_XXS.gguf')
+        self.assertEqual(str(e['ctx']), '131072')
+        self.assertEqual(e['kv_type'], 'q8_0')
+        self.assertIn(f'--lora /var/lib/bc250/models/{self.FICHIER}', e['extra_args'])
+        self.assertIn(f'  {self.ID}:\n    c: 131072\n', self.defauts)
+
+
+class Loyal6GB(unittest.TestCase):
+    """Loyal 6GB : runtime patché explicite, 64k, sans ngram ni cache-reuse."""
+
+    ID = "Loyal-6GB"
+    FILE = "loyal-6gb.gguf"
+    SHA = "fd6c4ab8bad7bd626b70c14fe139818b2501c54ced96130672afc01aed8ec079"
+
+    def setUp(self) -> None:
+        self.defauts = _lire_defauts()
+        self.swap = _lire(ROLE / "templates/llama-swap.yaml.j2")
+
+    def test_catalogue_avec_sha_de_l_editeur(self):
+        self.assertIn(f'name: "{self.FILE}"', self.defauts)
+        self.assertIn(f'sha256: "{self.SHA}"', self.defauts)
+
+    def test_preset_swap_porte_le_runtime_dedie(self):
+        entrees = {e["id"]: e for e in _entrees_swap()}
+        self.assertIn(self.ID, entrees)
+        e = entrees[self.ID]
+        self.assertEqual(e["file"], self.FILE)
+        self.assertEqual(str(e["ctx"]), "65536")
+        self.assertEqual(str(e["parallel"]), "1")
+        self.assertEqual(e["kv_type"], "q8_0")
+        self.assertEqual(str(e["ubatch"]), "{{ bc250_chat_ubatch }}")
+        self.assertEqual(e["binary"], "{{ bc250_loyal_bin }}")
+        self.assertEqual(e["env"], {"LD_LIBRARY_PATH": "{{ bc250_loyal_runtime_dir }}"})
+        self.assertFalse(_actif(e, "spec_ngram", defaut=False))
+        self.assertFalse(_actif(e, "cache_reuse"))
+
+    def test_gabarit_utilise_le_binaire_par_defaut(self):
+        # La boucle garde le binaire du chat quand `binary` est absent.
+        self.assertIn("{{ m.binary | default(bc250_llama_bin) }}", self.swap)
+        self.assertIn('bc250_loyal_runtime_dir: "/usr/local/lib/bc250/llama.cpp/loyal-1f1e6cb"', self.defauts)
+        self.assertIn('bc250_loyal_bin: "{{ bc250_loyal_runtime_dir }}/llama-server"', self.defauts)
+
+
+class MuseGlimmer15(unittest.TestCase):
+    """Muse Glimmer 1.5 30B : quant communautaire DMix IQ3_M, 128k, q8_0."""
+
+    ID = "Muse-Glimmer-1.5-30B-12.4G-DMix-IQ3_M"
+    FILE = "Muse-Glimmer-1.5-30B-12.4G-DMix-IQ3_M.gguf"
+    SHA = "caa785bfbc8557d1188c87276743e775d4f33dd549180b7628fa32135080ae14"
+
+    def setUp(self) -> None:
+        self.defauts = _lire_defauts()
+
+    def test_catalogue_avec_sha(self):
+        self.assertIn(f'name: "{self.FILE}"', self.defauts)
+        self.assertIn(f'sha256: "{self.SHA}"', self.defauts)
+        self.assertIn('size_gib: 11.58', self.defauts)
+
+    def test_preset_swap(self):
+        entrees = {e["id"]: e for e in _entrees_swap()}
+        self.assertIn(self.ID, entrees)
+        e = entrees[self.ID]
+        self.assertEqual(e["file"], self.FILE)
+        self.assertEqual(str(e["ctx"]), "131072")
+        self.assertEqual(str(e["parallel"]), "1")
+        self.assertEqual(e["kv_type"], "q8_0")
+        self.assertEqual(str(e["ubatch"]), "{{ bc250_chat_ubatch }}")
+        self.assertTrue(_actif(e, "spec_ngram", defaut=False))
+        self.assertFalse(_actif(e, "cache_reuse"))
 
 
 class EnvironnementHeriteParLlamaSwap(unittest.TestCase):
@@ -846,11 +1103,30 @@ SANS_NGRAM = frozenset(
     {
         "Qwen3-Embedding-4B-Q4_K_M",
         "bge-m3-q8_0",
+        "Qwen3-VL-Embedding-2B-Q4_K_M",
+        "EmbeddingGemma-2-Q8_0",
         "LightOnOCR-3-4B-Q4_K_M",
         "BitNet-b1.58-2B-4T-i2_s",
         # 09/12/2026 : avec --cache-reuse 256 + ngram, une génération de 2048
         # jetons a OOM-killé llama-server sur le split 8 Gio de la carte.
         "Nanbeige4.3-3B-Q6_K",
+        # 11/12/2026 : Nemotron-Cascade est un raisonneur exclusif, bancé à 32k
+        # sans drafter ; le n-gram n'a pas été mesuré sur ce GGUF, ne pas le
+        # promouvoir par harmonisation (cf. règle A/B du skill BC-250).
+        "nvidia_Nemotron-Cascade-14B-Thinking-IQ4_XS",
+        # 11/12/2026 : ZAYA1.5-8B-Diffusion, bancé en mode AR sans drafter ;
+        # les GGUF officiels ne portent même pas les têtes de diffusion.
+        "Zaya1.5-8B-Diffusion-Q4_K_M",
+        "SelfForge-35B-LoRA",
+        # 12/12/2026 : Luciole-8B-Instruct-1.1, banc jetable en mode simple
+        # (prompt non reutilise, pas de drafter) : le n-gram n'a pas ete mesure.
+        "Luciole-8B-Instruct-1.1-Q4_K_M",
+        # 14/12/2026 : LFM3-Audio-2B bancé sans drafter ; le n-gram n'a pas
+        # été mesuré sur ce GGUF audio temps réel.
+        "LFM3-Audio-2B-Q4_K_M",
+        # 16/12/2026 : Loyal 6GB, acceptation ngram ~0,11-0,18 ; la 2e passe
+        # est tombée à 7,0 tok/s contre 11,35 stables sans drafter.
+        "Loyal-6GB",
     }
 )
 
@@ -862,6 +1138,8 @@ PARALLEL_DEUX = (
     "Spark-X2.6-4B-Q4_K_M",
     "Qwen3-Embedding-4B-Q4_K_M",
     "bge-m3-q8_0",
+    "Qwen3-VL-Embedding-2B-Q4_K_M",
+    "EmbeddingGemma-2-Q8_0",
 )
 
 

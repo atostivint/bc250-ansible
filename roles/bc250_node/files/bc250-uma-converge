@@ -54,8 +54,10 @@ awk -v now="$now" -v win="$WINDOW" '$1 ~ /^[0-9]+$/ && $1 > now-win' "$ATTEMPTS"
 attempts=$(wc -l < "$ATTEMPTS" 2>/dev/null || echo 0)
 
 if [ "$attempts" -ge "$MAX_ATTEMPTS" ]; then
-    log "$attempts tentatives en $((WINDOW / 60)) min : abandon, la carte reste à ${current}M"
-    touch "$DISABLE_FILE" 2>/dev/null
+    # Abandon TEMPORAIRE : le fichier .disabled est réservé à l'opérateur.
+    # Les entrées de plus de WINDOW sont déjà purgées plus haut : au réveil
+    # suivant (> 30 min), la fenêtre sera vide et la convergence repartira.
+    log "$attempts tentatives en $((WINDOW / 60)) min : abandon temporaire, la carte reste à ${current}M ; réessai au réveil suivant"
     exit 1
 fi
 echo "$now" >> "$ATTEMPTS"

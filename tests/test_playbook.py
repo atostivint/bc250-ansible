@@ -92,6 +92,40 @@ class KeepAwakePendantLApplication(unittest.TestCase):
         self.assertIn("bc250_keep_awake=false", self.texte)
 
 
+class PreTachesSousFiltreDeTags(unittest.TestCase):
+    """Toute pré-tâche doit survivre à `--tags`/`--skip-tags`.
+
+    Sans `tags: [always]`, un run ciblé (`--tags inference,audio`) saute le
+    `setup` et les tâches de réveil. Le pré-vol du rôle, importé en `always`,
+    lit alors `ansible_facts['kernel']` et échoue sur une variable indéfinie.
+    """
+
+    def setUp(self) -> None:
+        self.texte = _lire(PLAYBOOK)
+
+    def _blocs_pre_taches(self) -> list[str]:
+        pre = self.texte.split("pre_tasks:", 1)[1].split("\n  tasks:", 1)[0]
+        return re.split(r"\n    - name: ", pre)[1:]
+
+    def test_toutes_les_pre_taches_sont_taguees_always(self):
+        blocs = self._blocs_pre_taches()
+        self.assertGreaterEqual(len(blocs), 1)
+        for bloc in blocs:
+            nom = bloc.splitlines()[0].strip()
+            self.assertIn(
+                "tags: [always]",
+                bloc,
+                f"pré-tâche sautée par un run filtré : {nom}",
+            )
+
+    def test_les_faits_sont_collectes_meme_avec_tags(self):
+        blocs = self._blocs_pre_taches()
+        faits = [b for b in blocs if b.startswith("Faits de la carte")]
+        self.assertEqual(len(faits), 1)
+        self.assertIn("ansible.builtin.setup:", faits[0])
+        self.assertIn("tags: [always]", faits[0])
+
+
 class CheckDeServiceDuRapport(unittest.TestCase):
     """Le rapport interroge l'unité qui sert réellement le port 8080.
 

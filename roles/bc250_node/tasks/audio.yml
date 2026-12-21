@@ -86,7 +86,9 @@
         owner: "{{ bc250_llama_user }}"
         group: "{{ bc250_llama_user }}"
         mode: "0644"
-      when: not ansible_check_mode
+      when:
+        - not ansible_check_mode
+        - bc250_stt_active | bool
 
     - name: Poids Kokoro 82M multilingue
       ansible.builtin.get_url:
@@ -97,7 +99,9 @@
         owner: "{{ bc250_llama_user }}"
         group: "{{ bc250_llama_user }}"
         mode: "0644"
-      when: not ansible_check_mode
+      when:
+        - not ansible_check_mode
+        - bc250_tts_active | bool
 
     - name: Modèles audio étendus (STT + TTS Vulkan)
       ansible.builtin.get_url:
@@ -112,6 +116,7 @@
       notify: Redémarrer llama-swap (unité utilisateur)
       when:
         - not ansible_check_mode
+        - bc250_tts_active | bool
         - bc250_audio_extra_models_enabled | bool
 
     - name: Voix françaises PocketTTS (embeddings)
@@ -126,6 +131,7 @@
       loop: "{{ bc250_pocket_tts_fr_embeddings }}"
       when:
         - not ansible_check_mode
+        - bc250_tts_active | bool
         - bc250_audio_extra_models_enabled | bool
 
     # TASK-028 : en mode routeur, llama-swap tient le port 8080 et /metrics
@@ -141,9 +147,10 @@
         - bc250_api_key_enabled | bool
         - not ansible_check_mode
 
-    - name: Clé d'API du routeur (décodée pour le gabarit)
+    - name: Clés d'API du routeur (décodées pour le gabarit)
       ansible.builtin.set_fact:
-        bc250_llama_swap_api_key: "{{ bc250_swap_api_key_raw.content | b64decode | trim }}"
+        bc250_llama_swap_api_keys: "{{ (bc250_swap_api_key_raw.content | b64decode).splitlines() | map('trim') | reject('equalto', '') | list }}"
+        bc250_llama_swap_api_key: "{{ bc250_llama_swap_api_keys[0] | default('') }}"
       no_log: true
       when:
         - bc250_api_key_enabled | bool
@@ -312,7 +319,7 @@
         return_content: true
         # apiKeys actif => /v1/models exige la clé, comme toute l'apiChain.
         headers: >-
-          {{ {'Authorization': 'Bearer ' ~ (bc250_swap_api_key_raw.content | b64decode | trim)}
+          {{ {'Authorization': 'Bearer ' ~ ((bc250_swap_api_key_raw.content | b64decode).splitlines()[0] | trim)}
              if (bc250_api_key_enabled | bool and bc250_swap_api_key_raw.content is defined) else {} }}
       register: bc250_audio_models
       retries: 12

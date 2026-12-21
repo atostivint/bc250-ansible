@@ -66,6 +66,19 @@ bc250_models:
     url: "https://huggingface.co/LiquidAI/LFM3-1.7B-GGUF/resolve/main/LFM3-1.7B-Q4_K_M.gguf"
     sha256: "3793e1e6e2266919d6e015287221b41100175a98eddaba92e111aed3b05c93c4"
     size_gib: 1.02
+  # LFM3-Audio-2B (14/12/2026) : speech-in, texte/speech-out, `/v1/realtime`
+  # WebSocket en llama.cpp stock. Banc jetable : TTS FR 2,4 s, ASR exact sur
+  # ce même WAV, tool call valide, ~193 tok/s, MemAvailable min 4,17 Gio.
+  # Le projecteur porte l'encodeur audio ET le générateur de parole : il est
+  # aussi indispensable que le GGUF principal.
+  - name: "LFM3-Audio-2B-Q4_K_M.gguf"
+    url: "https://huggingface.co/LiquidAI/LFM3-Audio-2B-GGUF/resolve/main/LFM3-Audio-2B-Q4_K_M.gguf"
+    sha256: "9a773289bd321ed879cd3a76545f6aca506e403851a45fb315420aee45625be2"
+    size_gib: 1.02
+  - name: "mmproj-LFM3-Audio-2B-Q4_K_M.gguf"
+    url: "https://huggingface.co/LiquidAI/LFM3-Audio-2B-GGUF/resolve/main/mmproj-LFM3-Audio-2B-Q4_K_M.gguf"
+    sha256: "1a3a895160aad17c1f52117a6ee4cea8e68988651ea5a33c5b990539e8eae81d"
+    size_gib: 0.16
   # Nemotron-3.5-Bolt-E4B : le nom commercial ne dit rien de l'arch — c'est un
   # GGUF `gemma4` (42 couches, 2 têtes KV, key_length 512, natif 131072).
   # 48,5 tok/s, 6,55 Go à 32k. 2026-12-05 : servi avec --parallel 2 et
@@ -140,10 +153,18 @@ bc250_models:
     url: "https://huggingface.co/ccore/CCORE-Web-Coder-4B/resolve/main/ccore-web-coder-Q4_K_M.gguf"
     sha256: "23ee1f8153ca83076294425e0596606b42fedb8457e3de3ed1e993d689f5c183"
     size_gib: 2.52
-  # SenseNova-Loop : arch `sensenova_loop` ABSENTE de llama.cpp amont. Le GGUF
-  # est déclaré ici pour l'inventaire et le SHA256. Il EST servi dans llama-swap,
-  # mais seulement avec le fork GuideboardLabs et son drafter (voir le gabarit
-  # llama-swap.yaml.j2) ; le binaire amont, lui, rendrait HTTP 500.
+  # SenseNova-Loop : arch `sensenova_loop` ABSENTE de llama.cpp amont. Les deux
+  # GGUF sont servis dans llama-swap avec le fork GuideboardLabs et le drafter
+  # DFlash (voir le gabarit llama-swap.yaml.j2) ; le binaire amont rendrait
+  # HTTP 500. Tailles et SHA256 vérifiés sur l'API Hugging Face et sur la carte.
+  - name: "SenseNova-Loop-9B-abliterated-Q4_K_M.gguf"
+    url: "https://huggingface.co/satellitedown/SenseNova-Loop-9B-abliterated-GGUF/resolve/main/SenseNova-Loop-9B-abliterated-Q4_K_M.gguf"
+    sha256: "af9d1ee39eb2e5fe3bc6090ec57ea407e9057364f5a8fdc6c0458898490e6a4e"
+    size_gib: 5.25
+  - name: "SenseNova-Loop-9B-abliterated-drafter-2-Q4_K_M.gguf"
+    url: "https://huggingface.co/satellitedown/SenseNova-Loop-9B-abliterated-GGUF/resolve/main/SenseNova-Loop-9B-abliterated-drafter-2-Q4_K_M.gguf"
+    sha256: "18f05878ae8790b0d28015be1a744f0c8207050d026917d5adddab5727261eaf"
+    size_gib: 0.85
   - name: "Mellum2-12B-A2.5B-Instruct-Q4_K_M.gguf"
     url: "https://huggingface.co/JetBrains/Mellum2-12B-A2.5B-Instruct-GGUF-Q4_K_M/resolve/main/Mellum2-12B-A2.5B-Instruct-Q4_K_M.gguf"
     sha256: "b04281c27de5d968d577f310d982273b1b13bdbd8117b3ecffffeebfe222f0a7"
@@ -173,6 +194,14 @@ bc250_models:
     url: "https://huggingface.co/unsloth/Qwen3.6-35B-A3B-GGUF/resolve/main/Qwen3.6-35B-A3B-UD-IQ2_XXS.gguf"
     sha256: "2e8f5f705355c56311432d0a8a5d14a696dbb7e4b197d05c75ba805fc1857bef"
     size_gib: 10.02
+  # LoRA Distill v1.0 (09/12/2026) : 290 paires, toutes présentes dans la base
+  # non-MTP servie. Banc à 32k : débit brut 72,9 contre 97,0 tok/s pour le
+  # contrôle, mais 56 % de jetons en moins sur la boucle d'outils et 62 % sur
+  # le code, avec un temps total 17,9 s contre 24,3 s. Rejoué deux fois.
+  - name: "lododo-Distill-v1.0-lora-f16.gguf"
+    url: "https://huggingface.co/lododoai/Qwen3.6-35B-A3B-Distill-Qwen3.8-27B-GGUF-lora/resolve/main/lododo-Distill-v1.0-lora-f16.gguf"
+    sha256: "0deeac43ea7c5bb55027942296844b187c6a6d60a6fe6753a73cd75961143720"
+    size_gib: 0.04
   # Ornith-1.5-35B-A3B : 27/36, la meilleure config MONO-CARTE en tâches dures.
   - name: "Ornith-1.5-35B-A3B-IQ2_S.gguf"
     url: "https://huggingface.co/bartowski/Ornith-1.5-35B-A3B-GGUF/resolve/main/Ornith-1.5-35B-A3B-IQ2_S.gguf"
@@ -218,15 +247,10 @@ bc250_models:
     url: "https://huggingface.co/OVHaiLLM/Olala-v1.0-mini-7A1B-GGUF/resolve/main/Olala-v1.0-mini-7A1B-q5_k_m.gguf"
     sha256: "ed353d2632c406be9ca2022b35e4c13049d6f8f7390b1c1bb61d6a7d6b971860"
     size_gib: 5.58
-  # Inkling 2 Mini ( Thinking Machines Lab, 20/11/2026 ) : 26,4B totaux,
-  # 5,4B actifs effectifs après 3 passes. Arch GGUF `inkling2_loop` (24 blocs
-  # physiques + boucles), absente des releases b125xx. Le GGUF racine annonce
-  # 48 blocs pour 24 tensors et ne charge pas : utiliser le Shard_Rewrite.
-  # Ancien quant 12,70 Gio conservé pour repli, plus servi depuis le 28/11.
-  - name: "Inkling-2-Mini-UD-Q3_K_XL-Loop.gguf"
-    url: "https://huggingface.co/unsloth/Inkling-2-Mini-GGUF/resolve/main/Shard_Rewrite/Inkling-2-Mini-UD-Q3_K_XL.gguf_file"
-    sha256: "e2d03e8c92ac21cff0e3309b95f40dfd27d1825184f0d2bc09db249797273639"
-    size_gib: 12.70
+  # Inkling 2 Mini (Thinking Machines Lab, 20/11/2026) : 26,4B totaux, 5,4B
+  # actifs après 3 passes. Arch GGUF `inkling2_loop` (24 blocs physiques +
+  # boucles). L'ancien quant Q3_K_XL (12,70 Gio) n'est plus sur la carte ni
+  # servi : il est retiré du catalogue pour rester aligné sur les poids réels.
   # Quant retenu pour le 64k (banc du 28/11) : déjà au layout inkling2_loop,
   # 8 couches pleines logiques, SHA LFS vérifié. Perte de qualité assumée
   # (94,7 % top-token contre 96,3 % en Q3_K_XL) contre un contexte x4.
@@ -273,6 +297,25 @@ bc250_models:
     url: "https://huggingface.co/ggml-org/bge-m3-Q8_0-GGUF/resolve/main/bge-m3-q8_0.gguf"
     sha256: "aa473d51f451a22f0fcf39ba3330c14bed38a385712b1113440f69df4047a173"
     size_gib: 0.59
+  # Embeddings multimodaux (17/12/2026) : texte + image via /v1/embeddings.
+  # Qwen3-VL-Embedding-2B : Q4_K_M + mmproj f16. EmbeddingGemma 2 : Q8_0 +
+  # mmproj Q8_0 (le f16 de Google peut produire des NaN ; rester en Q8).
+  - name: "Qwen.Qwen3-VL-Embedding-2B.Q4_K_M.gguf"
+    url: "https://huggingface.co/DevQuasar/Qwen.Qwen3-VL-Embedding-2B-GGUF/resolve/main/Qwen.Qwen3-VL-Embedding-2B.Q4_K_M.gguf"
+    sha256: "42a4ebc629ecc6514649e12b1529b857f54900273bb854f853c970fb90edd09d"
+    size_gib: 1.03
+  - name: "mmproj-Qwen.Qwen3-VL-Embedding-2B.f16.gguf"
+    url: "https://huggingface.co/DevQuasar/Qwen.Qwen3-VL-Embedding-2B-GGUF/resolve/main/mmproj-Qwen.Qwen3-VL-Embedding-2B.f16.gguf"
+    sha256: "3f89a7768ffa6606935319f71bf56bb71871249ba549bf1080a0caea7a088613"
+    size_gib: 0.76
+  - name: "embeddinggemma-2-Q8_0.gguf"
+    url: "https://huggingface.co/ggml-org/embeddinggemma-2-GGUF/resolve/main/embeddinggemma-2-Q8_0.gguf"
+    sha256: "2188ac1deca4b77dffefd603c2776a9d76d9d74ec01841392982ebb840b09135"
+    size_gib: 0.29
+  - name: "mmproj-embeddinggemma-2-Q8_0.gguf"
+    url: "https://huggingface.co/ggml-org/embeddinggemma-2-GGUF/resolve/main/mmproj-embeddinggemma-2-Q8_0.gguf"
+    sha256: "0531309472a6bc6f4b146c3736eee7795ec9db1903c25490d3c937490cef6dd8"
+    size_gib: 0.52
   # Bench du 02/12/2026 : hybride Mamba-2/MoE (140,9 tok/s gen, 474,6 tok/s prefill).
   - name: "granite-4.0-h-tiny-Q4_K_M.gguf"
     url: "https://huggingface.co/ibm-granite/granite-4.0-h-tiny-GGUF/resolve/main/granite-4.0-h-tiny-Q4_K_M.gguf"
@@ -323,6 +366,18 @@ bc250_models:
     url: "https://huggingface.co/ISTA-DASLab/Qwen3.8-27B-GSQ-RCO-GGUF/resolve/main/Qwen3.8-27B-GSQ-RCO-IQ2_S.gguf"
     sha256: "16c9802111aa9ef3acde465188d6d601f8db128ee3d828ad983a5caca4135ecb"
     size_gib: 8.63
+  # Loyal 6GB (LoyalAI/loyal-6gb, 16/12/2026) : base Qwen3.8-27B à poids
+  # ternaires TQ1_0 (26,90B paramètres, 1,69 bpw), fichier unique 5,74 Gio,
+  # natif 262k. Le GGUF exige le runtime patché `explicit-post` : b12977
+  # refuse au chargement `unsupported prism.hadamard.sign_mode`. Banc jetable
+  # 16/12 à 64k, KV q8_0, ubatch 128, sans ngram : génération stable
+  # 11,35 tok/s (2×128), prefill 91,7 tok/s à 845 jetons, tool call, français
+  # et JSON strict valides ; VRAM 8,28 Gio + GTT 0,49 Gio. Le preset de
+  # production est à valider après apply (mêmes réglages).
+  - name: "loyal-6gb.gguf"
+    url: "https://huggingface.co/LoyalAI/loyal-6gb/resolve/main/loyal-6gb.gguf"
+    sha256: "fd6c4ab8bad7bd626b70c14fe139818b2501c54ced96130672afc01aed8ec079"
+    size_gib: 5.74
   # Qwen4-35B-A3B UD-IQ1_S (04/12/2026) : GGUF en deux fichiers, le second
   # contenant la table PLE de 20B paramètres lue à la demande depuis le SSD.
   # Arch `qwen4exp` supportée par b12977 (b12931 refusait le tokenizer).
@@ -350,4 +405,79 @@ bc250_models:
     url: "https://huggingface.co/sergiogmn/Qwen4-35B-A3B-Cyber-GGUF/resolve/main/Qwen4-35B-A3B-Cyber-LoRA.gguf"
     sha256: "db31a6e7ae257a6ccc723ed8599ffc2ce14f911f6a0a871afd9277d6d7892533"
     size_gib: 0.07
+  # Deux LoRA retenus après banc le 09/12/2026, sur la même base IQ1_S.
+  # dymoo fused : médiane 75,7 tok/s contre 66,3 pour le contrôle, rejoué
+  # deux fois (75,3 / 75,2 contre 64,0 / 63,8). La variante unmerged vise
+  # 60 tenseurs absents de la base unsloth et est écartée.
+  - name: "Qwen4-35B-A3B-Pi-Hermes-Concise-LoRA-f16.gguf"
+    url: "https://huggingface.co/dymoo/Qwen4-35B-A3B-Pi-Hermes-Concise-LoRA/resolve/main/Qwen4-35B-A3B-Pi-Hermes-Concise-LoRA-f16.gguf"
+    sha256: "7c06997ce80fd4307ad54e1db1754282bf8e58aab2843725b64f637458e39ed8"
+    size_gib: 0.09
+  # wolfiesch OMP v3 : plus lent en tok/s brut (57,7 contre 66,3) mais 23 % de
+  # jetons en moins sur la boucle d'outils, 34 % sur le code et 25 % sur le
+  # style, avec un temps total plus court (6,1 s contre 6,8 s).
+  - name: "Qwen4-35B-A3B-omp-v3-lora-f16.gguf"
+    url: "https://huggingface.co/wolfiesch/Qwen4-35B-A3B-omp-v3-lora/resolve/main/Qwen4-35B-A3B-omp-v3-lora-f16.gguf"
+    sha256: "be8617a284b66a6ffbc9ddb370505af55902d5b25a7fd860abfdbda21024de16"
+    size_gib: 0.05
+  # Nemotron-Cascade-14B-Thinking (11/12/2026) : Qwen3-14B post-entraîné par RL
+  # en mode « thinking » exclusif, arch GGUF `qwen3` (b12977). GGUF communautaire
+  # bartowski : le dépôt NVIDIA officiel ne publie que des safetensors.
+  # 40 couches, 8 têtes KV, head_dim 128, natif 32768 (YaRN requis au-delà).
+  # Banc 11/12 sur la carte après convergence UMA 512 Mo : IQ4_XS, 32k,
+  # parallel 1, KV q4_0, ubatch 128, -ctxcp 0, b12977 — chargement 12,7 s,
+  # 37,05 tok/s médian sur 3×256 jetons (37,04/37,05/37,09), français correct,
+  # 17+5−9=13, tool call get_weather(Rennes) valide, MemAvailable min 3 033 Mio.
+  # Q4_K_M (9,00 Go) mesure 32 tok/s mais tombe à 41 Mio disponibles et
+  # déclenche un OOM killer sur un enfant llama-swap : ÉCARTÉ. Le quant
+  # IQ3_XS (6,38 Go) tourne à 38,5 tok/s mais sera remplacé par IQ4_XS.
+  # `enable_thinking: false` ne coupe PAS le raisonnement : prévoir ≥512 jetons.
+  - name: "nvidia_Nemotron-Cascade-14B-Thinking-IQ4_XS.gguf"
+    url: "https://huggingface.co/bartowski/nvidia_Nemotron-Cascade-14B-Thinking-GGUF/resolve/main/nvidia_Nemotron-Cascade-14B-Thinking-IQ4_XS.gguf"
+    sha256: "a5faccd9f87c3766e58e4afa0a49cde647981272f33f6219ec48fc05364a76c2"
+    size_gib: 7.55
+  # ZAYA1.5-8B-Diffusion (11/12/2026) : MoE 8,84B total / 1,29B actif, arch
+  # GGUF `zaya1` (40 couches CCA + top-1 MoE, 16 experts, vocab 262k, natif
+  # 131072). GGUF OFFICIEL Zyphra, Apache 2.0, SHA = `lfs.oid` de l'API HF.
+  # Le GGUF ne contient QUE le dos autorégressif : les têtes de draft (0,67B)
+  # sont absentes, donc aucun gain de diffusion sous llama.cpp (le 2,1x de
+  # Zyphra exige vLLM single_forward sur B200/H200/MI355X). Banc jetable
+  # 11/12, b13077, Q4_K_M, ctx 32768, KV q4_0, ubatch 128, ctxcp 0 :
+  # 89 tok/s median sur 3x256 jetons (2867/2863/2863 ms), 527 tok/s de
+  # prefill sur 22 432 jetons avec rappel correct, tool call et JSON strict
+  # valides, 7,5 Gio libres sur l'appareil apres charge. `--reasoning off`
+  # est pose dans le preset : la carte GGUF indique que llama.cpp active la
+  # pensee par defaut.
+  - name: "Zaya1.5-8B-Diffusion-Q4_K_M.gguf"
+    url: "https://huggingface.co/Zyphra/ZAYA1.5-8B-Diffusion-GGUF/resolve/main/Zaya1.5-8B-Diffusion-Q4_K_M.gguf"
+    sha256: "bc3200b06c84314d1cf08e03df7cd632cadee3c78572664b96a755ec3c87e0e1"
+    size_gib: 5.23
+  # Luciole-8B-Instruct-1.1 (12/12/2026) : modele ouvert de LINAGORA /
+  # OpenLLM-France, Apache 2.0, arch GGUF `nemotron_h` (hybride Mamba2 +
+  # attention). GGUF officiel, SHA = `lfs.oid` de l'API HF. Banc jetable
+  # 12/12, b12977, Q4_K_M, ctx 32768, KV q4_0, ubatch 128, ctxcp 0 :
+  # chargement 7,5 s, mediane 59,7 tok/s sur 3x256 jetons mais deux passes
+  # isolees a ~11 tok/s non expliquees (A/B a refaire avant de promettre un
+  # debit stable). MemAvailable min 2 086 Mio, francais correct, tool call
+  # et JSON strict valides. Le hub annonce 1M de contexte mais la model card
+  # dit 16 384 tokens d'entrainement : preset prudent a 32k.
+  - name: "Luciole-8B-Instruct-1.1-Q4_K_M.gguf"
+    url: "https://huggingface.co/OpenLLM-France/Luciole-8B-Instruct-1.1-GGUF/resolve/main/Luciole-8B-Instruct-1.1-Q4_K_M.gguf"
+    sha256: "3d02a41420877aff876ef8627c0a993bd396c4014ff4184ee6eb7f3a2b8bb2c3"
+    size_gib: 4.62
+  # Muse Glimmer 1.5 30B (Meta, Apache 2.0, dense multimodal ; ici texte seul) :
+  # quant communautaire Me-Daniel DMix-IQ3_M 12,4 Go = 12 438 030 432 o
+  # (11,58 Gio), SHA-256 de l API HF. Banc de production 20/12/2026 via
+  # passerelle (b12977, 64k, KV q8_0, ubatch 128, ngram) : chargement 24,4 s,
+  # prefill 105,8 tok/s sur 1 028 tokens, generation 17,1 tok/s mediane
+  # (19,9 / 17,1 / 16,0), MemAvailable 1 576 Mio apres chargement, tool call
+  # deux tours, francais et JSON strict valides. Banc local a chaud a 64k :
+  # 27,3 tok/s median (3x256) ; sclk retombe de 1750 a 1230 MHz a 73 C.
+  # Le modele raisonne par defaut (`reasoning_effort` low/medium/high/xhigh) :
+  # prevoir le budget ou `reasoning_effort: low` cote client. Le quant INT4
+  # officiel 14,61 Gio ne tient pas sur la carte.
+  - name: "Muse-Glimmer-1.5-30B-12.4G-DMix-IQ3_M.gguf"
+    url: "https://huggingface.co/Me-Daniel/Muse-Glimmer-1.5-30B-GGUF/resolve/main/Muse-Glimmer-1.5-30B-12.4G-DMix-IQ3_M.gguf"
+    sha256: "caa785bfbc8557d1188c87276743e775d4f33dd549180b7628fa32135080ae14"
+    size_gib: 11.58
 bc250_download_models: true

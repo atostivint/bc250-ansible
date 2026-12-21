@@ -138,7 +138,18 @@ bc250_s2s_pipelines: 1
 # perd des mots sur les énoncés courts.
 bc250_s2s_stt_model: "Systran/faster-whisper-small"
 bc250_s2s_stt_language: "fr"
-bc250_s2s_tts_voice: "ff_siwis"
+# Backend TTS : le serveur vocal appelle /v1/audio/speech du routeur llama-swap
+# local (LFM3-Audio-2B), tandis que le LLM reste Conduit Local Live
+# (deepseek-v4.1-flash côté Hermes). Le handler OpenAI impose un champ voice :
+# LFM3 accepte une voix vide, passée explicitement dans l'unité.
+bc250_s2s_tts_backend: "openai"
+bc250_s2s_openai_tts_base_url: "http://127.0.0.1:{{ bc250_llama_port }}/v1"
+bc250_s2s_openai_tts_model: "LFM3-Audio-2B-Q4_K_M"
+bc250_s2s_openai_tts_voice: ""
+bc250_s2s_openai_tts_api_key: ""
+bc250_s2s_openai_tts_language: "fr"
+bc250_s2s_openai_tts_response_format: "pcm"
+bc250_s2s_openai_tts_sample_rate: 24000
 bc250_s2s_conduit_base_url: ""
 # Versions épinglées. Python 3.15 du système ne va pas (onnxruntime n'a pas de
 # wheel) : uv installe un CPython autonome, rien n'est écrit dans /usr sur une

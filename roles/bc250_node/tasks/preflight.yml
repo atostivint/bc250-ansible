@@ -99,16 +99,27 @@
 
 # ── Budget disque : ne compter que les poids ABSENTS ───────────────────────
 # `get_url` (tasks/models.yml) skippe tout GGUF dont le SHA256 correspond déjà :
-# exiger le budget du catalogue COMPLET (~316 Gio) bloque `--tags models` sur
+# exiger le budget du catalogue COMPLET (~317 Gio) bloque `--tags models` sur
 # une carte qui a déjà les poids alors que rien ne serait téléchargé — la carte
 # n'a que ~52,6 Gio libres sur /var. On stat donc chaque NOM du catalogue dans
 # `bc250_models_dir` : le budget requis n'est que la somme des `size_gib` des
-# modèles absents, + la marge. Hors tag `models`, rien n'est téléchargé et le
+# modèles actifs absents (`bc250_models_active`, filtré par `bc250_models_enabled`),
+# + la marge. Hors tag `models`, rien n'est téléchargé et le
 # garde-fou reste désactivé (même `when` que l'assert, importé avec `always`).
+- name: Identifiants de modèles demandés valides
+  ansible.builtin.assert:
+    that:
+      - bc250_models_enabled | difference(bc250_model_ids_available) | length == 0
+    fail_msg: >-
+      Identifiants inconnus dans bc250_models_enabled :
+      {{ bc250_models_enabled | difference(bc250_model_ids_available) | join(', ') }}.
+      IDs publiés : {{ bc250_model_ids_available | join(', ') }}.
+    quiet: true
+
 - name: Poids déjà présents sur la carte (stat par nom)
   ansible.builtin.stat:
     path: "{{ bc250_models_dir }}/{{ item.name }}"
-  loop: "{{ bc250_models }}"
+  loop: "{{ bc250_models_active }}"
   loop_control:
     label: "{{ item.name }}"
   register: bc250_preflight_model_stats
