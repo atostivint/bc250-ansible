@@ -37,15 +37,15 @@ FAN = f"{NCT}/fan2_input"
 EDGE = f"{AMD}/temp1_input"
 CPU = f"{K10}/temp1_input"
 
-INTERVAL = 3.0      # seconds between samples
+INTERVAL = {{ bc250_fan_interval_s }}      # seconds between samples
 TARGET = {{ bc250_fan_target_c }}  # °C to hold
-GAIN = 4.0          # duty units per °C of error
+GAIN = {{ bc250_fan_gain }}          # duty units per °C of error
 DEADBAND = 1.0      # °C ignored, so sensor noise does not move the fan
 STEP_UP = 60        # max duty increase per cycle (load response)
 STEP_DOWN = 30      # max duty decrease per cycle (return to quiet quickly)
 FLOOR = {{ bc250_fan_floor }}  # PWM floor (~35 % ≈ 1 000 tr/min)
 CEILING = 255       # 100 %
-EMERGENCY = 88.0    # force 100 % above this, whatever the loop thinks
+EMERGENCY = {{ bc250_fan_emergency_c }}    # force 100 % above this, whatever the loop thinks
 AUTO_ENABLE = 2     # the firmware's own mode on this board
 
 state = {"duty": None}

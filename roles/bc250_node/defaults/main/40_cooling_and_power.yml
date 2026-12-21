@@ -13,13 +13,23 @@ bc250_ttm_page_pool_size: 4194304
 # Le ventilateur unique est piloté par le Super I/O (pwm2 → fan2), pas par
 # l'AMDGPU. Le firmware tient 62 °C à ~1 350 tr/min ; la boucle ci-dessous
 # tient la consigne avec le régime MINIMAL : ~875 tr/min au repos pour 65-70 °C,
-# et 100 % au-delà de 88 °C. Voir tasks/cooling.yml.
+# et 100 % au-delà de 82 °C. Voir tasks/cooling.yml.
 bc250_fan_curve_enabled: true
 # Consigne maintenue à 65 °C après le retour au plafond 1850 MHz du 05/12 :
 # la courbe n'est pas le levier des pics (ventilateur déjà à 100 % avant 90 °C).
 bc250_fan_target_c: 65.0
 # Plancher PWM (0-255) : 130 ≈ 51 % pour éviter les pics près du throttle 85 °C.
 bc250_fan_floor: 130
+# Réactivité du transitoire (banc du 20/12/2026 : 57 -> 90 °C en ~16 s sous
+# 150-163 W sur Muse-Glimmer-1.5-30B ; le garde-fou THROTTLE_C=90 verrouillait
+# alors le GPU à 1200 MHz). Échantillonnage 3x plus rapide, gain 2x plus fort,
+# et urgence avancée sous les 85 °C du gouverneur pour que le ventilateur
+# monte AVANT le throttle au lieu de le suivre. En régime soutenu la boucle
+# sature déjà à PWM 255 / ~2100 tr/min : ces réglages ne changent pas la
+# capacité permanente, seulement la montée en régime.
+bc250_fan_interval_s: 1.0
+bc250_fan_gain: 8.0
+bc250_fan_emergency_c: 82.0
 
 # ── Garde-fou thermique (seconde barrière, indépendante du gouverneur) ─────
 # Le gouverneur throttle déjà à 85 °C / récupère à 75 °C. Ce garde-fou plafonne
