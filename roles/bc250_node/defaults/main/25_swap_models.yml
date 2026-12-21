@@ -49,7 +49,7 @@
 #   ttl             `ttl:` du bloc (défaut : 300 ; 0 = jamais déchargé)
 #
 # `--host 127.0.0.1 --port ${PORT}` et `--cache-ram 0` ne sont pas paramétrables :
-# ils sont identiques pour les trente-neuf modèles et le cache RAM hôte reste
+# ils sont identiques pour les modèles de la liste et le cache RAM hôte reste
 # interdit sur 16 Go partagés (OOM après quelques appels). Le reste du bloc
 # (`proxy`, `checkEndpoint: /health`, `unloadTimeout: 60`) est fixe lui aussi.
 bc250_swap_models:
@@ -168,26 +168,6 @@ bc250_swap_models:
       - "--repeat-penalty 1.1"
       - "--repeat-last-n 2048"
     ttl: 300
-
-  # Mellum2 12B-A2.5B : modèle de CODE du nœud (JetBrains), meilleur prefill du
-  # catalogue. Le preset .ini le laisse à 131 072 / 1 slot.
-  - id: Mellum2-12B-A2.5B-Instruct-Q4_K_M
-    name: Mellum2-12B-A2.5B-Instruct (Q4_K_M)
-    file: Mellum2-12B-A2.5B-Instruct-Q4_K_M.gguf
-    ctx: 131072
-    parallel: 1
-    kv_type: q8_0
-    spec_ngram: true
-
-  # 3B : même raisonnement que LFM3-1,7B — deux slots de 32 768 sur un modèle
-  # qui pèse ~2 Gio et dont le KV q8_0 reste sous 1,5 Gio.
-  - id: Nanbeige4.2-3B-Q4_K_M
-    name: Nanbeige4.2-3B (Q4_K_M)
-    file: Nanbeige4.2-3B-Q4_K_M.gguf
-    ctx: 65536
-    parallel: 2
-    kv_type: q8_0
-    spec_ngram: true
 
   # 4.3 (09/12/2026) : le thinking est ACTIVÉ par défaut dans son chat template
   # Jinja — ne PAS ajouter cet id à `reasoning_defaults.chat_template_disable`
@@ -416,23 +396,6 @@ bc250_swap_models:
     kv_type: q8_0
     spec_ngram: true
 
-  - id: Ternary-Bonsai-2-27B-Q2_0
-    name: Ternary-Bonsai-2-27B (Q2_0)
-    file: Ternary-Bonsai-2-27B-Q2_0.gguf
-    ctx: 65536
-    parallel: 1
-    ubatch: "{{ bc250_chat_ubatch }}"
-    kv_type: q8_0
-    spec_ngram: true
-
-  - id: Ternary-Bonsai-2-9B-Q2_0
-    name: Ternary-Bonsai-2-9B (Q2_0)
-    file: Ternary-Bonsai-2-9B-Q2_0.gguf
-    ctx: 32768
-    parallel: 1
-    kv_type: q8_0
-    spec_ngram: true
-
   - id: gemma-4-12b-it-Q4_K_M
     name: Gemma 4 12B (Q4_K_M)
     file: gemma-4-12b-it-Q4_K_M.gguf
@@ -474,8 +437,8 @@ bc250_swap_models:
     kv_type: q4_0
     spec_ngram: true
 
-  # Veille Reddit/HF du 28/11 : Bonsai 2.5 remplace l'intérêt de Bonsai 2 sans
-  # retirer ce dernier. CCORE est spécialisé HTML/React, tool-calling non fiable.
+  # Veille Reddit/HF du 28/11 : Bonsai 2.5 remplace Bonsai 2 (doublons directs
+  # retirés du catalogue). CCORE est spécialisé HTML/React, tool-calling non fiable.
   - id: Ternary-Bonsai-2.5-27B-Q2_0
     name: Ternary Bonsai 2.5 27B (Q2_0, 131k)
     file: Ternary-Bonsai-2.5-27B-Q2_0.gguf

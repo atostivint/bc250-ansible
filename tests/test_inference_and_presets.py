@@ -170,16 +170,16 @@ class PresetsParModele(unittest.TestCase):
         self.assertRegex(bloc, r"cache-type-v:\s*q8_0")
         self.assertRegex(bloc, r"n-gpu-layers:")
 
-    def test_mellum_declare_et_presepte(self):
-        # Le modèle de code du nœud doit exister des DEUX côtés : sans entrée de
-        # catalogue il apparaît orphelin dans le rapport ; sans preset il se fait
-        # dimensionner par `--fit` au plus grand contexte qui rentre.
+    def test_mellum_successeur_conserve_et_doublon_retire(self):
+        # Le successeur Mellum2.1 reste déclaré au catalogue ; l'ancien doublon
+        # direct (Mellum2 Instruct) et son preset ne sont plus publiés.
         catalogue = self.defauts.split("\nbc250_models:")[1]
-        self.assertIn('name: "Mellum2-12B-A2.5B-Instruct-Q4_K_M.gguf"', catalogue)
-        self.assertIn("b04281c27de5d968d577f310d982273b1b13bdbd8117b3ecffffeebfe222f0a7", catalogue)
+        self.assertIn('name: "Mellum2.1-12B-A2.5B-Thinking-Q4_K_M.gguf"', catalogue)
+        self.assertIn("ecc4d5b8107fc219e23c494b2d107552137637b6c6002ee713e0ba8af7fa2755", catalogue)
         self.assertRegex(catalogue, r"size_gib:\s*7\.52")
+        self.assertNotIn('name: "Mellum2-12B-A2.5B-Instruct-Q4_K_M.gguf"', catalogue)
         presets = self.defauts.split("bc250_router_presets:")[1].split("\n\n")[0]
-        self.assertIn("Mellum2-12B-A2.5B-Instruct-Q4_K_M:", presets)
+        self.assertNotIn("Mellum2-12B-A2.5B-Instruct-Q4_K_M:", presets)
 
     def test_marge_memoire_toujours_au_dessus_du_plus_gros_preset(self):
         # Vérifié le 07/11/2026 : 1500 MiB de marge laisse charger le preset le
@@ -1204,7 +1204,6 @@ SANS_NGRAM = frozenset(
 #: assez de marge VRAM pour deux fenêtres simultanées.
 PARALLEL_DEUX = (
     "LFM3-1.7B-Q4_K_M",
-    "Nanbeige4.2-3B-Q4_K_M",
     "Spark-X2.6-4B-Q4_K_M",
     "Qwen3-Embedding-4B-Q4_K_M",
     "bge-m3-q8_0",
@@ -1339,3 +1338,43 @@ class PresetsSwapOptimises(unittest.TestCase):
         for nom in ("bc250_inkling_commit", "bc250_inkling_runtime_dir"):
             for fichier, texte in textes.items():
                 self.assertNotIn(nom, texte, msg=f"{nom} référencee dans {fichier}")
+
+
+class DoublonsDirectsRetires(unittest.TestCase):
+    """Lot 1 (21/12/2026) : les 4 doublons directs ne sont plus publiés."""
+
+    RETIRES = (
+        "Ternary-Bonsai-2-27B-Q2_0",
+        "Ternary-Bonsai-2-9B-Q2_0",
+        "Mellum2-12B-A2.5B-Instruct-Q4_K_M",
+        "Nanbeige4.2-3B-Q4_K_M",
+    )
+    SUCCESSEURS = (
+        "Ternary-Bonsai-2.5-27B-Q2_0",
+        "Mellum2.1-12B-A2.5B-Thinking-Q4_K_M",
+        "Nanbeige4.3-3B-Q6_K",
+    )
+
+    def setUp(self) -> None:
+        self.defauts = _lire_defauts()
+        self.entrees_swap = {str(e["id"]) for e in _entrees_swap()}
+
+    def test_aucune_entree_active_ne_declare_les_retires(self):
+        catalogue = self.defauts.split("\nbc250_models:")[1].split("\nbc250_download_models:")[0]
+        presets = self.defauts.split("bc250_router_presets:")[1].split("\n\n")[0]
+        selection = _lire(DEFAUTS / "15_model_selection.yml")
+        for ident in self.RETIRES:
+            self.assertNotIn(ident, self.entrees_swap)
+            self.assertNotIn(ident, catalogue)
+            self.assertNotIn(ident, presets)
+            self.assertNotIn(f'id: "{ident}"', selection)
+
+    def test_les_successeurs_et_inkling_restent_intacts(self):
+        catalogue = self.defauts.split("\nbc250_models:")[1].split("\nbc250_download_models:")[0]
+        for ident in self.SUCCESSEURS:
+            self.assertIn(ident, self.entrees_swap)
+            self.assertIn(f'name: "{ident}.gguf"', catalogue)
+        # Les deux quants Inkling restent hors de ce lot.
+        for ident in ("Inkling-2-Mini-UD-IQ2_XXS", "Inkling-2-Mini-UD-IQ3_XXS"):
+            self.assertIn(ident, self.entrees_swap)
+            self.assertIn(f'name: "{ident}.gguf"', catalogue)

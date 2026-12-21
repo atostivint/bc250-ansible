@@ -7,10 +7,11 @@ bc250_llama_model_file: "OpenAI-20B-NEOPlus-Uncensored-IQ4_NL.gguf"
 # ── Modèles (téléchargement lourd : `--skip-tags models` pour l'éviter) ──────
 # Le premier appel d'une session Hermes fait ~37k tokens (mesuré sur oracle) :
 # un modèle dont le contexte natif ne couvre pas ça n'est pas un backend viable.
-# gpt-oss-20b est natif 128k et entraîné au tool-calling ; Nanbeige4.2-3B est
-# natif 256k et appelle les tools aussi (vérifié, voir ci-dessous).
-# Tous les modèles restent déclarés : les doublons ne coûtent que du disque, et
-# `bc250_llama_model_file` permet de revenir en arrière en mode mono-modèle.
+# gpt-oss-20b est natif 128k et entraîné au tool-calling ; Nanbeige4.3-3B est
+# natif 524k et appelle les tools aussi (vérifié, voir ci-dessous).
+# Les doublons directs retirés du catalogue (lot 1 du 21/12/2026) ne sont plus
+# déclarés ; `bc250_llama_model_file` permet de choisir un autre backend en
+# mode mono-modèle.
 bc250_models:
   - name: "OpenAI-20B-NEOPlus-Uncensored-IQ4_NL.gguf"
     url: "https://huggingface.co/DavidAU/OpenAi-GPT-oss-20b-abliterated-uncensored-NEO-Imatrix-gguf/resolve/main/OpenAI-20B-NEOPlus-Uncensored-IQ4_NL.gguf"
@@ -20,20 +21,8 @@ bc250_models:
     url: "https://huggingface.co/ggml-org/gpt-oss-20b-GGUF/resolve/main/gpt-oss-20b-MXFP4.gguf"
     sha256: "27cd6c432c7672cb812a92f611cf3ba7bbc35928262bb1e1253ff4ee6ae35901"
     size_gib: 11.28   # GiB mesure sur la carte (declare auparavant 12.1, en GB)
-  # Nanbeige4.2-3B : 3B hors embeddings, Looped Transformer (22 couches
-  # physiques × num_loops=2 = 44 passes) ⇒ arch GGUF `nanbeige`, présente dans
-  # le binaire b11960 épinglé plus haut (src/models/nanbeige.cpp). Vérifié sur
-  # la carte le 31/10/2026 avec ce gguf exact, ctx 8192, KV q8_0, flash-attn :
-  # 39-41 tok/s en génération, 163-186 tok/s en prefill, tool_calls natifs
-  # (finish_reason « tool_calls »), raisonnement dans `reasoning_content`.
-  # Coût KV : 93,5 Kio/token (44 couches logiques) ⇒ 2,9 Gio à 32k, 5,8 à 64k.
-  # Chargé à 32k ≈ 6 Gio, donc il tient seul mais laisse la place au 20B.
-  - name: "Nanbeige4.2-3B-Q4_K_M.gguf"
-    url: "https://huggingface.co/bartowski/Nanbeige_Nanbeige4.2-3B-GGUF/resolve/main/Nanbeige_Nanbeige4.2-3B-Q4_K_M.gguf"
-    sha256: "b92d2e35c9876b0c4bc671996360204f4149d0546c23d5954d5eb3b106c81f24"
-    size_gib: 2.5
-  # Nanbeige4.3-3B : GGUF OFFICIEL (Nanbeige/Nanbeige4.3-3B-GGUF), même arch
-  # `nanbeige` que 4.2 (22 couches physiques × num_loops=2 = 44 passes logiques,
+  # Nanbeige4.3-3B : GGUF OFFICIEL (Nanbeige/Nanbeige4.3-3B-GGUF), arch
+  # `nanbeige` (22 couches physiques × num_loops=2 = 44 passes logiques,
   # 8 têtes KV, head_dim 128, natif 524288). Le Q6_K est le quant recommandé par
   # la carte du modèle, QAT avec KV quantifié q8_0/q5_1 — garder q5_1 des deux
   # côtés sur la BC-250 pour préserver la qualité et rester dans la RAM.
@@ -97,21 +86,6 @@ bc250_models:
     url: "https://huggingface.co/XHToken/Spark-X2.6-4B-GGUF/resolve/main/Spark-X2.6-4B-Q4_K_M.gguf"
     sha256: "91cb2811aebb47ac916aa619d27d4cdd7f4143106b7917accb8ead4cd7f5cbd9"
     size_gib: 3.30
-  # Ternary-Bonsai-2-9B : 9B pour 2,38 Go (quant ternaire natif). Prendre le
-  # Q2_0 : le PQ2_0 du même dépôt utilise un type absent de ggml.h au b12020.
-  # 19,1 tok/s seulement — le déquant coûte plus que ce que la taille fait gagner.
-  # Ternary-Bonsai-2-27B : Q2_0 ternaire, 7,6 Gio. Tourne sur le binaire
-  # upstream b12020 (le packing PQ2_0 de PrismML exige leur fork). Mesuré
-  # le 13/11/2026 : 129 tok/s de prefill, 13,5 tok/s de génération — cinq
-  # fois plus lent qu'un MoE 35B-A3B, à réserver au batch « qualité ».
-  - name: "Ternary-Bonsai-2-27B-Q2_0.gguf"
-    url: "https://huggingface.co/prism-ml/Ternary-Bonsai-2-27B-gguf/resolve/main/Ternary-Bonsai-2-27B-Q2_0.gguf"
-    sha256: "4f99aed01b8a877e153f9aa6569a4440fe17c59701cc0953e36d7f460549e70e"
-    size_gib: 7.1   # GiB mesure sur la carte (declare auparavant 7.3, en GB)
-  - name: "Ternary-Bonsai-2-9B-Q2_0.gguf"
-    url: "https://huggingface.co/prism-ml/Ternary-Bonsai-2-9B-gguf/resolve/main/Ternary-Bonsai-2-9B-Q2_0.gguf"
-    sha256: "1f884aa56aacd2bbbb2e4b7abaead2b1102b74a9c75a23fc33dab916813a384d"
-    size_gib: 2.38
   # Vague Gemma 4 / Qwen3.5 9B / Mellum2.1 ajoutée le 28/11 après veille.
   # Quatre modèles mesurés sur la carte à 131072 avec ubatch 128 et ctxcp 0.
   - name: "gemma-4-12b-it-Q4_K_M.gguf"
@@ -165,11 +139,6 @@ bc250_models:
     url: "https://huggingface.co/satellitedown/SenseNova-Loop-9B-abliterated-GGUF/resolve/main/SenseNova-Loop-9B-abliterated-drafter-2-Q4_K_M.gguf"
     sha256: "18f05878ae8790b0d28015be1a744f0c8207050d026917d5adddab5727261eaf"
     size_gib: 0.85
-  - name: "Mellum2-12B-A2.5B-Instruct-Q4_K_M.gguf"
-    url: "https://huggingface.co/JetBrains/Mellum2-12B-A2.5B-Instruct-GGUF-Q4_K_M/resolve/main/Mellum2-12B-A2.5B-Instruct-Q4_K_M.gguf"
-    sha256: "b04281c27de5d968d577f310d982273b1b13bdbd8117b3ecffffeebfe222f0a7"
-    size_gib: 7.52
-
   # ── Catalogue « petit MoE actif » (ajouté le 10/11/2026) ───────────────────
   # Source : banc d'essai publié sur une BC-250 (wdonega/llm-local-benchmarks,
   # 25 configs, 36 appels notés chacune, 2026-10-26). Conclusion mesurée : sur
