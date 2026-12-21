@@ -522,3 +522,106 @@ class ServeurVocalPortEtIdempotence(unittest.TestCase):
         propage = _bloc_tache(rescue, "Propage l'échec de l'installation du serveur vocal")
         self.assertIn("ansible.builtin.fail", propage)
         self.assertIn("ansible_failed_result", propage)
+
+
+class UniteLlamaSwapResilienteOOM(unittest.TestCase):
+    """Le routeur doit survivre à un OOM sur un moteur enfant.
+
+    Incident du 20/12/2026 : un pic mémoire a abattu llama-swap.service (~73 Mo
+    RSS) et son user manager, laissant le port 8080 hors ligne jusqu'au
+    redémarrage manuel. Deux gardes structurelles, vérifiées en TEXTE :
+    `OOMPolicy=continue` empêche l'OOM-killer de stopper tout le cgroup de
+    l'unité quand un enfant est tué (défaut `stop`), et `Restart=always`
+    garantit le redémarrage même après une sortie propre.
+
+    Unité UTILISATEUR : aucune directive nécessitant des privilèges root —
+    `OOMScoreAdjust=-…` est refusé ici, tout comme `User=`/`Group=` qui
+    feraient tourner l'unité en init_t (vérifié le 31/10/2026).
+    """
+
+    UNITE = ROLE / "templates/llama-swap.service.j2"
+    GARDES = (
+        "EnvironmentFile=/etc/bc250/llama-server.env",
+        "NoNewPrivileges=true",
+        "PrivateTmp=true",
+        "LimitNOFILE=65535",
+        "TimeoutStopSec=60",
+    )
+
+    def setUp(self) -> None:
+        self.unite = _lire(self.UNITE)
+        self.service = (
+            self.unite.split("[Service]", 1)[1].split("[Install]", 1)[0]
+            if "[Service]" in self.unite
+            else ""
+        )
+
+    def _actives(self, texte: str | None = None) -> str:
+        """Lignes actives (hors commentaires) du `[Service]` ou de `texte`."""
+        source = self.service if texte is None else texte
+        return "\n".join(
+            ligne
+            for ligne in source.splitlines()
+            if not ligne.lstrip().startswith(("#", ";"))
+        )
+
+    def test_section_service_presente(self):
+        self.assertRegex(self._actives(self.unite), r"(?m)^\[Service\]\s*$")
+        self.assertIn("[Service]", self.unite)
+
+    def test_oom_policy_continue_dans_service(self):
+        actifs = self._actives()
+        # Seule une directive ACTIVE, non commentée, compte : le commentaire
+        # qui explique le défaut `stop` ne doit pas être pris pour une config.
+        self.assertRegex(
+            actifs,
+            r"(?m)^OOMPolicy=continue\s*$",
+            "OOMPolicy=continue doit être une directive active du [Service]",
+        )
+        self.assertIsNone(
+            re.search(r"(?m)^\s*OOMPolicy\s*=\s*stop\s*$", actifs),
+            "OOMPolicy=stop stopperait tout le cgroup de l'unité sur un OOM enfant",
+        )
+
+    def test_restart_always_avec_secours(self):
+        actifs = self._actives()
+        self.assertRegex(
+            actifs,
+            r"(?m)^Restart=always\s*$",
+            "Restart=always doit être une directive active du [Service]",
+        )
+        self.assertRegex(
+            actifs,
+            r"(?m)^RestartSec=5\s*$",
+            "RestartSec=5 doit être une directive active du [Service]",
+        )
+        self.assertIsNone(
+            re.search(r"(?m)^\s*Restart\s*=\s*on-failure\s*$", actifs)
+        )
+        self.assertLess(
+            re.search(r"(?m)^Restart=always\s*$", actifs).start(),
+            re.search(r"(?m)^RestartSec=5\s*$", actifs).start(),
+        )
+
+    def test_aucune_directive_privillegiee(self):
+        for directive in (
+            r"OOMScoreAdjust\b",
+            r"User\s*=",
+            r"Group\s*=",
+            r"SupplementaryGroups\s*=",
+        ):
+            with self.subTest(directive=directive):
+                self.assertIsNone(
+                    re.search(rf"(?m)^\s*{directive}", self.service),
+                    f"directive incompatible avec une unité utilisateur : {directive}",
+                )
+
+    def test_directives_existantes_conservees(self):
+        actifs = self._actives()
+        for fragment in self.GARDES:
+            with self.subTest(fragment=fragment):
+                self.assertRegex(
+                    actifs,
+                    rf"(?m)^{re.escape(fragment)}\s*$",
+                    f"{fragment} doit être une directive active du [Service]",
+                )

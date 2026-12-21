@@ -14,8 +14,12 @@ Type=simple
 # servir des tok/s catastrophiques sans la moindre erreur.
 EnvironmentFile=/etc/bc250/llama-server.env
 ExecStart={{ bc250_audio_root }}/llama-swap -config {{ bc250_audio_data_dir }}/llama-swap.yaml
-Restart=on-failure
+Restart=always
 RestartSec=5
+# 2026-12-20 : un OOM sur un moteur enfant ne doit pas abattre le cgroup de
+# l'unité (défaut `OOMPolicy=stop`) ni laisser le routeur éteint en attendant
+# un redémarrage manuel. `always` couvre aussi la sortie propre.
+OOMPolicy=continue
 TimeoutStopSec=60
 LimitNOFILE=65535
 NoNewPrivileges=true
