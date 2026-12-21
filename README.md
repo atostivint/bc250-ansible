@@ -111,6 +111,61 @@ strict. Il pose et rend le `keep-awake` si celui-ci n'était pas déjà actif.
 Recopier les chiffres dans le commentaire de `bc250_models` et dans
 `docs/bc250/etat-<date>.md` du dépôt parent.
 
+## Banc Hindsight / Nemotron (ticket #206)
+
+Référence mesurée le 21/12/2026 (artefacts lus sur la carte :
+`/var/tmp/bc250-opt-audit/audit-run/bench-b-results.json` et le log serveur du
+même dossier) : `-c 4096 -np 1`, KV K=q8_0 / V=q4_0, binaire patché de
+l'audit — 5/5 en ingestion Hindsight FR, TTFT 0,704 s sur T1, 67,94 t/s,
+GTT max 5 102,9 Mio. Le preset llama-swap déployé reste à 65 536 / 2 slots :
+les réglages ci-dessous sont à mesurer avant de le modifier.
+
+**Profilage Vulkan** — occupe le GPU, à lancer seulement avec l'accord de
+l'opérateur, hors llama-swap, sur un port libre :
+
+```bash
+ssh bc250
+env GGML_VK_PERF_LOGGER=1 \
+  /usr/local/lib/bc250/llama.cpp/llama-b12977/llama-server \
+  --model /var/lib/bc250/models/NVIDIA-Nemotron-3.5-Bolt-E4B-UD-Q4_K_XL.gguf \
+  --host 127.0.0.1 --port 18081 --ctx-size 65536 --parallel 2 \
+  --cache-type-k q8_0 --cache-type-v q4_0 --ubatch-size 512 \
+  --flash-attn on --n-gpu-layers 999 --jinja --cache-ram 0 --metrics \
+  2>&1 | tee /var/tmp/vkperf-nemotron-np2.log
+```
+
+Dans un second shell, pendant que le serveur tourne, envoyer un prefill puis
+une génération pour que les kernels apparaissent dans le log :
+
+```bash
+curl -s http://127.0.0.1:18081/v1/chat/completions -H 'Content-Type: application/json' \
+  -d '{"model":"NVIDIA-Nemotron-3.5-Bolt-E4B-UD-Q4_K_XL","messages":[{"role":"user","content":"<chunk FR réel>"}],"max_tokens":256}' \
+  > /dev/null
+```
+
+Refaire avec `--parallel 4` (fenêtre de 16 384 tokens par slot) puis
+`-ub 256`, en ne changeant qu'une variable à la fois et le nom du log.
+
+**Débit agrégé** — fournir un fichier JSON de 50–100 chunks Hindsight FR
+**réels** (le script n'invente aucun texte), puis, via la passerelle :
+
+```bash
+python3 scripts/bench_modele.py NVIDIA-Nemotron-3.5-Bolt-E4B-UD-Q4_K_XL \
+  --concurrent 2 --chunks-file /var/tmp/chunks-hindsight-fr.json \
+  --out /tmp/bench-nemotron-np2.json
+```
+
+Refaire avec `--concurrent 4`. Comparer `concurrent.tok_s_total` (jetons
+générés / temps mur du lot) et `concurrent.chunks_per_min` — pas le tok/s
+d'une requête isolée, qui ne voit pas le continuous batching.
+
+**Cache de préfixe** : le banc utilise un préfixe commun pour exercer
+`--cache-reuse 256`, déjà actif sur le preset. `--slot-save-path` reste
+globalement désactivé (`bc250_slot_save_path: ""`) : le banc du 21/12/2026 ne
+l'a mesuré que sur Qwen3.6 et Muse-Glimmer, pas sur Nemotron. Ne l'activer
+qu'après un banc dédié — c'est un changement coordonné (répertoire + arrêt et
+redémarrage du routeur).
+
 ## License
 
 [MIT](LICENSE)

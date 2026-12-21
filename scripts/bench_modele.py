@@ -26,6 +26,7 @@ import subprocess
 import time
 import urllib.error
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
 GW = os.environ.get("BC250_GATEWAY", "https://bc250.blue-avior.ts.net")
@@ -88,6 +89,12 @@ FR_WORDS = {"le", "la", "les", "de", "des", "du", "à", "en", "est", "se", "dans
             "pour", "une", "un", "et", "ville", "tour", "eiffel", "se trouve"}
 EN_WORDS = {"the", "is", "in", "of", "and", "a", "to", "for", "it", "city",
             "tower", "eiffel", "located"}
+
+#: Préfixe partagé par les requêtes concurrentes : il exerce le cache de
+#: prompt (`--cache-reuse 256`) comme le banc standard. Aucun prompt Hindsight
+#: n'est inventé ici : les chunks viennent toujours d'un fichier fourni par
+#: l'opérateur (`--chunks-file`).
+PREFIX_FILLER = "Le routeur d inference gere la memoire, la file, le cache et le contexte. " * 45
 
 
 def api(path, payload=None, method=None):
@@ -211,11 +218,74 @@ def timings(resp):
         "predicted_n", "predicted_ms", "predicted_per_second")}
 
 
+def charge_chunks(path):
+    """Chunks Hindsight FR réels, fournis par l'opérateur (liste JSON)."""
+    with open(path, encoding="utf-8") as f:
+        contenu = json.load(f)
+    if not isinstance(contenu, list) or not contenu:
+        raise ValueError("le fichier doit contenir une liste JSON non vide")
+    chunks = [c.strip() for c in contenu if isinstance(c, str) and c.strip()]
+    if not chunks:
+        raise ValueError("aucun chunk texte dans le fichier")
+    return chunks
+
+
+def concurrent_batch(model, chunks, n, prefix, max_tokens=512):
+    """`n` requêtes simultanées sur un préfixe commun ; débit agrégé mesuré.
+
+    Les timings viennent du serveur (`prompt_ms`, `predicted_per_second`) et le
+    débit agrégé du temps mur du lot : c'est le seul chiffre qui rend compte du
+    continuous batching (un tok/s par requête ne le montre pas).
+    """
+    debut = time.perf_counter()
+
+    def une(chunk):
+        reponse, elapsed = generate(
+            model, prefix + [{"role": "user", "content": chunk}], max_tokens)
+        t = timings(reponse)
+        return {"elapsed": elapsed, "error": reponse.get("error"),
+                "prompt_ms": t.get("prompt_ms"), "prompt_n": t.get("prompt_n"),
+                "predicted_n": t.get("predicted_n"),
+                "predicted_ms": t.get("predicted_ms"),
+                "gen_tok_s": t.get("predicted_per_second")}
+
+    with ThreadPoolExecutor(max_workers=n) as pool:
+        requetes = list(pool.map(une, chunks[:n]))
+    duree = time.perf_counter() - debut
+    tokens = sum(r["predicted_n"] or 0 for r in requetes)
+    ttfts = [r["prompt_ms"] for r in requetes if r["prompt_ms"] is not None]
+    return {"parallel": n, "chunks": len(requetes), "elapsed_s": round(duree, 4),
+            "total_tokens": tokens,
+            "tok_s_total": round(tokens / duree, 1) if duree > 0 else None,
+            "chunks_per_min": round(len(requetes) * 60 / duree, 1) if duree > 0 else None,
+            "median_ttft_ms": round(statistics.median(ttfts), 1) if ttfts else None,
+            "requests": requetes}
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("model")
     ap.add_argument("--out", default=None)
+    ap.add_argument("--concurrent", type=int, default=1,
+                    help="requêtes simultanées (continuous batching ; 1 = banc standard)")
+    ap.add_argument("--chunks-file", default=None,
+                    help="liste JSON de chunks Hindsight FR réels (jamais inventés ici)")
     args = ap.parse_args()
+
+    chunks = []
+    if args.concurrent > 1:
+        if not args.chunks_file:
+            ap.error("--concurrent > 1 nécessite --chunks-file")
+        if args.concurrent > 8:
+            ap.error("--concurrent plafonné à 8 (max_concurrent Hindsight)")
+        try:
+            chunks = charge_chunks(args.chunks_file)
+        except (OSError, ValueError) as e:
+            ap.error(f"--chunks-file illisible : {e}")
+        if len(chunks) < args.concurrent:
+            ap.error(f"--chunks-file : {len(chunks)} chunks, il en faut au moins {args.concurrent}")
+    elif args.chunks_file:
+        ap.error("--chunks-file sans --concurrent > 1 n'a aucun effet")
 
     status = api("/admin/status")
     owned = not status.get("keep_awake", False)
@@ -254,8 +324,7 @@ def main():
                                  "ttft_ms": t.get("prompt_ms"),
                                  "finish": (r.get("choices") or [{}])[0].get("finish_reason")})
 
-        filler = ("Le routeur d inference gere la memoire, la file, le cache et le contexte. ") * 45
-        prefix = [SYSTEM, {"role": "user", "content": filler + " Quelle est la capitale de la France ?"}]
+        prefix = [SYSTEM, {"role": "user", "content": PREFIX_FILLER + " Quelle est la capitale de la France ?"}]
         r, elapsed = generate(args.model, prefix, 16, timings_per_token=True)
         t = timings(r)
         out["prefill"] = {"elapsed": elapsed, "prompt_tok": t.get("prompt_n"),
@@ -307,6 +376,14 @@ def main():
         b, a = out["baseline"], out["loaded"]
         out["mem_delta_mib"] = (b["avail_mib"] - a["avail_mib"]) if b and a else None
 
+        # Continuous batching : uniquement si l'opérateur a fourni de vrais
+        # chunks. Le débit agrégé est mesuré sur le temps mur du lot, après
+        # que le banc standard a chargé et réchauffé le modèle.
+        if args.concurrent > 1:
+            out["concurrent"] = concurrent_batch(
+                args.model, chunks, args.concurrent,
+                [SYSTEM, {"role": "user", "content": PREFIX_FILLER}])
+
         # Snapshot GPU en fin de banc, quand la carte a travaille : temperature
         # et frequence lues par la meme detection DRM. Bloc absent si le noyau
         # n'expose rien — on ne fabrique pas de valeur.
@@ -333,6 +410,8 @@ def main():
                       "prefill_tok_s": (out.get("prefill") or {}).get("prefill_tok_s"),
                       "load_s": out.get("load_s"), "ttft_ms": out.get("median_ttft_ms"),
                       "cache_gain": (out.get("cache_reuse") or {}).get("gain"),
+                      "tok_s_total": (out.get("concurrent") or {}).get("tok_s_total"),
+                      "chunks_per_min": (out.get("concurrent") or {}).get("chunks_per_min"),
                       "gpu": out.get("gpu"), "verdict": out.get("verdict")},
                      ensure_ascii=False))
 

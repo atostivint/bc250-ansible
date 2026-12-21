@@ -246,5 +246,92 @@ class TestMainBoutEnBout(unittest.TestCase):
         self.assertFalse(any(r.full_url.endswith("/admin/wake") for r in requetes))
 
 
+class TestConcurrentHindsight(unittest.TestCase):
+    """Ticket #206 : les chunks viennent de l'opérateur, le débit est agrégé."""
+
+    def test_chunks_file_liste_json_non_vide(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            chemin = pathlib.Path(tmp) / "chunks.json"
+            chemin.write_text(json.dumps(["chunk un", "  ", "chunk deux"]), encoding="utf-8")
+            self.assertEqual(bench.charge_chunks(chemin), ["chunk un", "chunk deux"])
+            chemin.write_text("{}", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                bench.charge_chunks(chemin)
+            chemin.write_text('["   "]', encoding="utf-8")
+            with self.assertRaises(ValueError):
+                bench.charge_chunks(chemin)
+
+    def test_debit_agrege_sur_le_temps_mur_du_lot(self):
+        reponses = iter([
+            ({"timings": _timings(100, 1000)}, 0.5),
+            ({"timings": _timings(200, 2000)}, 0.8),
+        ])
+        avec = mock.patch.object(bench, "generate",
+                                 side_effect=lambda *a, **k: next(reponses))
+        with avec:
+            resultat = bench.concurrent_batch("modele-test", ["a", "b"], 2, [bench.SYSTEM])
+        self.assertEqual(resultat["parallel"], 2)
+        self.assertEqual(resultat["chunks"], 2)
+        self.assertEqual(resultat["total_tokens"], 512)
+        self.assertGreater(resultat["elapsed_s"], 0)
+        self.assertGreater(resultat["tok_s_total"], 0)
+        self.assertGreater(resultat["chunks_per_min"], 0)
+        self.assertEqual(resultat["median_ttft_ms"], 150.0)
+        self.assertEqual(len(resultat["requests"]), 2)
+
+    def test_cli_refuse_les_entrees_invalides_avant_de_reveiller_la_carte(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            un = pathlib.Path(tmp) / "un.json"
+            neuf = pathlib.Path(tmp) / "neuf.json"
+            un.write_text(json.dumps(["un"]), encoding="utf-8")
+            neuf.write_text(json.dumps([str(i) for i in range(9)]), encoding="utf-8")
+            cas = (
+                (["bench_modele.py", "m", "--concurrent", "2"], "--chunks-file"),
+                (["bench_modele.py", "m", "--concurrent", "9",
+                  "--chunks-file", str(neuf)], "plafonné"),
+                (["bench_modele.py", "m", "--concurrent", "2",
+                  "--chunks-file", str(un)], "au moins 2"),
+                (["bench_modele.py", "m", "--chunks-file", str(un)], "n'a aucun effet"),
+            )
+            for argv, message in cas:
+                with (
+                    mock.patch.object(sys, "argv", argv),
+                    contextlib.redirect_stderr(io.StringIO()),
+                    self.assertRaises(SystemExit) as sortie,
+                ):
+                    bench.main()
+                self.assertEqual(sortie.exception.code, 2, msg=message)
+
+    def test_main_ecrit_le_bloc_concurrent_dans_le_rapport(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            chunks = pathlib.Path(tmp) / "chunks.json"
+            rapport = pathlib.Path(tmp) / "rapport.json"
+            chunks.write_text(json.dumps(["premier chunk", "deuxieme chunk"]), encoding="utf-8")
+
+            def faux_generate(model, messages, max_tokens, **extra):
+                return ({"choices": [{"message": {"content": "Paris."},
+                                      "finish_reason": "stop"}],
+                         "timings": _timings(100, 500)}, 0.2)
+
+            with (
+                mock.patch.object(
+                    bench.urllib.request, "urlopen",
+                    lambda req, timeout=None: _Reponse({"state": "ready", "keep_awake": True})),
+                mock.patch.object(bench, "generate", faux_generate),
+                mock.patch.object(bench, "memory",
+                                  return_value={"avail_mib": 10000, "gtt_used": 0}),
+                mock.patch.object(sys, "argv", [
+                    "bench_modele.py", "modele-test", "--out", str(rapport),
+                    "--concurrent", "2", "--chunks-file", str(chunks)]),
+                contextlib.redirect_stdout(io.StringIO()),
+            ):
+                bench.main()
+            donnees = json.loads(rapport.read_text(encoding="utf-8"))
+
+        self.assertEqual(donnees["concurrent"]["chunks"], 2)
+        self.assertGreater(donnees["concurrent"]["tok_s_total"], 0)
+        self.assertGreater(donnees["concurrent"]["chunks_per_min"], 0)
+
+
 if __name__ == "__main__":
     unittest.main()

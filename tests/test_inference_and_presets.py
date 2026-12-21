@@ -1139,10 +1139,12 @@ class ChampsSwapAvances(unittest.TestCase):
     """
 
     ID = "Muse-Glimmer-1.5-30B-12.4G-DMix-IQ3_M"
+    #: Ticket #206 : Nemotron aligné sur le banc du 21/12 (JSON 5/5).
     #: Lot 3 du 21/12/2026 : Qwen3VL et Devstral mesurés en K=q8_0 / V=q4_0.
     #: Ticket #204 (bench du 21/12/2026) : les deux Qwen3.6 (stock et Distill,
     #: même base IQ2_XXS) passent aussi en K=q8_0 / V=q4_0 (ΔPPL +0,09 %).
     ASYMETRIQUES = (
+        "NVIDIA-Nemotron-3.5-Bolt-E4B-UD-Q4_K_XL",
         "Qwen3.6-35B-A3B-UD-IQ2_XXS",
         "Qwen3.6-35B-A3B-Distill-LoRA",
         ID,
@@ -2051,4 +2053,72 @@ class ReglagesTicket204(unittest.TestCase):
         bloc = self._bloc_routeur(self.GLM)
         lignes = [ligne.strip() for ligne in bloc.splitlines()]
         for attendu in ("c: 65536", "parallel: 1", "cache-type-k: q4_0", "cache-type-v: q4_0"):
+            self.assertIn(attendu, lignes, msg=attendu)
+
+
+class ReglagesTicket206(unittest.TestCase):
+    """Ticket #206 — Nemotron 3.5 Bolt E4B : KV de la référence mesurée.
+
+    Le seul changement de preset justifiable sans nouvelle mesure est
+    l'alignement du V sur q4_0 : c'est la configuration du banc du 21/12/2026
+    qui a produit le 5/5 en ingestion Hindsight FR. Les autres réglages
+    (ctx 65 536, 2 slots, aucun sweep -ub ni --slot-save-path) sont verrouillés
+    tels quels : un chiffre non mesuré n'entre pas dans le dépôt.
+    """
+
+    ID = "NVIDIA-Nemotron-3.5-Bolt-E4B-UD-Q4_K_XL"
+
+    def setUp(self) -> None:
+        self.defauts = _lire_defauts()
+        self.donnees = _lire(SWAP_MODELS)
+        self.entrees = {str(e["id"]): e for e in _entrees_swap()}
+
+    def _bloc(self) -> str:
+        """Commentaire de sources + lignes indentées de l'entrée Nemotron."""
+        marqueur = f"  - id: {self.ID}"
+        lignes = self.donnees.splitlines()
+        fin = next(i for i, ligne in enumerate(lignes) if ligne == marqueur)
+        debut = fin
+        while debut > 0 and lignes[debut - 1].lstrip().startswith("#"):
+            debut -= 1
+        corps = [lignes[fin]]
+        for ligne in lignes[fin + 1:]:
+            if not ligne.startswith("    "):
+                break
+            corps.append(ligne)
+        return "\n".join(lignes[debut:fin] + corps)
+
+    def test_kv_reference_mesuree_sans_valeur_inventee(self):
+        entree = self.entrees[self.ID]
+        self.assertEqual(entree["kv_type_k"], "q8_0")
+        self.assertEqual(entree["kv_type_v"], "q4_0")
+        self.assertNotIn("kv_type", entree)
+        self.assertTrue(_actif(entree, "spec_ngram", defaut=False))
+        # Le banc n'a PAS mesuré le batching, ni de sweep -ub, ni le slot-save :
+        # ces valeurs restent celles du déploiement (aucune invention).
+        self.assertEqual(str(entree["ctx"]), "65536")
+        self.assertEqual(str(entree["parallel"]), "2")
+        self.assertNotIn("ubatch", entree)
+        self.assertNotIn("batch", entree)
+        self.assertNotIn("slot_save", entree)
+        self.assertNotIn("extra_args", entree)
+        bloc = self._bloc()
+        self.assertIn("bench-b-results.json", bloc)
+        self.assertIn("server-NVIDIA-Nemotron-3.5-Bolt-E4B-UD-Q4_K_XL.log", bloc)
+        for borne in ("0,704 s", "67,94 t/s", "5 102,9 Mio", "8 329,3 Mio"):
+            self.assertIn(borne, bloc, msg=borne)
+
+    def test_routeur_natif_aligne_si_un_preset_est_ajoute(self):
+        # Le chemin actif est llama-swap. Un preset natif n'existe pas encore :
+        # ce test ne le crée pas, il verrouille seulement son alignement futur.
+        presets = self.defauts.split("bc250_router_presets:", 1)[1].split(
+            "\nbc250_router_preset_args:", 1
+        )[0]
+        marqueur = f"  {self.ID}:\n"
+        if marqueur not in presets:
+            return
+        bloc = re.split(r"\n  (?=\S)", presets.split(marqueur)[1])[0]
+        lignes = [ligne.strip() for ligne in bloc.splitlines()]
+        for attendu in ("c: 65536", "parallel: 2",
+                        "cache-type-k: q8_0", "cache-type-v: q4_0"):
             self.assertIn(attendu, lignes, msg=attendu)
