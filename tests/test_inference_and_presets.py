@@ -455,58 +455,46 @@ class InklingEtArchitecturesExotiques(unittest.TestCase):
         self.defauts = _lire_defauts()
         self.swap = _lire(ROLE / "templates/llama-swap.yaml.j2")
 
-    def test_inkling_deux_quants_et_cache_prompt_amont(self):
+    def test_inkling_quant_conserve_et_cache_prompt_amont(self):
         self.assertIn('bc250_llama_version: "b12977"', self.defauts)
         entrees = {e["id"]: e for e in _entrees_swap()}
-        for alias in ("Inkling-2-Mini-UD-IQ2_XXS", "Inkling-2-Mini-UD-IQ3_XXS"):
-            self.assertIn(alias, entrees)
-            entree = entrees[alias]
-            # Les deux quants gardent leur ubatch et leurs checkpoints dédiés :
-            # le runtime bouclé n'a pas les mêmes buffers que le tronc commun.
-            self.assertEqual(entree["ubatch"], "{{ bc250_inkling_ubatch }}")
-            self.assertEqual(entree["ctx_checkpoints"], "{{ bc250_inkling_ctx_checkpoints }}")
-            self.assertEqual(entree["kv_type"], "q8_0")
-            # Sans `GGML_VK_DISABLE_HOST_VISIBLE_VIDMEM=1`, le pilote Vulkan
-            # réserve la mémoire hôte visible et le chargement échoue sur 16 Go
-            # partagés : la variable est rendue en préfixe `env` par la boucle.
-            self.assertEqual(entree["env"], {"GGML_VK_DISABLE_HOST_VISIBLE_VIDMEM": "1"})
-            self.assertNotIn(f"  {alias}:", self.swap, "bloc encore recopié en dur")
+        alias = "Inkling-2-Mini-UD-IQ2_XXS"
+        self.assertIn(alias, entrees)
+        entree = entrees[alias]
+        # Le quant conservé garde son ubatch et ses checkpoints dédiés : le
+        # runtime bouclé n'a pas les mêmes buffers que le tronc commun.
+        self.assertEqual(entree["ubatch"], "{{ bc250_inkling_ubatch }}")
+        self.assertEqual(entree["ctx_checkpoints"], "{{ bc250_inkling_ctx_checkpoints }}")
+        self.assertEqual(entree["kv_type"], "q8_0")
+        # Sans `GGML_VK_DISABLE_HOST_VISIBLE_VIDMEM=1`, le pilote Vulkan
+        # réserve la mémoire hôte visible et le chargement échoue sur 16 Go
+        # partagés : la variable est rendue en préfixe `env` par la boucle.
+        self.assertEqual(entree["env"], {"GGML_VK_DISABLE_HOST_VISIBLE_VIDMEM": "1"})
+        self.assertNotIn(f"  {alias}:", self.swap, "bloc encore recopié en dur")
+        self.assertNotIn("Inkling-2-Mini-UD-IQ3_XXS", entrees)
         self.assertIn("--cache-reuse {{ bc250_prompt_cache_reuse }}", self.swap)
         self.assertIn("{% for kv in m.env | dict2items %}", self.swap)
 
     def test_architectures_exotiques_catalogue_et_routeur(self):
         donnees = _lire(SWAP_MODELS)
         entrees = {e["id"]: e for e in _entrees_swap()}
-        for name in (
+        name = "nvidia_NVIDIA-Nemotron-Nano-9B-v2-Q4_K_M"
+        self.assertIn(f'name: "{name}.gguf"', self.defauts)
+        self.assertIn(f"- id: {name}", donnees)
+        self.assertNotIn(f"  {name}:", self.swap, "bloc encore recopié en dur")
+        # Lot 3 du 21/12/2026 : les trois architectures exotiques dominées ou
+        # cassées (RWKV-7, Falcon-H1, BitNet) ne sont plus publiées.
+        for retire in (
             "rwkv7-g1h-7.2b-20260710-ctx10240.i1-Q6_K",
             "Falcon-H1-7B-Instruct-Q6_K",
-            "nvidia_NVIDIA-Nemotron-Nano-9B-v2-Q4_K_M",
             "BitNet-b1.58-2B-4T-i2_s",
         ):
-            self.assertIn(f'name: "{name}.gguf"', self.defauts)
-            self.assertIn(f"- id: {name}", donnees)
-            self.assertNotIn(f"  {name}:", self.swap, "bloc encore recopié en dur")
-        # BitNet : i2_s ternaire, CPU seul — `--n-gpu-layers 0` vient des
-        # données et le gabarit ne doit pas le figer pour tout le monde.
-        bitnet = entrees["BitNet-b1.58-2B-4T-i2_s"]
-        self.assertEqual(bitnet["gpu_layers"], "0")
-        self.assertEqual(
-            bitnet["extra_args"],
-            [
-                "--threads {{ bc250_cpu_threads }}",
-                "--threads-batch {{ bc250_cpu_threads }}",
-            ],
-        )
+            self.assertNotIn(retire, entrees)
+            self.assertNotIn(f"- id: {retire}", donnees)
+        # Le gabarit garde le champ générique `gpu_layers` : même sans BitNet,
+        # il ne doit pas figer `--n-gpu-layers 999` pour tous les modèles.
         self.assertIn("{{ m.gpu_layers | default(999) }}", self.swap)
-        # Même règle pour le bloc spécial Olala (CPU, en dur) : seuls les blocs
-        # standards viennent des données, donc le gabarit ne fige aucun ngl.
         self.assertNotIn("--n-gpu-layers 999", self.swap)
-        # RWKV-7 : RNN pur, ni `--cache-reuse` (pas de KV à réutiliser) ni
-        # `--flash-attn`, mais le slot reste sauvegardable.
-        rwkv = entrees["rwkv7-g1h-7.2b-20260710-ctx10240.i1-Q6_K"]
-        self.assertFalse(_actif(rwkv, "cache_reuse"))
-        self.assertFalse(_actif(rwkv, "flash_attn"))
-        self.assertTrue(_actif(rwkv, "slot_save"))
 
     def test_tous_les_modeles_chat_ont_cache_reuse_et_slot_save_path(self):
         # Le contrat est passé des blocs en dur du gabarit aux entrées de
@@ -519,9 +507,7 @@ class InklingEtArchitecturesExotiques(unittest.TestCase):
         ids = [str(e["id"]) for e in entrees]
         self.assertEqual(len(ids), len(set(ids)), "ids uniques")
         # Serveurs d'EMBEDDINGS : ni cache de prompt ni slot sauvegardé (le KV
-        # lexical n'est pas réutilisé d'une requête à l'autre). RWKV-7 est un
-        # RNN pur : pas de KV par token à réutiliser, donc pas de cache-reuse,
-        # mais son slot reste sauvegardable.
+        # lexical n'est pas réutilisé d'une requête à l'autre).
         embeddings = {"Qwen3-Embedding-4B-Q4_K_M", "bge-m3-q8_0",
                       "Qwen3-VL-Embedding-2B-Q4_K_M", "EmbeddingGemma-2-Q8_0"}
         # 14/12/2026 : le preset audio temps réel est un session WebSocket
@@ -535,7 +521,6 @@ class InklingEtArchitecturesExotiques(unittest.TestCase):
         # harmonisation (cf. règle A/B du skill BC-250).
         sans_cache_reuse = {"Nanbeige4.3-3B-Q6_K", "Zaya1.5-8B-Diffusion-Q4_K_M",
                             "Luciole-8B-Instruct-1.1-Q4_K_M",
-                            "SelfForge-35B-LoRA",
                             # 16/12/2026 : qwen35 hybride lineaire/attention,
                             # `--cache-reuse` est refuse par le contexte.
                             "Loyal-6GB",
@@ -563,9 +548,6 @@ class InklingEtArchitecturesExotiques(unittest.TestCase):
                 continue
             regardes += 1
             self.assertTrue(_actif(entree, "slot_save"), msg=str(entree["id"]))
-            if str(entree["id"]).startswith("rwkv7-"):
-                self.assertFalse(_actif(entree, "cache_reuse"), msg=str(entree["id"]))
-                continue
             if str(entree["id"]) in sans_cache_reuse:
                 self.assertFalse(_actif(entree, "cache_reuse"), msg=str(entree["id"]))
                 continue
@@ -759,45 +741,28 @@ class Qwen4CyberLora(unittest.TestCase):
 
 
 class SelfForge35BLora(unittest.TestCase):
-    """LoRA SelfForge gen-3.2 monté sur le GGUF Qwen4 IQ1_S du stock."""
+    """Support de build SelfForge-35B gen-3.2 conservé, modèle retiré au lot 3.
+
+    Le modèle n'est plus publié (swap, routeur natif, catalogue, sélection) ;
+    le build local reste dormant, gardé par l'appartenance de l'ID à
+    `bc250_model_ids_active` dans les tâches du rôle.
+    """
 
     ID = "SelfForge-35B-LoRA"
     LORA = "selforge-lora-20261214/selfforge-gen3.2-lora-f16-filtered.gguf"
 
     def setUp(self) -> None:
         self.defauts = _lire_defauts()
-        self.swap = _lire(ROLE / "templates/llama-swap.yaml.j2")
 
-    def test_preset_swap_sur_la_base_stock(self):
-        entrees = {e["id"]: e for e in _entrees_swap()}
-        self.assertIn(self.ID, entrees)
-        e = entrees[self.ID]
-        self.assertEqual(e["file"], "Qwen4-35B-A3B-UD-IQ1_S-00001-of-00002.gguf")
-        self.assertEqual(str(e["ctx"]), "32768")
-        self.assertEqual(str(e["parallel"]), "1")
-        self.assertEqual(e["kv_type"], "q4_0")
-        self.assertFalse(
-            str(e.get("spec_ngram", False)).lower() == "true"
-        )
-        self.assertFalse(
-            str(e.get("cache_reuse", True)).lower() == "true"
-        )
-        self.assertIn(
-            f"--lora /var/lib/bc250/models/{self.LORA}", e["extra_args"]
-        )
-
-    def test_preset_routeur_natif_sans_ngram(self):
-        marqueur = f"  {self.ID}:\n"
-        self.assertIn(marqueur, self.defauts)
-        bloc = re.split(r"\n  (?=\S)", self.defauts.split(marqueur)[1])[0]
-        self.assertIn("ubatch-size: 512", bloc)
-        self.assertIn("cache-reuse: 0", bloc)
-        self.assertIn(f"lora: /var/lib/bc250/models/{self.LORA}", bloc)
-
-    def test_pas_de_spec_ngram_dans_le_gabarit(self):
-        # Le banc n'a mesuré ni ngram ni cache-reuse : aucun ne doit être
-        # injecté implicitement par le gabarit pour ce preset.
-        self.assertNotIn("SelfForge-35B-LoRA\")", self.swap)
+    def test_modele_retire_des_structures_actives(self):
+        catalogue = self.defauts.split("\nbc250_models:")[1].split("\nbc250_download_models:")[0]
+        presets = self.defauts.split("bc250_router_presets:", 1)[1].split("\nbc250_router_preset_args:", 1)[0]
+        selection = _lire(DEFAUTS / "15_model_selection.yml")
+        self.assertNotIn(self.ID, {e["id"] for e in _entrees_swap()})
+        self.assertNotIn(self.ID, catalogue)
+        self.assertNotIn(f"  {self.ID}:\n", presets)
+        self.assertNotIn(f'id: "{self.ID}"', selection)
+        self.assertNotIn("selforge-lora-20261214", presets)
 
     def test_generation_reproductible_sans_torch(self):
         # Pas de GGUF converti publié : le rôle reconstruit le fichier sur une
@@ -886,8 +851,7 @@ class TASK028Qwen4BenchUb512(unittest.TestCase):
     """
 
     QWEN4 = ("Qwen4-35B-A3B-UD-IQ1_S", "Qwen4-35B-A3B-Cyber-LoRA",
-             "Qwen4-35B-A3B-Hermes-Concise-LoRA", "Qwen4-35B-A3B-OMP-v3-LoRA",
-             "SelfForge-35B-LoRA")
+             "Qwen4-35B-A3B-Hermes-Concise-LoRA", "Qwen4-35B-A3B-OMP-v3-LoRA")
 
     def setUp(self) -> None:
         self.defauts = _lire_defauts()
@@ -1251,8 +1215,7 @@ SERVEURS_NON_LLAMA_SERVER = {
 
 #: Exceptions assumées de l'harmonisation n-gram, avec leur raison : les
 #: serveurs d'embeddings ne décodent pas, une transcription d'image ne recopie
-#: pas son prompt, et BitNet n'a que 4 096 de contexte sur CPU pour amorcer une
-#: table de n-grammes.
+#: pas son prompt.
 SANS_NGRAM = frozenset(
     {
         "Qwen3-Embedding-4B-Q4_K_M",
@@ -1260,7 +1223,6 @@ SANS_NGRAM = frozenset(
         "Qwen3-VL-Embedding-2B-Q4_K_M",
         "EmbeddingGemma-2-Q8_0",
         "LightOnOCR-3-4B-Q4_K_M",
-        "BitNet-b1.58-2B-4T-i2_s",
         # 09/12/2026 : avec --cache-reuse 256 + ngram, une génération de 2048
         # jetons a OOM-killé llama-server sur le split 8 Gio de la carte.
         "Nanbeige4.3-3B-Q6_K",
@@ -1271,7 +1233,6 @@ SANS_NGRAM = frozenset(
         # 11/12/2026 : ZAYA1.5-8B-Diffusion, bancé en mode AR sans drafter ;
         # les GGUF officiels ne portent même pas les têtes de diffusion.
         "Zaya1.5-8B-Diffusion-Q4_K_M",
-        "SelfForge-35B-LoRA",
         # 12/12/2026 : Luciole-8B-Instruct-1.1, banc jetable en mode simple
         # (prompt non reutilise, pas de drafter) : le n-gram n'a pas ete mesure.
         "Luciole-8B-Instruct-1.1-Q4_K_M",
@@ -1288,7 +1249,6 @@ SANS_NGRAM = frozenset(
 #: assez de marge VRAM pour deux fenêtres simultanées.
 PARALLEL_DEUX = (
     "LFM3-1.7B-Q4_K_M",
-    "Spark-X2.6-4B-Q4_K_M",
     "Qwen3-Embedding-4B-Q4_K_M",
     "bge-m3-q8_0",
     "Qwen3-VL-Embedding-2B-Q4_K_M",
@@ -1340,17 +1300,17 @@ class PresetsSwapOptimises(unittest.TestCase):
 
     def test_threads_cpu_tenus_par_une_variable(self):
         self.assertRegex(self.defauts, r"bc250_cpu_threads:\s*6\b")
-        # Le gabarit (Olala, Clipstral, Whisper) et les `extra_args` de BitNet
-        # passent par la MÊME variable : un `6` en dur reviendrait à figer le
-        # nombre de cœurs de la carte dans deux fichiers.
+        # Le gabarit (Olala, Clipstral, Whisper) porte les threads CPU via la
+        # MÊME variable : un `6` en dur reviendrait à figer le nombre de cœurs
+        # de la carte. Le lot 3 a retiré BitNet, dernier modèle du catalogue
+        # avec des `--threads` explicites dans `bc250_swap_models`.
         motif = re.compile(r"--threads(?:-batch)?\s+(\{\{ bc250_cpu_threads \}\}|\d+)")
-        for nom, texte in (("gabarit", self.swap), ("bc250_swap_models", self.donnees)):
-            valeurs = motif.findall(texte)
-            self.assertGreaterEqual(len(valeurs), 1, f"{nom} : aucun --threads trouve")
-            for valeur in valeurs:
-                self.assertEqual(valeur, "{{ bc250_cpu_threads }}", f"{nom} : threads en dur")
+        valeurs = motif.findall(self.swap)
+        self.assertGreaterEqual(len(valeurs), 1, "gabarit : aucun --threads trouve")
+        for valeur in valeurs:
+            self.assertEqual(valeur, "{{ bc250_cpu_threads }}", "gabarit : threads en dur")
         self.assertEqual(self.swap.count("{{ bc250_cpu_threads }}"), 4)
-        self.assertEqual(self.donnees.count("{{ bc250_cpu_threads }}"), 2)
+        self.assertNotIn("--threads", self.donnees)
 
     def test_ubatch_dedie_au_chat_vocal(self):
         self.assertRegex(self.defauts, r"bc250_audio_chat_ubatch:\s*1024\b")
@@ -1459,10 +1419,12 @@ class DoublonsDirectsRetires(unittest.TestCase):
         for ident in self.SUCCESSEURS:
             self.assertIn(ident, self.entrees_swap)
             self.assertIn(f'name: "{ident}.gguf"', catalogue)
-        # Les deux quants Inkling restent hors de ce lot.
-        for ident in ("Inkling-2-Mini-UD-IQ2_XXS", "Inkling-2-Mini-UD-IQ3_XXS"):
-            self.assertIn(ident, self.entrees_swap)
-            self.assertIn(f'name: "{ident}.gguf"', catalogue)
+        # Seul l'IQ2 reste : l'IQ3 est retiré au lot 3 du 21/12/2026.
+        ident = "Inkling-2-Mini-UD-IQ2_XXS"
+        self.assertIn(ident, self.entrees_swap)
+        self.assertIn(f'name: "{ident}.gguf"', catalogue)
+        self.assertNotIn("Inkling-2-Mini-UD-IQ3_XXS", self.entrees_swap)
+        self.assertNotIn('name: "Inkling-2-Mini-UD-IQ3_XXS.gguf"', catalogue)
 
 
 class ModelesRedondantsRetires(unittest.TestCase):
@@ -1566,6 +1528,139 @@ class ModelesRedondantsRetires(unittest.TestCase):
         # Les deux modèles conservés sans projecteur n'en déclarent pas non plus.
         for ident in ("OpenAI-20B-NEOPlus-Uncensored-IQ4_NL", "Ministral-3-14B-Instruct-2512-UD-Q4_K_XL"):
             self.assertNotIn("mmproj", self.entrees_swap[ident])
+
+
+class Lot3MenageCatalogueRetires(unittest.TestCase):
+    """Lot 3 (21/12/2026) : les 12 modèles dominés ou cassés ne sont plus publiés.
+
+    Banc catalogue du 21/12/2026 : échec de chargement (BitNet, SelfForge) ou
+    domination vitesse/contexte/tool-call sur le même créneau. SelfForge est
+    retiré par validation utilisateur du 21/12/2026 ; le build local reste
+    dormant, gardé par l'appartenance de l'ID à `bc250_model_ids_active`.
+    """
+
+    RETIRES = (
+        "BitNet-b1.58-2B-4T-i2_s",
+        "Qwen3.5-9B-Q4_K_M",
+        "Spark-X2.6-4B-Q4_K_M",
+        "gemma-4-12b-it-Q4_K_M",
+        "LFM2-8B-A1B-Q4_K_M",
+        "Falcon-H1-7B-Instruct-Q6_K",
+        "rwkv7-g1h-7.2b-20260710-ctx10240.i1-Q6_K",
+        "Ministral-3-8B-Instruct-2512-UD-Q4_K_XL",
+        "Cadence-9B-Q4_K_M",
+        "Qwen3.8-27B-GSQ-RCO-IQ2_S",
+        "Inkling-2-Mini-UD-IQ3_XXS",
+        "SelfForge-35B-LoRA",
+    )
+    #: SelfForge ne produit pas de GGUF catalogué : sa reconstruction est
+    #: locale et seule sa sortie F16 était référencée par le preset retiré.
+    FICHIERS_RETIRES = (
+        "BitNet-b1.58-2B-4T-i2_s.gguf",
+        "Qwen3.5-9B-Q4_K_M.gguf",
+        "Spark-X2.6-4B-Q4_K_M.gguf",
+        "gemma-4-12b-it-Q4_K_M.gguf",
+        "LFM2-8B-A1B-Q4_K_M.gguf",
+        "Falcon-H1-7B-Instruct-Q6_K.gguf",
+        "rwkv7-g1h-7.2b-20260710-ctx10240.i1-Q6_K.gguf",
+        "Ministral-3-8B-Instruct-2512-UD-Q4_K_XL.gguf",
+        "Cadence-9B-Q4_K_M.gguf",
+        "Qwen3.8-27B-GSQ-RCO-IQ2_S.gguf",
+        "Inkling-2-Mini-UD-IQ3_XXS.gguf",
+    )
+    #: Champions et dépendances conservés hors lot 3.
+    CONSERVES = (
+        "Muse-Glimmer-1.5-30B-12.4G-DMix-IQ3_M",
+        "GLM-4.7-Flash-UD-IQ3_XXS",
+        "Devstral-Small-2-24B-Instruct-2512-UD-IQ3_XXS",
+        "Qwen3VL-8B-Instruct-Q4_K_M",
+        "Mellum2.1-12B-A2.5B-Thinking-Q4_K_M",
+        "Qwen3.6-35B-A3B-UD-IQ2_XXS",
+        "Qwen3.6-35B-A3B-Distill-LoRA",
+        "OpenAI-20B-NEOPlus-Uncensored-IQ4_NL",
+        "gpt-oss-20b-MXFP4",
+        "gemma-4-26B-A4B-it-UD-Q3_K_XL",
+        "LFM2.5-24B-A2B-UD-Q3_K_XL",
+        "Ministral-3-14B-Instruct-2512-UD-Q4_K_XL",
+        "NVIDIA-Nemotron-3.5-Bolt-E4B-UD-Q4_K_XL",
+        "LFM3-1.7B-Q4_K_M",
+        "LFM3-Audio-2B-Q4_K_M",
+        "Qwen3.5-4B-Q6_K",
+        "Nanbeige4.3-3B-Q6_K",
+        "Inkling-2-Mini-UD-IQ2_XXS",
+        "ccore-web-coder-Q4_K_M",
+        "granite-4.0-h-tiny-Q4_K_M",
+        "LightOnOCR-3-4B-Q4_K_M",
+        "MiniCPM-V-4.7-1B-Q8_0",
+        "Loyal-6GB",
+        "Qwen3-Embedding-4B-Q4_K_M",
+        "Qwen3-VL-Embedding-2B-Q4_K_M",
+        "EmbeddingGemma-2-Q8_0",
+        "bge-m3-q8_0",
+        "nvidia_Nemotron-Cascade-14B-Thinking-IQ4_XS",
+        "Zaya1.5-8B-Diffusion-Q4_K_M",
+        "Luciole-8B-Instruct-1.1-Q4_K_M",
+        "Qwen4-35B-A3B-UD-IQ1_S",
+        "Qwen4-35B-A3B-Cyber-LoRA",
+        "Qwen4-35B-A3B-Hermes-Concise-LoRA",
+        "Qwen4-35B-A3B-OMP-v3-LoRA",
+    )
+    #: Engines spéciaux hors boucle swap mais présents dans les bundles.
+    CONSERVES_BUNDLES = (
+        "SenseNova-Loop-9B-abliterated-Q4_K_M",
+        "Olala-v1.0-mini-7A1B-q5_k_m",
+        "Mistral-Multimodal-Embed-1B-Q8_0",
+        "Z-Image-Turbo",
+        "stt-fr",
+        "tts-fr",
+    )
+
+    def setUp(self) -> None:
+        self.defauts = _lire_defauts()
+        self.catalogue = self.defauts.split("\nbc250_models:")[1].split(
+            "\nbc250_download_models:"
+        )[0]
+        self.presets = self.defauts.split("bc250_router_presets:", 1)[1].split(
+            "\nbc250_router_preset_args:", 1
+        )[0]
+        self.selection = _lire(DEFAUTS / "15_model_selection.yml")
+        self.entrees = {str(e["id"]): e for e in _entrees_swap()}
+
+    def test_aucune_entree_active_ne_declare_les_retires(self):
+        for ident in self.RETIRES:
+            self.assertNotIn(ident, self.entrees, msg=ident)
+            self.assertNotIn(ident, self.catalogue, msg=ident)
+            self.assertNotIn(ident, self.presets, msg=ident)
+            self.assertNotIn(f'id: "{ident}"', self.selection, msg=ident)
+        for fichier in self.FICHIERS_RETIRES:
+            self.assertNotIn(f'name: "{fichier}"', self.catalogue, msg=fichier)
+            self.assertNotIn(fichier, self.selection, msg=fichier)
+        # Aucun chemin de LoRA SelfForge ne doit rester actif côté routeur.
+        self.assertNotIn("selforge-lora-20261214", self.presets)
+
+    def test_les_champions_conserves_restent_publies(self):
+        # Le chat vocal est porté par l'entrée templatée
+        # `{{ bc250_audio_chat_model }}` et non par une clé littérale.
+        self.assertIn('bc250_audio_chat_model: "Qwen3.5-4B-Q6_K"', self.defauts)
+        for ident in self.CONSERVES:
+            if ident == "Qwen3.5-4B-Q6_K":
+                self.assertIn("{{ bc250_audio_chat_model }}", self.entrees, msg=ident)
+            else:
+                self.assertIn(ident, self.entrees, msg=ident)
+            self.assertIn(f'id: "{ident}"', self.selection, msg=ident)
+        for ident in self.CONSERVES_BUNDLES:
+            self.assertIn(f'id: "{ident}"', self.selection, msg=ident)
+        # Les quatre Qwen4 (base + 3 LoRA) et Inkling IQ2 gardent leur entrée
+        # swap et leurs fichiers dépendants au catalogue.
+        for ident, fichier in (
+            ("Qwen4-35B-A3B-UD-IQ1_S", "Qwen4-35B-A3B-UD-IQ1_S-00001-of-00002.gguf"),
+            ("Qwen4-35B-A3B-Cyber-LoRA", "Qwen4-35B-A3B-Cyber-LoRA.gguf"),
+            ("Qwen4-35B-A3B-Hermes-Concise-LoRA", "Qwen4-35B-A3B-Pi-Hermes-Concise-LoRA-f16.gguf"),
+            ("Qwen4-35B-A3B-OMP-v3-LoRA", "Qwen4-35B-A3B-omp-v3-lora-f16.gguf"),
+            ("Inkling-2-Mini-UD-IQ2_XXS", "Inkling-2-Mini-UD-IQ2_XXS.gguf"),
+        ):
+            self.assertIn(ident, self.entrees, msg=ident)
+            self.assertIn(f'name: "{fichier}"', self.catalogue, msg=ident)
 
 
 class Lot3GlmQwen3VlDevstral(unittest.TestCase):

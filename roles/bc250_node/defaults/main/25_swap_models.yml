@@ -34,9 +34,8 @@
 #                   texte/chat/code à KV d'attention : le décodage spéculatif
 #                   n-gram ne coûte aucune VRAM (pas de modèle brouillon, la
 #                   table de n-gram vit dans le prompt). FAUX assumé sur les
-#                   serveurs d'embeddings, RWKV-7 (RNN pur, pas de KV par
-#                   token), BitNet (CPU i2_s, 4k de contexte) et LightOnOCR
-#                   (transcription : la sortie ne recopie pas le prompt)
+#                   serveurs d'embeddings et LightOnOCR (transcription : la
+#                   sortie ne recopie pas le prompt)
 #   cache_reuse     `--cache-reuse bc250_prompt_cache_reuse` (défaut : true)
 #   slot_save       `--slot-save-path` (défaut : true ; `--slot-save-path`
 #                   n'est posé que si `bc250_slot_save_path` n'est pas vide)
@@ -92,33 +91,13 @@ bc250_swap_models:
     kv_type: q8_0
     spec_ngram: true
 
-  - id: LFM2-8B-A1B-Q4_K_M
-    name: LFM2-8B-A1B (Q4_K_M)
-    file: LFM2-8B-A1B-Q4_K_M.gguf
-    ctx: 65536
-    parallel: 1
-    kv_type: q8_0
-    spec_ngram: true
-
-  # Inkling 2 Mini : runtime bouclé, arch `inkling2`. Les deux quants gardent
+  # Inkling 2 Mini : runtime bouclé, arch `inkling2`. Le quant garde
   # `GGML_VK_DISABLE_HOST_VISIBLE_VIDMEM=1` : sans lui, le pilote Vulkan réserve
   # la mémoire hôte visible et le chargement échoue sur 16 Go partagés.
   - id: Inkling-2-Mini-UD-IQ2_XXS
     name: Inkling 2 Mini (UD-IQ2_XXS, 131k, cache-reuse)
     file: Inkling-2-Mini-UD-IQ2_XXS.gguf
     ctx: 131072
-    parallel: 1
-    ubatch: "{{ bc250_inkling_ubatch }}"
-    ctx_checkpoints: "{{ bc250_inkling_ctx_checkpoints }}"
-    kv_type: q8_0
-    spec_ngram: true
-    env:
-      GGML_VK_DISABLE_HOST_VISIBLE_VIDMEM: 1
-
-  - id: Inkling-2-Mini-UD-IQ3_XXS
-    name: Inkling 2 Mini (UD-IQ3_XXS, 64k, qualite + cache-reuse)
-    file: Inkling-2-Mini-UD-IQ3_XXS.gguf
-    ctx: 65536
     parallel: 1
     ubatch: "{{ bc250_inkling_ubatch }}"
     ctx_checkpoints: "{{ bc250_inkling_ctx_checkpoints }}"
@@ -223,15 +202,6 @@ bc250_swap_models:
     extra_args:
       - "--lora /var/lib/bc250/models/lododo-Distill-v1.0-lora-f16.gguf"
 
-  - id: Qwen3.8-27B-GSQ-RCO-IQ2_S
-    name: Qwen3.8-27B GSQ-RCO (IQ2_S, 64k)
-    file: Qwen3.8-27B-GSQ-RCO-IQ2_S.gguf
-    ctx: 65536
-    parallel: 1
-    ubatch: "{{ bc250_chat_ubatch }}"
-    kv_type: q8_0
-    spec_ngram: true
-
   # Loyal 6GB (16/12/2026) : Qwen3.8-27B à poids ternaires TQ1_0 (26,90B
   # paramètres, fichier 5,74 Gio). `binary` + `env` pointent le runtime
   # patché `explicit-post` : le llama.cpp amont b12977 refuse ce GGUF.
@@ -322,59 +292,6 @@ bc250_swap_models:
       - "--lazy-mode on"
       - "--override-tensor per_layer_token_embd=CPU"
       - "--lora /var/lib/bc250/models/Qwen4-35B-A3B-omp-v3-lora-f16.gguf"
-
-  # SelfForge-35B gen-3.2 (14/12/2026) : LoRA rang 64 filtré aux tenseurs
-  # présents dans la base IQ1_S (668 tenseurs conservés sur 1228). Banc
-  # jetable : 46,9 / 53,0 / 53,0 tok/s, tool call et français valides,
-  # MemAvailable min 3 134 Mio. Pas de ngram ni de cache-reuse : non mesurés.
-  - id: SelfForge-35B-LoRA
-    name: SelfForge-35B gen-3.2 (LoRA, 32k, PLE sur SSD)
-    file: Qwen4-35B-A3B-UD-IQ1_S-00001-of-00002.gguf
-    ctx: 32768
-    parallel: 1
-    ubatch: "{{ bc250_fast_ubatch }}"
-    kv_type: q4_0
-    cache_reuse: false
-    spec_ngram: false
-    extra_args:
-      - "--load-mode mmap"
-      - "--lazy-mode on"
-      - "--override-tensor per_layer_token_embd=CPU"
-      - "--lora /var/lib/bc250/models/selforge-lora-20261214/selfforge-gen3.2-lora-f16-filtered.gguf"
-
-  # 4B à 131 072 : ~2,5 Gio de poids, donc deux slots de 65 536 sans coût KV
-  # supplémentaire — le meilleur candidat au parallélisme du catalogue.
-  - id: Spark-X2.6-4B-Q4_K_M
-    name: Spark-X2.6-4B (Q4_K_M)
-    file: Spark-X2.6-4B-Q4_K_M.gguf
-    ctx: 131072
-    parallel: 2
-    kv_type: q8_0
-    spec_ngram: true
-
-  - id: gemma-4-12b-it-Q4_K_M
-    name: Gemma 4 12B (Q4_K_M)
-    file: gemma-4-12b-it-Q4_K_M.gguf
-    ctx: 131072
-    parallel: 1
-    kv_type: q8_0
-    spec_ngram: true
-
-  - id: Qwen3.5-9B-Q4_K_M
-    name: Qwen3.5 9B (Q4_K_M)
-    file: Qwen3.5-9B-Q4_K_M.gguf
-    ctx: 131072
-    parallel: 1
-    kv_type: q8_0
-    spec_ngram: true
-
-  - id: Cadence-9B-Q4_K_M
-    name: Cadence 9B (Q4_K_M)
-    file: Cadence-9B-Q4_K_M.gguf
-    ctx: 131072
-    parallel: 1
-    kv_type: q8_0
-    spec_ngram: true
 
   - id: Mellum2.1-12B-A2.5B-Thinking-Q4_K_M
     name: Mellum2.1 12B A2.5B Thinking (Q4_K_M)
@@ -492,40 +409,12 @@ bc250_swap_models:
     kv_type: q8_0
     spec_ngram: true
 
-  - id: Ministral-3-8B-Instruct-2512-UD-Q4_K_XL
-    name: Ministral 3 8B Instruct (UD-Q4_K_XL, FR natif, 32k q8_0)
-    file: Ministral-3-8B-Instruct-2512-UD-Q4_K_XL.gguf
-    ctx: 32768
-    parallel: 1
-    kv_type: q8_0
-    spec_ngram: true
-
   - id: Ministral-3-14B-Instruct-2512-UD-Q4_K_XL
     name: Ministral 3 14B Instruct (UD-Q4_K_XL, FR natif, 32k q8_0)
     file: Ministral-3-14B-Instruct-2512-UD-Q4_K_XL.gguf
     ctx: 32768
     parallel: 1
     ubatch: "{{ bc250_chat_ubatch }}"
-    kv_type: q8_0
-    spec_ngram: true
-
-  # RWKV-7 : RNN pur, état O(1) — ni flash-attn ni cache-reuse n'ont de sens
-  # (pas de KV par token à réutiliser), pas plus que le décodage n-gram qui
-  # s'appuie sur ce même KV ; le slot reste sauvegardable.
-  - id: rwkv7-g1h-7.2b-20260710-ctx10240.i1-Q6_K
-    name: RWKV-7 G1h 7.2B (Q6_K, RNN pur, etat O(1))
-    file: rwkv7-g1h-7.2b-20260710-ctx10240.i1-Q6_K.gguf
-    ctx: 65536
-    parallel: 1
-    ctx_checkpoints: false
-    flash_attn: false
-    cache_reuse: false
-
-  - id: Falcon-H1-7B-Instruct-Q6_K
-    name: Falcon-H1 7B Instruct (Q6_K, hybride Mamba-2 + Attention)
-    file: Falcon-H1-7B-Instruct-Q6_K.gguf
-    ctx: 65536
-    parallel: 1
     kv_type: q8_0
     spec_ngram: true
 
@@ -536,24 +425,6 @@ bc250_swap_models:
     parallel: 1
     kv_type: q8_0
     spec_ngram: true
-
-  # BitNet : i2_s ternaire natif, CPU SEUL (les noyaux Vulkan n'existent pas) —
-  # d'où `gpu_layers: 0`, pas de flash-attn, pas de KV local ni de checkpoints,
-  # et pas de `spec_ngram` (4 096 de contexte : la table de n-grammes n'aurait
-  # pas de quoi s'amorcer). Threads tenus par `bc250_cpu_threads` comme les
-  # autres moteurs CPU du nœud (Olala, Clipstral, Whisper).
-  - id: BitNet-b1.58-2B-4T-i2_s
-    name: BitNet b1.58 2B-4T (i2_s ternaire natif, CPU)
-    file: BitNet-b1.58-2B-4T-i2_s.gguf
-    ctx: 4096
-    parallel: 1
-    ubatch: false
-    ctx_checkpoints: false
-    flash_attn: false
-    gpu_layers: 0
-    extra_args:
-      - "--threads {{ bc250_cpu_threads }}"
-      - "--threads-batch {{ bc250_cpu_threads }}"
 
   - id: bge-m3-q8_0
     name: BGE-M3 (Q8_0, /v1/embeddings)

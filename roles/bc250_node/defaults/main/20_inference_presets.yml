@@ -15,7 +15,7 @@ bc250_spec_ngram_enabled: true
 # ── Threads CPU ────────────────────────────────────────────────────────────
 # Une seule valeur pour tous les moteurs qui tournent sur le CPU : Olala
 # (`--threads`/`--threads-batch` du bloc en dur du gabarit), Clipstral et
-# Whisper (`--threads`), et BitNet (i2_s ternaire, CPU seul, via `extra_args`).
+# Whisper (`--threads`).
 # La carte a 6 cœurs Zen 2 : au-delà, les threads SMT se disputent le même
 # cœur et volent des cycles au thread de soumission Vulkan. Les presets du
 # llama.cpp du chat, eux, ne posent PAS `--threads` : llama-server dimensionne
@@ -296,21 +296,6 @@ bc250_router_presets:
     lazy-mode: "on"
     override-tensor: per_layer_token_embd=CPU
     lora: /var/lib/bc250/models/Qwen4-35B-A3B-omp-v3-lora-f16.gguf
-  # SelfForge-35B gen-3.2 (14/12/2026) : LoRA rang 64 converti depuis les
-  # safetensors HF, filtré aux 668 tenseurs présents dans le GGUF IQ1_S.
-  # Banc jetable 14/12 : 46,9 / 53,0 / 53,0 tok/s à 8k, tool call et français
-  # valides, MemAvailable min 3 134 Mio. Aucun ngram ni cache-reuse non mesurés.
-  SelfForge-35B-LoRA:
-    c: 32768
-    parallel: 1
-    ubatch-size: 512
-    cache-type-k: q4_0
-    cache-type-v: q4_0
-    cache-reuse: 0
-    load-mode: mmap
-    lazy-mode: "on"
-    override-tensor: per_layer_token_embd=CPU
-    lora: /var/lib/bc250/models/selforge-lora-20261214/selfforge-gen3.2-lora-f16-filtered.gguf
   # Nemotron-Cascade-14B-Thinking (11/12/2026) : native 32k, KV q4_0 mesuré,
   # 37,05 tok/s et 3 033 Mio de marge au banc. Pas de ngram non mesuré.
   nvidia_Nemotron-Cascade-14B-Thinking-IQ4_XS:
