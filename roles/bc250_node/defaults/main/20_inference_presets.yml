@@ -196,14 +196,8 @@ bc250_router_presets:
     cache-type-k: q8_0
     cache-type-v: q8_0
     lora: /var/lib/bc250/models/lododo-Distill-v1.0-lora-f16.gguf
-  Ornith-1.5-35B-A3B-IQ2_S:
-    c: 49152
-    parallel: 1
   LFM2.5-24B-A2B-UD-Q3_K_XL:
     c: 49152
-    parallel: 1
-  flint-UD-IQ2_XXS:
-    c: 32768
     parallel: 1
   # ── Vision (14/11/2026) ───────────────────────────────────────────────────
   # Premier modèle multimodal du nœud : jusqu'ici aucun GGUF servi n'avait de
