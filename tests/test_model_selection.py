@@ -44,7 +44,7 @@ class CataloguePublie(unittest.TestCase):
         noms = _noms_catalogue()
         bundles = _bundles()
         fichiers = {f for fs in bundles.values() for f in fs}
-        self.assertEqual(len(noms), 56, "catalogue = 56 GGUF publiés après retrait des lots 1 et 2 et ajout du lot 3")
+        self.assertEqual(len(noms), 45, "catalogue = 45 GGUF publiés après retrait des lots 1, 2 et 3")
         self.assertEqual(len(set(noms)), len(noms), "noms uniques")
         self.assertTrue(set(noms).issubset(fichiers),
                         "chaque GGUF du catalogue doit être dans un bundle")
@@ -70,7 +70,7 @@ class CataloguePublie(unittest.TestCase):
             "stt-fr",
             "tts-fr",
         }
-        self.assertEqual(len(ids_attendus), 53)
+        self.assertEqual(len(ids_attendus), 41)
         self.assertEqual(set(_bundles()), ids_attendus)
 
     def test_bundles_embarquent_mmproj_et_shards(self):
