@@ -12,7 +12,7 @@ from __future__ import annotations
 import re
 import unittest
 
-from tests._helpers import ROLE, _lire, _lire_defauts
+from tests._helpers import RACINE, ROLE, _lire, _lire_defauts
 
 
 def _bloc_de_tache(texte: str, marqueur: str) -> str:
@@ -313,6 +313,35 @@ _MOTEURS_PYTHON = {
     "clipstral_server": "clipstral_server.py",
     "speech-to-speech": "speech-to-speech",
 }
+
+
+class DocumentationDuGouverneur(unittest.TestCase):
+    """Le README annonçait encore 2000 MHz @ 960 mV alors que le rôle a ramené
+    le plafond à 1850 MHz @ 930 mV le 05/12/2026 (48 throttles, pics à 101 °C).
+
+    La doc est dérivée des defaults pour qu'elle ne reparte pas en arrière.
+    """
+
+    def setUp(self) -> None:
+        self.defauts = _lire_defauts()
+        self.readme = _lire(RACINE / "README.md")
+        self.plafond = int(
+            re.search(r"(?m)^bc250_governor_max_mhz:\s*(\d+)\s*$", self.defauts).group(1)
+        )
+        palier = re.search(
+            rf"(?m)^\s*- \{{ frequency: {self.plafond}, voltage: (\d+) \}}\s*$",
+            self.defauts,
+        )
+        self.assertIsNotNone(
+            palier, f"palier de tension {self.plafond} MHz absent des defaults"
+        )
+        self.tension = int(palier.group(1))
+
+    def test_readme_annonce_le_plafond_et_la_tension_reels(self):
+        self.assertEqual(self.plafond, 1850)
+        self.assertEqual(self.tension, 930)
+        self.assertIn(f"**{self.plafond} MHz @ {self.tension} mV**", self.readme)
+        self.assertNotIn("2000 MHz @ 960 mV", self.readme)
 
 
 class SurveillanceDesMoteursAvantExtinction(unittest.TestCase):
