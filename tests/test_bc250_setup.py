@@ -26,7 +26,8 @@ Depuis le découpage par domaine, ce module n'est plus qu'un point d'entrée :
 - `test_audio_and_s2s.py` — pack audio étendu (STT/TTS) ;
 - `test_telemetry.py` — télémétrie MQTT ;
 - `test_power_and_cooling.py` — veille, refroidissement, gouverneur ;
-- `test_playbook.py` — invariants de `playbooks/bc250-setup.yml`.
+- `test_playbook.py` — invariants de `playbooks/bc250-setup.yml` ;
+- `test_uma_converge.py` — coupe-circuit anti-boucle de la convergence VRAM.
 
 Deux façons de tout jouer, équivalentes :
 
@@ -48,6 +49,7 @@ from tests import (
     test_playbook,
     test_power_and_cooling,
     test_telemetry,
+    test_uma_converge,
 )
 
 MODULES_DE_DOMAINE = (
@@ -58,6 +60,7 @@ MODULES_DE_DOMAINE = (
     test_telemetry,
     test_power_and_cooling,
     test_playbook,
+    test_uma_converge,
 )
 
 
