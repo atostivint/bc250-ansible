@@ -679,6 +679,7 @@ class Qwen4Promotion32k(unittest.TestCase):
         self.assertEqual(
             entree["extra_args"],
             [
+                "--fit off",
                 "--load-mode mmap",
                 "--lazy-mode on",
                 "--override-tensor per_layer_token_embd=CPU",
@@ -924,6 +925,88 @@ class Qwen4LorasBanc09(unittest.TestCase):
             self.assertIn(f"--lora /var/lib/bc250/models/{fichier}", e["extra_args"])
         marc = "  Qwen4-35B-A3B-OMP-v3-LoRA:\n    c: 32768\n"
         self.assertIn(marc, self.defauts)
+
+
+class Qwen4FitOffCoreDump(unittest.TestCase):
+    """#194 — core-dump du 21/12/2026 dans la passe d'auto-fit de b12977.
+
+    Pile du thread principal : ggml_abort → ggml_backend_sched_split_graph →
+    llama_context::graph_reserve (resolve_fused_ops), via common_fit_apply.
+    `--n-gpu-layers 999` est fixé par l'utilisateur : fit ne peut rien ajuster
+    et ne fait que mesurer. `--fit off` retire cette passe fautive des deux
+    côtés — argument long dans llama-swap, clé `fit` du preset `.ini` du
+    routeur natif (`fit = off`). Chargement vérifié sur la carte avec
+    `--fit off` ; les flags historiques restent tous en place.
+    """
+
+    #: Les quatre entrées Qwen4 (base stock + trois variantes LoRA).
+    QWEN4 = TASK028Qwen4BenchUb512.QWEN4
+    #: Flags qui doivent survivre au correctif (on ne corrige pas en retirant).
+    FLAGS_HISTORIQUES = (
+        "--load-mode mmap",
+        "--lazy-mode on",
+        "--override-tensor per_layer_token_embd=CPU",
+    )
+
+    def setUp(self) -> None:
+        self.defauts = _lire_defauts()
+        self.entrees = {str(e["id"]): e for e in _entrees_swap()}
+        self.presets = self.defauts.split("bc250_router_presets:", 1)[1].split(
+            "\nbc250_router_preset_args:", 1
+        )[0]
+
+    def _bloc_preset(self, ident: str) -> list[str]:
+        """Lignes (strippées) du bloc de preset `ident` du routeur natif."""
+        marqueur = f"  {ident}:\n"
+        self.assertIn(marqueur, self.presets, msg=ident)
+        # Découpe au prochain bloc (ligne indentée de exactement 2 espaces).
+        bloc = re.split(r"\n  (?=\S)", self.presets.split(marqueur)[1])[0]
+        return [ligne.strip() for ligne in bloc.splitlines()]
+
+    def test_swap_qwen4_portent_fit_off(self):
+        for ident in self.QWEN4:
+            self.assertIn(ident, self.entrees, msg=ident)
+            self.assertIn(
+                "--fit off", self.entrees[ident]["extra_args"], msg=ident
+            )
+
+    def test_presets_routeur_qwen4_portent_fit_off(self):
+        for ident in self.QWEN4:
+            self.assertIn('fit: "off"', self._bloc_preset(ident), msg=ident)
+
+    def test_flags_historiques_et_ubatch_conserves_sur_les_quatre(self):
+        for ident in self.QWEN4:
+            entree = self.entrees[ident]
+            for flag in self.FLAGS_HISTORIQUES:
+                self.assertIn(flag, entree["extra_args"], msg=f"{ident} : {flag} perdu")
+            self.assertEqual(
+                entree["ubatch"], "{{ bc250_fast_ubatch }}", msg=ident
+            )
+            lignes = self._bloc_preset(ident)
+            for attendu in (
+                "load-mode: mmap",
+                'lazy-mode: "on"',
+                "override-tensor: per_layer_token_embd=CPU",
+                "ubatch-size: 512",
+            ):
+                self.assertIn(attendu, lignes, msg=f"{ident} : {attendu} perdu")
+
+    def test_aucun_preset_qwen4_sans_fit_off(self):
+        # Négatif générique : clé `fit` absente OU valeur autre que "off"
+        # (ex. "on", vide) doit échouer pour chacun des quatre presets.
+        for ident in self.QWEN4:
+            valeurs = re.findall(
+                r"^[ \t]*fit:[ \t]*(.*?)[ \t]*$",
+                "\n".join(self._bloc_preset(ident)),
+                re.MULTILINE,
+            )
+            self.assertTrue(valeurs, msg=f"{ident} : clé `fit` absente")
+            for valeur in valeurs:
+                self.assertEqual(
+                    valeur.strip('"'),
+                    "off",
+                    msg=f"{ident} : fit={valeur!r} au lieu de \"off\"",
+                )
 
 
 class Qwen36DistillLora(unittest.TestCase):
