@@ -73,10 +73,12 @@ bc250_swap_models:
   # Contextes mesurés le 28/11 : 32k à 131k selon le poids ; parallel 1 pour les
   # backends agentiques (la fenêtre utile n'est pas divisée). KV q8_0, cache-ram
   # 0, un seul modèle texte résident à la fois (groupes swap/exclusive).
+  # Banc catalogue du 21/12/2026 : MemAvailable min 28 Mio à 65 536 (gtt_used
+  # max 13 903 Mio) → ctx ramené à 32 768 pour repasser au-dessus de 512 Mio.
   - id: gpt-oss-20b-MXFP4
     name: gpt-oss-20b (MXFP4)
     file: gpt-oss-20b-MXFP4.gguf
-    ctx: 65536
+    ctx: 32768
     parallel: 1
     kv_type: q4_0
     spec_ngram: true
@@ -382,10 +384,12 @@ bc250_swap_models:
     kv_type: q8_0
     spec_ngram: true
 
+  # Banc catalogue du 21/12/2026 : MemAvailable min 14 Mio à 131 072 (gtt_used
+  # max 13 903 Mio) → ctx ramené à 65 536 pour repasser au-dessus de 512 Mio.
   - id: gemma-4-26B-A4B-it-UD-Q3_K_XL
     name: Gemma 4 26B A4B (UD-Q3_K_XL)
     file: gemma-4-26B-A4B-it-UD-Q3_K_XL.gguf
-    ctx: 131072
+    ctx: 65536
     parallel: 1
     ubatch: "{{ bc250_chat_ubatch }}"
     kv_type: q4_0

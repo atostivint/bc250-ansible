@@ -146,8 +146,10 @@ bc250_router_presets:
   # rend un 502 « backend error » côté passerelle. À 65 536 : ~12,2 Gio, et
   # parallel=1 pour que la requête dispose de tout le contexte (un agent envoie
   # 35-40k tokens d'un coup, un slot de 32k le refuse en 400).
+  # 21/12/2026 : MemAvailable min 28 Mio à 65 536 au banc catalogue (gtt_used
+  # max 13 903 Mio) → c ramené à 32 768, aligné sur le preset llama-swap.
   gpt-oss-20b-MXFP4:
-    c: 65536
+    c: 32768
     parallel: 1
     cache-type-k: q4_0
     cache-type-v: q4_0
