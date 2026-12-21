@@ -161,15 +161,6 @@ bc250_router_presets:
     ctx-checkpoints: 0
     cache-type-k: q5_1
     cache-type-v: q5_1
-  # Mellum2 12B-A2.5B : modèle de CODE du nœud (JetBrains). Contexte natif
-  # 131 072 comme gpt-oss, mais 11,3 Go au lieu de 12,7
-  # (poids 7,52 Gio) et le meilleur prefill du catalogue (508 tok/s agrégés).
-  # parallel ramené de 4 à 2 le 11/11/2026 : à 4 slots la requête ne recevait que
-  # 32 768 tokens et refusait un prompt d'agent ; à 2 elle en reçoit 65 536 pour
-  # exactement le même coût KV (le cache suit `c`, pas `parallel`).
-  Mellum2-12B-A2.5B-Instruct-Q4_K_M:
-    c: 131072
-    parallel: 1
   # ── Catalogue « petit MoE actif » (10/11/2026) ────────────────────────────
   # Même logique que gpt-oss : natif 262 144 pour les quatre MoE, mais c'est la
   # mémoire qui tranche, pas la fiche modèle. KV/token MESURÉ sur la carte via
