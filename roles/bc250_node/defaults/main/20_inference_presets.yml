@@ -163,12 +163,16 @@ bc250_router_presets:
     ctx-checkpoints: 0
     cache-type-k: q5_1
     cache-type-v: q5_1
-  # ── Catalogue « petit MoE actif » (10/11/2026) ────────────────────────────
+  # ── Catalogue « petit MoE actif » (mesures HISTORIQUES du 10/11/2026) ─────
   # Même logique que gpt-oss : natif 262 144 pour les quatre MoE, mais c'est la
   # mémoire qui tranche, pas la fiche modèle. KV/token MESURÉ sur la carte via
-  # la ligne `memory` de /v1/models à 32k (jamais block_count) :
+  # la ligne `memory` de /v1/models à 32k (jamais block_count) — chiffres
+  # HISTORIQUES du 10/11/2026 (KV d'alors, avant le passage de Qwen3.6 à
+  # q8_0/q4_0 par le ticket #204 le 21/12/2026 ; ne plus dimensionner Qwen3.6
+  # avec ces valeurs, il est désormais à c 65536) :
   #   Qwen3.5-4B    23,9 Kio/token ⇒ 131 072 tok = 2,99 Gio, total ~6,8 Gio
   #   Qwen3.6-35B   18,6 Kio/token ⇒ 131 072 tok = 2,33 Gio, total ~12,6 Gio
+  #                 (OBSOLÈTE pour Qwen3.6 depuis #204 : KV q8_0/q4_0, c 65536)
   #   Ornith-1.5-35B 18,6 Kio/token ⇒ 2,33 Gio, total ~12,9 Gio
   #   flint 39.8B   18,2 Kio/token ⇒ 2,28 Gio, total ~13,5 Gio
   #   LFM2.5-24B    10,7 Kio/token ⇒ 1,34 Gio, total ~11,8 Gio
@@ -181,22 +185,31 @@ bc250_router_presets:
   # selon son poids, mesuré (voir ci-dessous) plutôt que copié.
   # Mesuré le 10/11/2026, modèle chargé, split 8 Gio : MemAvailable à 131 072
   # = 1,84 Go (Qwen3.6), 1,60 Go (Ornith), 1,67 Go (LFM2.5) — au-dessus du
-  # plancher d'exploitation. flint, 1,17 Gio plus lourd, tombe à ~0,35 Go à
+  # plancher d'exploitation. Valeurs HISTORIQUES : celle de Qwen3.6 (KV
+  # d'alors) ne vaut plus pour son preset actuel (c 65536, KV K=q8_0 / V=q4_0,
+  # ticket #204 du 21/12/2026, ~74k safe). flint, 1,17 Gio plus lourd, tombe à ~0,35 Go à
   # 131 072 : il reste donc à 65 536 (1,45 Go libres). À 131 072 sur flint, le
   # serveur charge encore, mais la marge disparaît — ne pas le remonter sans
   # passer d'abord le split CMOS à 512 Mo.
   Qwen3.5-4B-Q6_K:
     c: 131072
     parallel: 1
+  # Qwen3.6-35B-A3B (ticket #204, bench du 21/12/2026) : Daily Driver confirmé
+  # à c 65536 et KV asymétrique K=q8_0 / V=q4_0 (~74k safe, ΔPPL +0,09 %) ;
+  # ubatch 512 (+90,2 % de prefill, +382 Mio GTT) au lieu du 128 hérité de [*].
   Qwen3.6-35B-A3B-UD-IQ2_XXS:
-    c: 131072
-    parallel: 1
-  Qwen3.6-35B-A3B-Distill-LoRA:
-    c: 131072
+    c: 65536
     parallel: 1
     ubatch-size: 512
     cache-type-k: q8_0
-    cache-type-v: q8_0
+    cache-type-v: q4_0
+  # Variante Distill : même base IQ2_XXS et mêmes réglages que le stock.
+  Qwen3.6-35B-A3B-Distill-LoRA:
+    c: 65536
+    parallel: 1
+    ubatch-size: 512
+    cache-type-k: q8_0
+    cache-type-v: q4_0
     lora: /var/lib/bc250/models/lododo-Distill-v1.0-lora-f16.gguf
   LFM2.5-24B-A2B-UD-Q3_K_XL:
     c: 49152

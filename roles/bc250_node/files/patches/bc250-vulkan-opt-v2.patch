@@ -1,0 +1,509 @@
+diff --git a/ggml/src/ggml-vulkan/ggml-vulkan.cpp b/ggml/src/ggml-vulkan/ggml-vulkan.cpp
+index dee7b34..0f226e2 100644
+--- a/ggml/src/ggml-vulkan/ggml-vulkan.cpp
++++ b/ggml/src/ggml-vulkan/ggml-vulkan.cpp
+@@ -2332,11 +2332,33 @@ struct vk_moe_vec_config {
+     uint32_t rows, nsg;
+ };
+ 
+-static vk_moe_vec_config ggml_vk_moe_vec_config(uint32_t sum_slots) {
++static uint32_t ggml_vk_moe_vec_rows(ggml_type type) {
++    switch (type) {
++        case GGML_TYPE_IQ1_S:
++        case GGML_TYPE_IQ1_M:
++        case GGML_TYPE_IQ2_XXS:
++        case GGML_TYPE_IQ2_XS:
++        case GGML_TYPE_IQ2_S:
++        case GGML_TYPE_IQ3_XXS:
++        case GGML_TYPE_IQ3_S:
++        case GGML_TYPE_IQ4_XS:
++        case GGML_TYPE_IQ4_NL:
++        case GGML_TYPE_MXFP4:
++        case GGML_TYPE_NVFP4:
++        case GGML_TYPE_F8_E4M3:
++            return 4;
++        default:
++            return 2;
++    }
++}
++
++static vk_moe_vec_config ggml_vk_moe_vec_config(ggml_type type, uint32_t sum_slots, uint32_t ksplit) {
++    const uint32_t rows = ggml_vk_moe_vec_rows(type);
+     if (sum_slots > 0) {
+-        return { 2, sum_slots };
++        return { rows, sum_slots };
+     }
+-    return { 1, 8 };
++    // One gate+up task needs 2 * ksplit subgroups: keeping a single task per workgroup avoids cross-workgroup shared memory.
++    return { rows, 2 * ksplit };
+ }
+ 
+ // gate+up for a dense FFN (the shared expert) has too few rows to fill the GPU with one subgroup per row, so 4 subgroups split K, like the regular mat-vec's workgroup.
+@@ -5078,7 +5100,7 @@ void ggml_vk_load_shaders(vk_device& device, vk_pipeline requested) {
+         const char * data = nullptr;
+         GGML_ASSERT(ggml_vk_moe_vec_shader(device, type, len, data));
+         const uint32_t sg = device->subgroup_size;
+-        const vk_moe_vec_config c = ggml_vk_moe_vec_config(key.sum_slots);
++        const vk_moe_vec_config c = ggml_vk_moe_vec_config(key.type, key.sum_slots, key.ksplit);
+         const std::string name = std::string("mul_mat_vec_moe_") + ggml_type_name(type) + "_k" + std::to_string(key.K) +
+                                  (key.glu >= 0 ? std::string("_") + ggml_glu_op_name((ggml_glu_op)key.glu) : "") +
+                                  (key.sum_slots ? "_sum" + std::to_string(key.sum_slots) : "") + (key.bias ? "_bias" : "") +
+@@ -10193,8 +10215,8 @@ static bool ggml_vk_moe_vec_supported(const ggml_backend_vk_context * ctx, const
+ 
+ // Whether the dispatch of a kernel with M rows per expert and n_used expert slots fits the device's limits on the workgroup
+ // size and count, sized as ggml_vk_moe_gate_up and ggml_vk_moe_down_sum size it.
+-static bool ggml_vk_moe_dispatch_fits(const vk_device & device, uint32_t sum_slots, uint64_t M, uint64_t n_used, uint32_t ksplit) {
+-    const vk_moe_vec_config c = ggml_vk_moe_vec_config(sum_slots);
++static bool ggml_vk_moe_dispatch_fits(const vk_device & device, ggml_type type, uint32_t sum_slots, uint64_t M, uint64_t n_used, uint32_t ksplit) {
++    const vk_moe_vec_config c = ggml_vk_moe_vec_config(type, sum_slots, ksplit);
+     const uint64_t size = (uint64_t)device->subgroup_size * c.nsg;
+     // gate+up has KSPLIT subgroups for every ROWS gate rows of an expert, and KSPLIT for the up rows. The sum has a workgroup for
+     // every ROWS rows.
+@@ -10404,7 +10426,7 @@ static bool ggml_vk_moe_tensors_ok(const ggml_backend_vk_context * ctx, const gg
+                (!sg || ggml_are_same_shape(sg, su)) &&
+                (!bias || ggml_vk_moe_bias_ok(cgraph->nodes[node_idx + 1])) &&
+                (!bias || ggml_vk_moe_bias_ok(cgraph->nodes[node_idx + 3])) &&
+-               ggml_vk_moe_dispatch_fits(ctx->device, 0, mm->ne[0], mm->op == GGML_OP_MUL_MAT_ID ? mm->src[2]->ne[0] : 1,
++               ggml_vk_moe_dispatch_fits(ctx->device, mm->src[0]->type, 0, mm->ne[0], mm->op == GGML_OP_MUL_MAT_ID ? mm->src[2]->ne[0] : 1,
+                                          ggml_vk_moe_gate_up_ksplit(mm->op != GGML_OP_MUL_MAT_ID));
+     }
+     // MOE_DOWN_SUM
+@@ -10413,7 +10435,7 @@ static bool ggml_vk_moe_tensors_ok(const ggml_backend_vk_context * ctx, const gg
+     const int64_t M = mm->ne[0];
+     if (ds.n_used != ids->ne[0] ||
+         mm->src[1]->ne[1] != ds.n_used ||
+-        !ggml_vk_moe_dispatch_fits(ctx->device, ds.n_used, M, ds.n_used, 1) ||
++        !ggml_vk_moe_dispatch_fits(ctx->device, mm->src[0]->type, ds.n_used, M, ds.n_used, 1) ||
+         (ds.add_id && !ggml_vk_moe_bias_ok(ds.add_id))) {
+         return false;
+     }
+@@ -10495,7 +10517,7 @@ static void ggml_vk_moe_down_sum(ggml_backend_vk_context * ctx, vk_context & sub
+     const ggml_tensor * weight_scale = ggml_vk_moe_vec_scale(mm, pc.scale_stride, pc.scale_row);
+ 
+     const vk_moe_vec_key key = { a->type, (uint32_t)a->ne[0], pc.nei0, -1, add_id != nullptr, 1 };
+-    const vk_moe_vec_config c = ggml_vk_moe_vec_config(key.sum_slots);
++    const vk_moe_vec_config c = ggml_vk_moe_vec_config(key.type, key.sum_slots, key.ksplit);
+     GGML_ASSERT(pc.M % c.rows == 0);
+     const vk_subbuffer b_buf = ggml_vk_tensor_subbuffer(ctx, b);
+     const vk_subbuffer a_buf = ggml_vk_moe_subbuffer(ctx, a, pc.a_offset0, b_buf);
+@@ -10544,7 +10566,7 @@ static void ggml_vk_moe_gate_up(ggml_backend_vk_context * ctx, vk_context & subc
+ 
+     const vk_moe_vec_key key = { a->type, (uint32_t)a->ne[0], 0, (int32_t)ggml_get_glu_op(dst), bias_g != nullptr,
+                                  ggml_vk_moe_gate_up_ksplit(ids == nullptr) };
+-    const vk_moe_vec_config c = ggml_vk_moe_vec_config(key.sum_slots);
++    const vk_moe_vec_config c = ggml_vk_moe_vec_config(key.type, key.sum_slots, key.ksplit);
+     GGML_ASSERT(pc.M % c.rows == 0);
+     // KSPLIT subgroups for every ROWS gate rows of an expert, and KSPLIT for the up rows.
+     const uint32_t n_subgroups = 2 * key.ksplit * pc.nei0 * pc.M / c.rows;
+diff --git a/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec_moe.comp b/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec_moe.comp
+index 8857102..92af938 100644
+--- a/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec_moe.comp
++++ b/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec_moe.comp
+@@ -28,7 +28,7 @@ layout(constant_id = 5) const bool BIAS = false;
+ layout(constant_id = 6) const bool DOWN_SUM = false;
+ layout(constant_id = 7) const uint OP = 0;           // the GLU op (ggml_glu_op)
+ layout(constant_id = 8) const uint KSPLIT = 1;       // gate+up: subgroups that split K for the same rows
+-const uint MAX_ROWS = 2;                             // the most ROWS (see ggml_vk_moe_vec_config)
++const uint MAX_ROWS = 4;                             // the most ROWS (see ggml_vk_moe_vec_config)
+ const uint ROW_LANES = SG * KSPLIT;                  // the lanes that work on the same rows
+ 
+ #include "unary_ops.glsl"
+diff --git a/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec_moe_dot.glsl b/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec_moe_dot.glsl
+index a35391f..605a876 100644
+--- a/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec_moe_dot.glsl
++++ b/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec_moe_dot.glsl
+@@ -1,7 +1,7 @@
+ // Included for each weight binding with its buffer and function names set by mul_mat_vec_moe.comp.
+ #include "dequant_funcs.glsl"
+ 
+-#if !defined(DATA_A_Q4_K) && !defined(DATA_A_Q5_K) && !defined(DATA_A_Q6_K) // these only use their own layouts, below
++#if !defined(DATA_A_Q4_K) && !defined(DATA_A_Q5_K) && !defined(DATA_A_Q6_K) && !defined(DATA_A_Q3_K) && !defined(DATA_A_IQ1_S) && !defined(DATA_A_IQ2_XXS) && !defined(DATA_A_IQ2_S) && !defined(DATA_A_IQ3_XXS) && !defined(DATA_A_IQ3_S) && !defined(DATA_A_IQ4_XS) // these only use their own layouts, below
+ void rows_dot_generic(const uint ib_first, const uint b_base, const uint lane, inout float acc[MAX_ROWS]) {
+     [[unroll]] for (uint step = 0; step < (K + 8 * ROW_LANES - 1) / (8 * ROW_LANES); ++step) {
+         const uint col = step * 8 * ROW_LANES + 8 * lane;
+@@ -147,6 +147,385 @@ void rows_dot(const uint ib_first, const uint b_base, const uint lane, inout flo
+         }
+     }
+ }
++
++#elif defined(DATA_A_Q3_K)
++// q3_K: 16 lanes per block, 16 consecutive values per lane sharing a single 6-bit scale.
++void rows_dot(const uint ib_first, const uint b_base, const uint lane, inout float acc[MAX_ROWS]) {
++    const uint nb = K / QUANT_K;
++    const uint bps = ROW_LANES / 16;
++    const uint itid = lane % 16;          // 0..15 == is (scale index)
++    const uint n = itid / 8;              // 0 or 1
++    const uint halfsplit = (itid % 8) / 2; // 0..3
++    const uint qshift = 2 * halfsplit;
++    const uint hshift = 4 * n + halfsplit;
++    const uint hmi16 = 8 * (itid & 1);
++    const uint qsi16 = 16 * n + hmi16;
++    const uint sc_idx = itid % 8;
++    const uint sc_shift = 4 * n;
++    const uint sch_idx = 8 + (itid % 4);
++    const uint sch_shift = 2 * (itid / 4);
++    [[unroll]] for (uint step = 0; step < (nb + bps - 1) / bps; ++step) {
++        const uint bk = step * bps + lane / 16;
++        if (nb % bps != 0 && bk >= nb) {
++            continue;
++        }
++        const uint y = b_base + (bk * QUANT_K + 16 * itid) / 4;
++        const vec4 b0 = data_b4[y + 0];
++        const vec4 b1 = data_b4[y + 1];
++        const vec4 b2 = data_b4[y + 2];
++        const vec4 b3 = data_b4[y + 3];
++        [[unroll]] for (uint i = 0; i < ROWS; ++i) {
++            const uint ib = ib_first + i * nb + bk;
++            const int8_t us = int8_t(((data_a[ib].scales[sc_idx] >> sc_shift) & 0xF)
++                                   | (((data_a[ib].scales[sch_idx] >> sch_shift) & 3) << 4));
++            const float dl = float(data_a[ib].d) * float(us - 32);
++
++            const uint qs0 = pack32(u16vec2(data_a_packed16[ib].qs[qsi16 + 0], data_a_packed16[ib].qs[qsi16 + 1]));
++            const uint hm0 = pack32(u16vec2(data_a_packed16[ib].hmask[hmi16 + 0], data_a_packed16[ib].hmask[hmi16 + 1]));
++            const uint qs1 = pack32(u16vec2(data_a_packed16[ib].qs[qsi16 + 2], data_a_packed16[ib].qs[qsi16 + 3]));
++            const uint hm1 = pack32(u16vec2(data_a_packed16[ib].hmask[hmi16 + 2], data_a_packed16[ib].hmask[hmi16 + 3]));
++            const uint qs2 = pack32(u16vec2(data_a_packed16[ib].qs[qsi16 + 4], data_a_packed16[ib].qs[qsi16 + 5]));
++            const uint hm2 = pack32(u16vec2(data_a_packed16[ib].hmask[hmi16 + 4], data_a_packed16[ib].hmask[hmi16 + 5]));
++            const uint qs3 = pack32(u16vec2(data_a_packed16[ib].qs[qsi16 + 6], data_a_packed16[ib].qs[qsi16 + 7]));
++            const uint hm3 = pack32(u16vec2(data_a_packed16[ib].hmask[hmi16 + 6], data_a_packed16[ib].hmask[hmi16 + 7]));
++
++            float sum = dot(b0, vec4(unpack8((qs0 >> qshift) & 0x03030303u)) - 4.0 + 4.0 * vec4(unpack8((hm0 >> hshift) & 0x01010101u)))
++                      + dot(b1, vec4(unpack8((qs1 >> qshift) & 0x03030303u)) - 4.0 + 4.0 * vec4(unpack8((hm1 >> hshift) & 0x01010101u)))
++                      + dot(b2, vec4(unpack8((qs2 >> qshift) & 0x03030303u)) - 4.0 + 4.0 * vec4(unpack8((hm2 >> hshift) & 0x01010101u)))
++                      + dot(b3, vec4(unpack8((qs3 >> qshift) & 0x03030303u)) - 4.0 + 4.0 * vec4(unpack8((hm3 >> hshift) & 0x01010101u)));
++            acc[i] = fma(dl, sum, acc[i]);
++        }
++    }
++}
++#elif defined(DATA_A_IQ1_S)
++// iq1_s: 16 lanes per block, 16 consecutive values per lane (two 8-value grid entries).
++void rows_dot(const uint ib_first, const uint b_base, const uint lane, inout float acc[MAX_ROWS]) {
++    const uint nb = K / QUANT_K;
++    const uint bps = ROW_LANES / 16;
++    const uint itid = lane % 16;
++    const uint ib32 = itid / 2;
++    const uint ib8_0 = 2 * itid;
++    const uint ib8_1 = ib8_0 + 1;
++    const int hi_shift0 = 3 * int(ib8_0 & 3u);
++    const int hi_shift1 = 3 * int(ib8_1 & 3u);
++    [[unroll]] for (uint step = 0; step < (nb + bps - 1) / bps; ++step) {
++        const uint bk = step * bps + lane / 16;
++        if (nb % bps != 0 && bk >= nb) {
++            continue;
++        }
++        const uint y = b_base + (bk * QUANT_K + 16 * itid) / 4;
++        const vec4 b00 = data_b4[y + 0];
++        const vec4 b04 = data_b4[y + 1];
++        const vec4 b10 = data_b4[y + 2];
++        const vec4 b14 = data_b4[y + 3];
++        const float bsum = (b00.x + b00.y + b00.z + b00.w) + (b04.x + b04.y + b04.z + b04.w)
++                         + (b10.x + b10.y + b10.z + b10.w) + (b14.x + b14.y + b14.z + b14.w);
++        [[unroll]] for (uint i = 0; i < ROWS; ++i) {
++            const uint ib = ib_first + i * nb + bk;
++            const uint qh = uint(data_a[ib].qh[ib32]);
++            const float dl = float(data_a[ib].d) * float(2 * bitfieldExtract(qh, 12, 3) + 1);
++            const float delta = ((qh & 0x8000u) != 0u) ? -IQ1S_DELTA : IQ1S_DELTA;
++
++            const uint qs0 = uint(data_a[ib].qs[ib8_0]);
++            const uint qs1 = uint(data_a[ib].qs[ib8_1]);
++            const int16_t g0 = int16_t(iq1s_grid[qs0 | (bitfieldExtract(qh, hi_shift0, 3) << 8)]);
++            const int16_t g1 = int16_t(iq1s_grid[qs1 | (bitfieldExtract(qh, hi_shift1, 3) << 8)]);
++
++            const vec4 v00 = vec4(bitfieldExtract(g0, 0, 2), bitfieldExtract(g0, 2, 2), bitfieldExtract(g0, 4, 2), bitfieldExtract(g0, 6, 2));
++            const vec4 v04 = vec4(bitfieldExtract(g0, 8, 2), bitfieldExtract(g0, 10, 2), bitfieldExtract(g0, 12, 2), bitfieldExtract(g0, 14, 2));
++            const vec4 v10 = vec4(bitfieldExtract(g1, 0, 2), bitfieldExtract(g1, 2, 2), bitfieldExtract(g1, 4, 2), bitfieldExtract(g1, 6, 2));
++            const vec4 v14 = vec4(bitfieldExtract(g1, 8, 2), bitfieldExtract(g1, 10, 2), bitfieldExtract(g1, 12, 2), bitfieldExtract(g1, 14, 2));
++
++            const float sum = dot(b00, v00) + dot(b04, v04) + dot(b10, v10) + dot(b14, v14) + delta * bsum;
++            acc[i] = fma(dl, sum, acc[i]);
++        }
++    }
++}
++#elif defined(DATA_A_IQ2_XXS)
++// iq2_xxs: 16 lanes per block, 16 consecutive values per lane (half of a 32-value sub-block).
++void rows_dot(const uint ib_first, const uint b_base, const uint lane, inout float acc[MAX_ROWS]) {
++    const uint nb = K / QUANT_K;
++    const uint bps = ROW_LANES / 16;
++    const uint itid = lane % 16;
++    const uint ib32 = itid / 2;
++    const uint half32 = itid & 1u;
++    const int sign_shift0 = 7 * int(2u * half32);
++    const int sign_shift1 = sign_shift0 + 7;
++    [[unroll]] for (uint step = 0; step < (nb + bps - 1) / bps; ++step) {
++        const uint bk = step * bps + lane / 16;
++        if (nb % bps != 0 && bk >= nb) {
++            continue;
++        }
++        const uint y = b_base + (bk * QUANT_K + 16 * itid) / 4;
++        const vec4 b00 = data_b4[y + 0];
++        const vec4 b04 = data_b4[y + 1];
++        const vec4 b10 = data_b4[y + 2];
++        const vec4 b14 = data_b4[y + 3];
++        [[unroll]] for (uint i = 0; i < ROWS; ++i) {
++            const uint ib = ib_first + i * nb + bk;
++            const float d = float(data_a[ib].d);
++            const uint signscale = pack32(u16vec2(
++                data_a_packed16[ib].qs[4 * ib32 + 2],
++                data_a_packed16[ib].qs[4 * ib32 + 3]));
++            const float db = d * 0.25 * (0.5 + float(signscale >> 28));
++
++            const uint qs16 = uint(data_a_packed16[ib].qs[4 * ib32 + half32]);
++            const uvec2 g0 = iq2xxs_grid[qs16 & 0xFFu];
++            const uvec2 g1 = iq2xxs_grid[qs16 >> 8u];
++            const vec4 g00 = vec4(unpack8(g0.x));
++            const vec4 g01 = vec4(unpack8(g0.y));
++            const vec4 g10 = vec4(unpack8(g1.x));
++            const vec4 g11 = vec4(unpack8(g1.y));
++
++            const uint s0 = bitfieldExtract(signscale, sign_shift0, 7);
++            const uint s0_7 = bitCount(s0);
++            const float sum0 =
++                fma(b00.x, (s0 &   1u) != 0u ? -g00.x : g00.x,
++                fma(b00.y, (s0 &   2u) != 0u ? -g00.y : g00.y,
++                fma(b00.z, (s0 &   4u) != 0u ? -g00.z : g00.z,
++                fma(b00.w, (s0 &   8u) != 0u ? -g00.w : g00.w,
++                fma(b04.x, (s0 &  16u) != 0u ? -g01.x : g01.x,
++                fma(b04.y, (s0 &  32u) != 0u ? -g01.y : g01.y,
++                fma(b04.z, (s0 &  64u) != 0u ? -g01.z : g01.z,
++                    b04.w * ((s0_7 & 1u) != 0u ? -g01.w : g01.w))))))));
++
++            const uint s1 = bitfieldExtract(signscale, sign_shift1, 7);
++            const uint s1_7 = bitCount(s1);
++            const float sum1 =
++                fma(b10.x, (s1 &   1u) != 0u ? -g10.x : g10.x,
++                fma(b10.y, (s1 &   2u) != 0u ? -g10.y : g10.y,
++                fma(b10.z, (s1 &   4u) != 0u ? -g10.z : g10.z,
++                fma(b10.w, (s1 &   8u) != 0u ? -g10.w : g10.w,
++                fma(b14.x, (s1 &  16u) != 0u ? -g11.x : g11.x,
++                fma(b14.y, (s1 &  32u) != 0u ? -g11.y : g11.y,
++                fma(b14.z, (s1 &  64u) != 0u ? -g11.z : g11.z,
++                    b14.w * ((s1_7 & 1u) != 0u ? -g11.w : g11.w))))))));
++
++            acc[i] = fma(db, sum0 + sum1, acc[i]);
++        }
++    }
++}
++#elif defined(DATA_A_IQ2_S)
++// iq2_s: 16 lanes per block, 16 consecutive values per lane sharing a single 4-bit scale.
++void rows_dot(const uint ib_first, const uint b_base, const uint lane, inout float acc[MAX_ROWS]) {
++    const uint nb = K / QUANT_K;
++    const uint bps = ROW_LANES / 16;
++    const uint itid = lane % 16;
++    const uint ib32 = itid / 2;
++    const uint nibble_shift = 4u * (itid & 1u);
++    [[unroll]] for (uint step = 0; step < (nb + bps - 1) / bps; ++step) {
++        const uint bk = step * bps + lane / 16;
++        if (nb % bps != 0 && bk >= nb) {
++            continue;
++        }
++        const uint y = b_base + (bk * QUANT_K + 16 * itid) / 4;
++        const vec4 b00 = data_b4[y + 0];
++        const vec4 b04 = data_b4[y + 1];
++        const vec4 b10 = data_b4[y + 2];
++        const vec4 b14 = data_b4[y + 3];
++        [[unroll]] for (uint i = 0; i < ROWS; ++i) {
++            const uint ib = ib_first + i * nb + bk;
++            const float d = float(data_a[ib].d);
++            const uint scale = (uint(data_a[ib].scales[ib32]) >> nibble_shift) & 0xFu;
++            const float db = d * (0.5 + float(scale)) * 0.25;
++
++            const uint qh = uint(data_a[ib].qh[ib32]);
++            const uint qs16 = uint(data_a_packed16[ib].qs[itid]);
++            const uint sign16 = uint(data_a_packed16[ib].qs[QUANT_K / 16 + itid]);
++
++            const uvec2 g0 = iq2s_grid[(qs16 & 0xFFu) | ((qh << (8u - nibble_shift)) & 0x300u)];
++            const uvec2 g1 = iq2s_grid[(qs16 >> 8u)   | ((qh << (6u - nibble_shift)) & 0x300u)];
++            const vec4 g00 = vec4(unpack8(g0.x));
++            const vec4 g01 = vec4(unpack8(g0.y));
++            const vec4 g10 = vec4(unpack8(g1.x));
++            const vec4 g11 = vec4(unpack8(g1.y));
++
++            const uint s0 = sign16 & 0xFFu;
++            const float sum0 =
++                fma(b00.x, (s0 &   1u) != 0u ? -g00.x : g00.x,
++                fma(b00.y, (s0 &   2u) != 0u ? -g00.y : g00.y,
++                fma(b00.z, (s0 &   4u) != 0u ? -g00.z : g00.z,
++                fma(b00.w, (s0 &   8u) != 0u ? -g00.w : g00.w,
++                fma(b04.x, (s0 &  16u) != 0u ? -g01.x : g01.x,
++                fma(b04.y, (s0 &  32u) != 0u ? -g01.y : g01.y,
++                fma(b04.z, (s0 &  64u) != 0u ? -g01.z : g01.z,
++                    b04.w * ((s0 & 128u) != 0u ? -g01.w : g01.w))))))));
++
++            const uint s1 = sign16 >> 8u;
++            const float sum1 =
++                fma(b10.x, (s1 &   1u) != 0u ? -g10.x : g10.x,
++                fma(b10.y, (s1 &   2u) != 0u ? -g10.y : g10.y,
++                fma(b10.z, (s1 &   4u) != 0u ? -g10.z : g10.z,
++                fma(b10.w, (s1 &   8u) != 0u ? -g10.w : g10.w,
++                fma(b14.x, (s1 &  16u) != 0u ? -g11.x : g11.x,
++                fma(b14.y, (s1 &  32u) != 0u ? -g11.y : g11.y,
++                fma(b14.z, (s1 &  64u) != 0u ? -g11.z : g11.z,
++                    b14.w * ((s1 & 128u) != 0u ? -g11.w : g11.w))))))));
++
++            acc[i] = fma(db, sum0 + sum1, acc[i]);
++        }
++    }
++}
++#elif defined(DATA_A_IQ3_XXS)
++// iq3_xxs: 16 lanes per block, 16 consecutive values per lane (half of a 32-value sub-block).
++void rows_dot(const uint ib_first, const uint b_base, const uint lane, inout float acc[MAX_ROWS]) {
++    const uint nb = K / QUANT_K;
++    const uint bps = ROW_LANES / 16;
++    const uint itid = lane % 16;
++    const uint ib32 = itid / 2;
++    const uint half32 = itid & 1u;
++    const int sign_shift0 = 7 * int(2u * half32);
++    const int sign_shift1 = sign_shift0 + 7;
++    [[unroll]] for (uint step = 0; step < (nb + bps - 1) / bps; ++step) {
++        const uint bk = step * bps + lane / 16;
++        if (nb % bps != 0 && bk >= nb) {
++            continue;
++        }
++        const uint y = b_base + (bk * QUANT_K + 16 * itid) / 4;
++        const vec4 b00 = data_b4[y + 0];
++        const vec4 b04 = data_b4[y + 1];
++        const vec4 b10 = data_b4[y + 2];
++        const vec4 b14 = data_b4[y + 3];
++        [[unroll]] for (uint i = 0; i < ROWS; ++i) {
++            const uint ib = ib_first + i * nb + bk;
++            const float d = float(data_a[ib].d);
++            const uint signscale = pack32(u16vec2(
++                data_a_packed16[ib].qs[QUANT_K / 8 + 2 * ib32],
++                data_a_packed16[ib].qs[QUANT_K / 8 + 2 * ib32 + 1]));
++            const float db = d * 0.5 * (0.5 + float(signscale >> 28));
++
++            const uint qs_w0 = uint(data_a_packed16[ib].qs[4 * ib32 + 2 * half32 + 0]);
++            const uint qs_w1 = uint(data_a_packed16[ib].qs[4 * ib32 + 2 * half32 + 1]);
++            const vec4 g00 = vec4(unpack8(iq3xxs_grid[qs_w0 & 0xFFu]));
++            const vec4 g01 = vec4(unpack8(iq3xxs_grid[qs_w0 >> 8u]));
++            const vec4 g10 = vec4(unpack8(iq3xxs_grid[qs_w1 & 0xFFu]));
++            const vec4 g11 = vec4(unpack8(iq3xxs_grid[qs_w1 >> 8u]));
++
++            const uint s0 = bitfieldExtract(signscale, sign_shift0, 7);
++            const uint s0_7 = bitCount(s0);
++            const float sum0 =
++                fma(b00.x, (s0 &   1u) != 0u ? -g00.x : g00.x,
++                fma(b00.y, (s0 &   2u) != 0u ? -g00.y : g00.y,
++                fma(b00.z, (s0 &   4u) != 0u ? -g00.z : g00.z,
++                fma(b00.w, (s0 &   8u) != 0u ? -g00.w : g00.w,
++                fma(b04.x, (s0 &  16u) != 0u ? -g01.x : g01.x,
++                fma(b04.y, (s0 &  32u) != 0u ? -g01.y : g01.y,
++                fma(b04.z, (s0 &  64u) != 0u ? -g01.z : g01.z,
++                    b04.w * ((s0_7 & 1u) != 0u ? -g01.w : g01.w))))))));
++
++            const uint s1 = bitfieldExtract(signscale, sign_shift1, 7);
++            const uint s1_7 = bitCount(s1);
++            const float sum1 =
++                fma(b10.x, (s1 &   1u) != 0u ? -g10.x : g10.x,
++                fma(b10.y, (s1 &   2u) != 0u ? -g10.y : g10.y,
++                fma(b10.z, (s1 &   4u) != 0u ? -g10.z : g10.z,
++                fma(b10.w, (s1 &   8u) != 0u ? -g10.w : g10.w,
++                fma(b14.x, (s1 &  16u) != 0u ? -g11.x : g11.x,
++                fma(b14.y, (s1 &  32u) != 0u ? -g11.y : g11.y,
++                fma(b14.z, (s1 &  64u) != 0u ? -g11.z : g11.z,
++                    b14.w * ((s1_7 & 1u) != 0u ? -g11.w : g11.w))))))));
++
++            acc[i] = fma(db, sum0 + sum1, acc[i]);
++        }
++    }
++}
++
++#elif defined(DATA_A_IQ3_S)
++// iq3_s: 16 lanes per block, 16 consecutive values per lane (half of a 32-value sub-block).
++void rows_dot(const uint ib_first, const uint b_base, const uint lane, inout float acc[MAX_ROWS]) {
++    const uint nb = K / QUANT_K;
++    const uint bps = ROW_LANES / 16;
++    const uint itid = lane % 16;
++    const uint ib32 = itid / 2;
++    const uint hpart = itid & 1u;
++    const uint l0 = 2 * hpart;
++    [[unroll]] for (uint step = 0; step < (nb + bps - 1) / bps; ++step) {
++        const uint bk = step * bps + lane / 16;
++        if (nb % bps != 0 && bk >= nb) {
++            continue;
++        }
++        const uint y = b_base + (bk * QUANT_K + 16 * itid) / 4;
++        const vec4 b0 = data_b4[y + 0];
++        const vec4 b1 = data_b4[y + 1];
++        const vec4 b2 = data_b4[y + 2];
++        const vec4 b3 = data_b4[y + 3];
++        [[unroll]] for (uint i = 0; i < ROWS; ++i) {
++            const uint ib = ib_first + i * nb + bk;
++            const float d = float(data_a[ib].d);
++            const uint scale = (uint(data_a[ib].scales[ib32 / 2]) >> (4 * (ib32 & 1))) & 0xFu;
++            const float db = d * float(1 + 2 * scale);
++            const uint qh = uint(data_a[ib].qh[ib32]);
++            const uint qs0 = uint(data_a_packed16[ib].qs[4 * ib32 + l0]);
++            const uint qs1 = uint(data_a_packed16[ib].qs[4 * ib32 + l0 + 1]);
++
++            const vec4 g00 = vec4(unpack8(iq3s_grid[(qs0 & 0xFFu) | ((qh << (8 - 2 * l0)) & 0x100u)]));
++            const vec4 g01 = vec4(unpack8(iq3s_grid[(qs0 >> 8u)   | ((qh << (7 - 2 * l0)) & 0x100u)]));
++            const vec4 g10 = vec4(unpack8(iq3s_grid[(qs1 & 0xFFu) | ((qh << (8 - 2 * (l0 + 1))) & 0x100u)]));
++            const vec4 g11 = vec4(unpack8(iq3s_grid[(qs1 >> 8u)   | ((qh << (7 - 2 * (l0 + 1))) & 0x100u)]));
++
++            const uint s0 = uint(data_a[ib].signs[4 * ib32 + l0]);
++            const uint s1 = uint(data_a[ib].signs[4 * ib32 + l0 + 1]);
++            const vec4 v00 = vec4(
++                (s0 &   1u) != 0u ? -g00.x : g00.x, (s0 &   2u) != 0u ? -g00.y : g00.y,
++                (s0 &   4u) != 0u ? -g00.z : g00.z, (s0 &   8u) != 0u ? -g00.w : g00.w);
++            const vec4 v01 = vec4(
++                (s0 &  16u) != 0u ? -g01.x : g01.x, (s0 &  32u) != 0u ? -g01.y : g01.y,
++                (s0 &  64u) != 0u ? -g01.z : g01.z, (s0 & 128u) != 0u ? -g01.w : g01.w);
++            const vec4 v10 = vec4(
++                (s1 &   1u) != 0u ? -g10.x : g10.x, (s1 &   2u) != 0u ? -g10.y : g10.y,
++                (s1 &   4u) != 0u ? -g10.z : g10.z, (s1 &   8u) != 0u ? -g10.w : g10.w);
++            const vec4 v11 = vec4(
++                (s1 &  16u) != 0u ? -g11.x : g11.x, (s1 &  32u) != 0u ? -g11.y : g11.y,
++                (s1 &  64u) != 0u ? -g11.z : g11.z, (s1 & 128u) != 0u ? -g11.w : g11.w);
++            const float sum = dot(b0, v00) + dot(b1, v01) + dot(b2, v10) + dot(b3, v11);
++            acc[i] = fma(db, sum, acc[i]);
++        }
++    }
++}
++#elif defined(DATA_A_IQ4_XS)
++// iq4_xs: 16 lanes per block, 16 consecutive values per lane (half of a 32-value sub-block).
++void rows_dot(const uint ib_first, const uint b_base, const uint lane, inout float acc[MAX_ROWS]) {
++    const uint nb = K / QUANT_K;
++    const uint bps = ROW_LANES / 16;
++    const uint itid = lane % 16;
++    const uint ib32 = itid / 2;
++    const uint hpart = itid & 1u;
++    const uint nib = 4u * hpart;
++    [[unroll]] for (uint step = 0; step < (nb + bps - 1) / bps; ++step) {
++        const uint bk = step * bps + lane / 16;
++        if (nb % bps != 0 && bk >= nb) {
++            continue;
++        }
++        const uint y = b_base + (bk * QUANT_K + 16 * itid) / 4;
++        const vec4 b0 = data_b4[y + 0];
++        const vec4 b1 = data_b4[y + 1];
++        const vec4 b2 = data_b4[y + 2];
++        const vec4 b3 = data_b4[y + 3];
++        [[unroll]] for (uint i = 0; i < ROWS; ++i) {
++            const uint ib = ib_first + i * nb + bk;
++            const float d = float(data_a[ib].d);
++            const uint sl = (data_a_packed32[ib].scales_l >> (4 * ib32)) & 0xFu;
++            const uint sh = (uint(data_a[ib].scales_h) >> (2 * ib32)) & 3u;
++            const float db = d * float(int(sl | (sh << 4)) - 32);
++
++            const uint w0 = data_a_packed32[ib].qs[4 * ib32 + 0];
++            const uint w1 = data_a_packed32[ib].qs[4 * ib32 + 1];
++            const uint w2 = data_a_packed32[ib].qs[4 * ib32 + 2];
++            const uint w3 = data_a_packed32[ib].qs[4 * ib32 + 3];
++            const u8vec4 q0 = unpack8((w0 >> nib) & 0x0F0F0F0Fu);
++            const u8vec4 q1 = unpack8((w1 >> nib) & 0x0F0F0F0Fu);
++            const u8vec4 q2 = unpack8((w2 >> nib) & 0x0F0F0F0Fu);
++            const u8vec4 q3 = unpack8((w3 >> nib) & 0x0F0F0F0Fu);
++            const float sum =
++                dot(b0, vec4(kvalues_iq4nl[q0.x], kvalues_iq4nl[q0.y], kvalues_iq4nl[q0.z], kvalues_iq4nl[q0.w])) +
++                dot(b1, vec4(kvalues_iq4nl[q1.x], kvalues_iq4nl[q1.y], kvalues_iq4nl[q1.z], kvalues_iq4nl[q1.w])) +
++                dot(b2, vec4(kvalues_iq4nl[q2.x], kvalues_iq4nl[q2.y], kvalues_iq4nl[q2.z], kvalues_iq4nl[q2.w])) +
++                dot(b3, vec4(kvalues_iq4nl[q3.x], kvalues_iq4nl[q3.y], kvalues_iq4nl[q3.z], kvalues_iq4nl[q3.w]));
++            acc[i] = fma(db, sum, acc[i]);
++        }
++    }
++}
++
+ #else
+ void rows_dot(const uint ib_first, const uint b_base, const uint lane, inout float acc[MAX_ROWS]) {
+     rows_dot_generic(ib_first, b_base, lane, acc);

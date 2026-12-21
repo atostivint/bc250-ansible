@@ -9,6 +9,7 @@ exister : un renommage de fichier ne se voit pas au lint, il se voit au run.
 
 from __future__ import annotations
 
+import hashlib
 import re
 import unittest
 
@@ -184,3 +185,83 @@ class LeconsDeLaCarte(unittest.TestCase):
         defauts = _lire_defauts()
         self.assertIn('bc250_llama_root: "/usr/local/lib/bc250/llama.cpp"', defauts)
         self.assertNotIn('bc250_llama_root: "{{ bc250_base_dir }}/llama.cpp"', defauts)
+
+class PatchVulkanMoEArchive(unittest.TestCase):
+    """Ticket #204 — correctifs Vulkan MoE v2 archivés, octet pour octet.
+
+    Le binaire patché n'est pas encore construit ni déployé par le rôle
+    (build hors carte, lot B BLOQUÉ) : seuls les deux patches sont versionnés
+    dans `roles/bc250_node/files/patches/`, avec leur SHA256, leur taille et
+    le commit amont de base annoncé par le ticket (`ca717f3`). Aucune tâche
+    ne les copie : le binaire du chat reste le tarball amont `b12977`.
+    """
+
+    PATCHES = ROLE / "files/patches"
+    #: nom -> (taille en octets, SHA256 de l'artefact fourni pour #204)
+    ATTENDUS = {  # noqa: RUF012
+        "bc250-vulkan-opt-v2.patch": (
+            28620,
+            "883b0c9d5d7b3955074534bd50b5e03a2e10b6ecab7df67faa674ed97e3cdf08",
+        ),
+        "fa-fix.patch": (
+            751,
+            "12c8818f133dcd690db054bcac826dcbc83264684264552575c2ded3d5429a2a",
+        ),
+    }
+
+    def test_patches_archives_octet_pour_octet(self):
+        for nom, (taille, sha) in self.ATTENDUS.items():
+            chemin = self.PATCHES / nom
+            self.assertTrue(chemin.is_file(), f"{nom} absent de {self.PATCHES}")
+            donnees = chemin.read_bytes()
+            self.assertEqual(len(donnees), taille, msg=nom)
+            self.assertEqual(hashlib.sha256(donnees).hexdigest(), sha, msg=nom)
+            # Un patch stocké en CRLF ne s'appliquerait pas tel quel sur les
+            # sources amont (et ferait échouer le contrôle CR de files/).
+            self.assertNotIn(b"\r", donnees, msg=nom)
+
+    def test_fa_fix_est_un_patch_separe_non_inclus_dans_v2(self):
+        v2 = (self.PATCHES / "bc250-vulkan-opt-v2.patch").read_text(encoding="utf-8")
+        fa = (self.PATCHES / "fa-fix.patch").read_text(encoding="utf-8")
+        # fa-fix.patch cible ggml_vk_flash_attn (ligne 11121) pour étendre la
+        # branche FA_SCALAR à AMD (VK_VENDOR_ID_AMD) ; v2 s'arrête à la ligne
+        # 10544 et ne contient ni ces symboles ni ce hunk : il faut l'appliquer
+        # EN PLUS de v2.
+        self.assertIn("FA_SCALAR", fa)
+        self.assertIn("VK_VENDOR_ID_AMD", fa)
+        self.assertIn("ggml_vk_flash_attn", fa)
+        self.assertNotIn("FA_SCALAR", v2)
+        self.assertNotIn("VK_VENDOR_ID_AMD", v2)
+        self.assertNotIn("ggml_vk_flash_attn", v2)
+        self.assertNotIn("@@ -11121,", v2)
+        for fichier in (
+            "ggml/src/ggml-vulkan/ggml-vulkan.cpp",
+            "ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec_moe.comp",
+            "ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec_moe_dot.glsl",
+        ):
+            self.assertIn(f"diff --git a/{fichier} b/{fichier}", v2)
+        self.assertIn("diff --git a/ggml/src/ggml-vulkan/ggml-vulkan.cpp b/ggml/src/ggml-vulkan/ggml-vulkan.cpp", fa)
+
+    def test_origine_documentee_et_patch_non_deploye(self):
+        readme = (self.PATCHES / "README.md").read_text(encoding="utf-8")
+        for fragment in (
+            "ca717f3",
+            "883b0c9d5d7b3955074534bd50b5e03a2e10b6ecab7df67faa674ed97e3cdf08",
+            "12c8818f133dcd690db054bcac826dcbc83264684264552575c2ded3d5429a2a",
+            "EN PLUS",
+            "BLOQUÉ",
+        ):
+            self.assertIn(fragment, readme, msg=fragment)
+        # Aucun patch n'est encore copié/déployé par le rôle, et le binaire du
+        # chat reste le tarball amont précompilé b12977 (pas de version ni de
+        # SHA256 inventés pour un binaire patché inexistant).
+        taches = "\n".join(_fichiers_taches().values())
+        self.assertNotIn("files/patches", taches)
+        self.assertNotIn("bc250-vulkan-opt-v2", taches)
+        self.assertNotIn("fa-fix.patch", taches)
+        defauts = _lire_defauts()
+        self.assertIn('bc250_llama_version: "b12977"', defauts)
+        self.assertIn(
+            'bc250_llama_sha256: "0c594d3959fc30b3bec61f7a6a488552bc78d97f3793ebd9e96400a4c168381a"',
+            defauts,
+        )

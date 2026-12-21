@@ -26,6 +26,10 @@
 # `qwen4exp` mais refusait le GGUF avec `unknown pre-tokenizer type: 'qwen4'`.
 # Banc du 04/12 valide sur ce tag : Qwen4-35B-A3B-UD-IQ1_S à 32k, médiane
 # 56,0 tok/s sur 3×256 jetons et prefill 354 tok/s à 7,7k.
+# Ticket #204 : les correctifs Vulkan MoE v2 (llama.cpp ca717f3) sont
+# seulement ARCHIVÉS dans roles/bc250_node/files/patches/ — le build du
+# binaire patché n'est pas automatisé, donc le tag et le SHA256 restent ceux
+# du tarball amont b12977 (voir files/patches/README.md).
 bc250_llama_version: "b12977"
 bc250_llama_sha256: "0c594d3959fc30b3bec61f7a6a488552bc78d97f3793ebd9e96400a4c168381a"
 
