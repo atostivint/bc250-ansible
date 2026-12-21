@@ -24,18 +24,20 @@ scheduling. It then runs the playbook, reboots, and verifies `/v1/models`,
   - `ttm.pages_limit` & `ttm.page_pool_size` raised to `16 GiB` (`4194304` pages).
   - Unlocks all **40 CUs** (`0x1f,0x1f,0x1f,0x1f`) via `umr` + `bc250-cu-live-manager`.
 - **Thermals & Clocks**:
-  - `cyan-skillfish-governor-smu` configured up to **2000 MHz @ 960 mV** with 85 °C throttle / 75 °C recovery.
+  - `cyan-skillfish-governor-smu` configured up to **1850 MHz @ 930 mV** with 85 °C throttle / 75 °C recovery.
   - Quiet/tuned NCT6686 PWM2 fan curve (`bc250-fancurve.py`) + independent D-Bus thermal backstop (`bc250-thermal-guard`).
   - Optional opt-in CPU boost (`bc250_cpu_oc_enabled`).
 - **Inference Stack (`llama-swap` + `llama.cpp` Vulkan/RADV)**:
   - **41 published model IDs** (pinned by SHA256), backed by **45 catalogued GGUF files** (207.1 GiB): MoEs (`GLM-4.7-Flash`, `Mellum2.1-12B-A2.5B`, `gpt-oss-20b-MXFP4`, `Qwen3.6-35B-A3B`, `LFM2.5-24B-A2B`), code/FR (`Devstral-Small-2-24B`), looped models (`Inkling-2-Mini`, `SenseNova-Loop-9B`, `Nanbeige4.3-3B`), Vision/OCR (`LightOnOCR-3-4B`, `MiniCPM-V-4.7-1B`, `Qwen3VL-8B-Instruct`), Text Embeddings (`Qwen3-Embedding-4B`, `bge-m3`), Multimodal Embeddings (`Qwen3-VL-Embedding-2B`, `EmbeddingGemma 2`, `Mistral-Multimodal-Embed-1B` / Clipstral on CPU), STT/TTS (`whisper-server` + `kokoro` + audio.cpp pack), image (`Z-Image-Turbo`), and the latest `Muse-Glimmer-1.5-30B` DMix IQ3_M.
   - Tuned `--ubatch-size` (`512` on roomy presets, `128` on tight 131k presets), `--cache-reuse 256`, `--spec-type ngram-mod`, `--ctx-checkpoints 0`, `--cache-ram 0`.
   - Runs as a lingering user unit (`bc250-llm`) for clean SELinux isolation.
+- **Headless Hygiene**:
+  - Opt-out `bc250_headless_cleanup` masks, disables and stops only the **system** units present from the audited list (21/12/2026), preserving remote access, firewall, storage, thermal and `llama-swap.service` services. The audit's ~54 MiB PSS saving is an un-remeasured estimate, not a gain guaranteed by the role; `gvfs-daemon` and `mpris-proxy` are systemd user units and remain out of scope of this task (to be handled separately).
 - **On-Demand Speech-to-Speech**:
   - `bc250-speech` wrapper + narrow sudoers rule so `bc250-gateway` can start/stop `speech-to-speech.service` on demand.
 - **Security & Integrity**:
   - Every downloaded binary and GGUF weight is pinned by **SHA256**.
-  - `tests/` verifies all invariants (SHA256 pinning, SELinux paths, user-bus handlers, zero hardcoded secrets), split by domain: `test_atomic_and_pins.py`, `test_inference_and_presets.py`, `test_audio_and_s2s.py`, `test_telemetry.py`, `test_power_and_cooling.py`, `test_playbook.py`.
+  - `tests/` verifies all invariants (SHA256 pinning, SELinux paths, user-bus handlers, zero hardcoded secrets), split by domain: `test_atomic_and_pins.py`, `test_inference_and_presets.py`, `test_audio_and_s2s.py`, `test_telemetry.py`, `test_power_and_cooling.py`, `test_playbook.py`, `test_headless.py`.
 
 ## Quick Start
 

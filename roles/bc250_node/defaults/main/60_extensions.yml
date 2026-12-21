@@ -13,6 +13,50 @@ bc250_mask_auto_update: false
 # script /usr/local/bin/bc250-mode (droit sudo étroit, cf. tasks/mode.yml).
 bc250_mode_allowed_users: ["{{ bc250_desktop_user }}", infra]
 
+# ── Nettoyage headless (#205, audit du 21/12/2026) ─────────────────────────
+# Bazzite 45.20261105 démarre déjà en multi-user.target (203 Mio de PSS) ;
+# l'audit du 21/12/2026 estime ~54 Mio de PSS récupérables en coupant des
+# daemons de bureau/gaming (estimation non re-mesurée, non garantie par le
+# rôle). Seules les unités SYSTÈME présentes de la liste sont masquées,
+# désactivées et arrêtées ; gvfs-daemon et mpris-proxy sont des unités
+# utilisateur, hors périmètre de cette tâche (à traiter séparément). Liste
+# relevée sur la carte ; tests/test_headless.py la verrouille et interdit d'y
+# glisser un service de la liste de préservation. Mettre
+# bc250_headless_cleanup à false pour ne rien masquer (bureau, impression,
+# découverte réseau et modem restent alors disponibles).
+bc250_headless_cleanup: true
+
+# Services à masquer, désactiver et arrêter lorsqu'ils existent comme unités
+# SYSTÈME. Douze noms tels que relevés par l'audit et le ticket ; gvfs-daemon et
+# mpris-proxy sont des unités utilisateur, donc hors périmètre de cette tâche.
+bc250_headless_disable_services:
+  - input-remapper
+  - cardwired
+  - ds-inhibit
+  - tuned
+  - ModemManager
+  - cups
+  - avahi-daemon
+  - upower
+  - gvfs-daemon
+  - mpris-proxy
+  - rtkit-daemon
+  - dmemcg-booster-system
+
+# Services qui ne doivent JAMAIS figurer dans la liste ci-dessus : accès
+# distant et réseau, disque, thermique/gouverneur, routeur d'inférence
+# (llama-swap.service, unité utilisateur du dépôt).
+bc250_headless_keep_services:
+  - tailscaled
+  - firewalld
+  - NetworkManager
+  - sshd
+  - smartd
+  - bc250-fancurve.service
+  - bc250-thermal-guard.service
+  - cyan-skillfish-governor-smu.service
+  - llama-swap.service
+
 # Supprimer les .gguf absents de `bc250_models` ? false = les lister seulement.
 # Un modèle copié à la main ne doit pas disparaître sans demande explicite.
 bc250_models_prune: false

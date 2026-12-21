@@ -1,0 +1,61 @@
+---
+# ── Nettoyage headless (#205) ──────────────────────────────────────────────
+# Audit du 21/12/2026 sur Bazzite 45.20261105 : la carte est déjà en
+# multi-user.target (203 Mio de PSS) ; l'audit estime ~54 Mio de PSS
+# récupérables en coupant des daemons de bureau/gaming (imprimante, découverte
+# réseau, modem, upower, tuning). Cette estimation n'a pas été re-mesurée et
+# n'est pas un gain garanti par le rôle. Seules les unités SYSTÈME présentes de
+# la liste sont masquées, désactivées et arrêtées, sans toucher aux services
+# d'accès distant, réseau, disque, thermique ni au routeur d'inférence (liste
+# verrouillée par tests/test_headless.py, variables dans
+# defaults/main/60_extensions.yml).
+#
+# Masquer (et pas seulement arrêter) empêche un démarrage par dépendance ou par
+# socket au prochain boot. La boucle ne vise que les unités présentes dans le
+# gestionnaire SYSTÈME : une unité absente est signalée puis sautée au lieu de
+# faire échouer l'apply. gvfs-daemon et mpris-proxy sont des unités UTILISATEUR :
+# hors périmètre de cette tâche (aucun compte utilisateur cible n'est défini
+# ici, à traiter séparément, cf. #205).
+
+- name: Services système présents sur l'hôte (état courant)
+  ansible.builtin.command:
+    argv:
+      - systemctl
+      - list-unit-files
+      - --type=service
+      - --no-legend
+      - --no-pager
+  register: bc250_headless_system_units
+  changed_when: false
+  check_mode: false
+  when: bc250_headless_cleanup | bool
+
+- name: Services à nettoyer effectivement présents dans le gestionnaire système
+  ansible.builtin.set_fact:
+    bc250_headless_present_services: >-
+      {{ bc250_headless_disable_services
+         | intersect(bc250_headless_system_units.stdout
+                     | regex_findall('(?m)^([^ ]+)[.]service')) }}
+  when: bc250_headless_cleanup | bool
+
+- name: Services de la liste absents du gestionnaire système (ignorés)
+  ansible.builtin.debug:
+    msg: >-
+      Nettoyage headless : {{ bc250_headless_disable_services | difference(bc250_headless_present_services) | join(', ') }}
+      absent(s) en portée système — ignoré(s), aucun changement pour eux.
+  when:
+    - bc250_headless_cleanup | bool
+    - (bc250_headless_disable_services | difference(bc250_headless_present_services) | length) > 0
+
+- name: Services système de bureau inutiles masqués, désactivés et arrêtés
+  ansible.builtin.systemd:
+    name: "{{ item }}"
+    masked: true
+    enabled: false
+    state: stopped
+  loop: "{{ bc250_headless_disable_services }}"
+  loop_control:
+    label: "{{ item }}"
+  when:
+    - bc250_headless_cleanup | bool
+    - item in (bc250_headless_present_services | default([]))

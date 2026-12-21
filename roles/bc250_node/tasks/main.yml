@@ -68,6 +68,10 @@
   ansible.builtin.import_tasks: power.yml
   tags: [power]
 
+- name: Nettoyage headless (daemons de bureau inutiles au nœud)
+  ansible.builtin.import_tasks: headless.yml
+  tags: [headless]
+
 # Après power.yml : la bascule d'affichage suppose que la veille est neutralisée,
 # sinon GDM peut rejouer un minuteur de session juste après l'isolate.
 - name: Bascule bureau / console seule
