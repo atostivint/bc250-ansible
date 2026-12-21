@@ -262,6 +262,7 @@ bc250_router_presets:
     cache-type-v: q4_0
     load-mode: mmap
     lazy-mode: "on"
+    fit: "off"
     override-tensor: per_layer_token_embd=CPU
   # Variante Cyber : même base et même fenêtre, avec le LoRA rang 2 monté sur
   # le GGUF stock. L'ID public porte le vrai nom du modèle, pas un alias.
@@ -274,6 +275,7 @@ bc250_router_presets:
     cache-type-v: q4_0
     load-mode: mmap
     lazy-mode: "on"
+    fit: "off"
     override-tensor: per_layer_token_embd=CPU
     lora: /var/lib/bc250/models/Qwen4-35B-A3B-Cyber-LoRA.gguf
   Qwen4-35B-A3B-Hermes-Concise-LoRA:
@@ -284,6 +286,7 @@ bc250_router_presets:
     cache-type-v: q4_0
     load-mode: mmap
     lazy-mode: "on"
+    fit: "off"
     override-tensor: per_layer_token_embd=CPU
     lora: /var/lib/bc250/models/Qwen4-35B-A3B-Pi-Hermes-Concise-LoRA-f16.gguf
   Qwen4-35B-A3B-OMP-v3-LoRA:
@@ -294,6 +297,7 @@ bc250_router_presets:
     cache-type-v: q4_0
     load-mode: mmap
     lazy-mode: "on"
+    fit: "off"
     override-tensor: per_layer_token_embd=CPU
     lora: /var/lib/bc250/models/Qwen4-35B-A3B-omp-v3-lora-f16.gguf
   # Nemotron-Cascade-14B-Thinking (11/12/2026) : native 32k, KV q4_0 mesuré,

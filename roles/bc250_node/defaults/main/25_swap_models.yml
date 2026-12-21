@@ -228,6 +228,13 @@ bc250_swap_models:
   # (`bc250_fast_ubatch`) porte le prefill de 375,8 à 537,8 tok/s (+43 %) sans
   # régression de decode (61,7 vs 63,2 tok/s, dans le bruit) ni de mémoire
   # (MemAvailable min 4,8 Gio contre 5,0 Gio à ubatch 128).
+  # 21/12/2026, core-dump au chargement (SIGABRT, b12977) : la passe d'auto-fit
+  # avorte dans `ggml_backend_sched_split_graph` via `common_fit_apply` (pile
+  # ggml_abort → llama_context::graph_reserve). `--n-gpu-layers 999` est fixé
+  # par l'utilisateur : fit ne peut rien ajuster et ne fait que mesurer.
+  # `--fit off` désactive cette passe ; chargement vérifié sur la carte avec
+  # `--fit off` (base stock et variante Cyber, /health OK). Valable pour les
+  # quatre entrées Qwen4 ci-dessous.
   - id: Qwen4-35B-A3B-UD-IQ1_S
     name: Qwen4-35B-A3B (IQ1_S, 32k, PLE sur SSD)
     file: Qwen4-35B-A3B-UD-IQ1_S-00001-of-00002.gguf
@@ -237,6 +244,7 @@ bc250_swap_models:
     kv_type: q4_0
     spec_ngram: true
     extra_args:
+      - "--fit off"
       - "--load-mode mmap"
       - "--lazy-mode on"
       - "--override-tensor per_layer_token_embd=CPU"
@@ -256,6 +264,7 @@ bc250_swap_models:
     kv_type: q4_0
     spec_ngram: true
     extra_args:
+      - "--fit off"
       - "--load-mode mmap"
       - "--lazy-mode on"
       - "--override-tensor per_layer_token_embd=CPU"
@@ -272,6 +281,7 @@ bc250_swap_models:
     kv_type: q4_0
     spec_ngram: true
     extra_args:
+      - "--fit off"
       - "--load-mode mmap"
       - "--lazy-mode on"
       - "--override-tensor per_layer_token_embd=CPU"
@@ -288,6 +298,7 @@ bc250_swap_models:
     kv_type: q4_0
     spec_ngram: true
     extra_args:
+      - "--fit off"
       - "--load-mode mmap"
       - "--lazy-mode on"
       - "--override-tensor per_layer_token_embd=CPU"
