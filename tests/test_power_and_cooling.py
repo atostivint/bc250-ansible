@@ -9,6 +9,7 @@ main.
 
 from __future__ import annotations
 
+import re
 import unittest
 
 from tests._helpers import ROLE, _lire, _lire_defauts
@@ -408,3 +409,70 @@ class SurveillanceDesMoteursAvantExtinction(unittest.TestCase):
         # physiques plutôt que de rendre « libre » par accident.
         self.assertIn('if (disque != "") { if ($3 != disque) next }', compteur)
         self.assertIn('reasons+=("$write_kb Kio/s écrits sur $disk_label")', self.script)
+
+
+def _valeur_defaut(defauts: str, nom: str) -> float:
+    """Lit une valeur numérique des defaults en texte, sans PyYAML."""
+    correspondance = re.search(rf"(?m)^{re.escape(nom)}:\s*([0-9.]+)", defauts)
+    if correspondance is None:
+        raise AssertionError(f"{nom} absent des defaults")
+    return float(correspondance.group(1))
+
+
+class ReactiviteDeLaCourbeSousChargeSoutenue(unittest.TestCase):
+    """Banc du 2026-12-20 : 57 -> 90 °C en ~16 s sous 150-163 W.
+
+    La boucle était figée à INTERVAL=3 s, GAIN=4 et EMERGENCY=88 °C : elle
+    montait après le déclenchement du garde-fou (THROTTLE_C=90), qui verrouillait
+    le GPU à 1200 MHz. Les trois constantes passent désormais par des variables
+    du rôle, l'urgence étant avancée sous les 85 °C du gouverneur. En régime
+    soutenu le PWM sature déjà à 255 : le gain porte sur le transitoire, pas sur
+    la capacité de refroidissement.
+    """
+
+    def setUp(self) -> None:
+        self.defauts = _lire_defauts()
+        self.courbe = _lire(ROLE / "templates/bc250-fancurve.py.j2")
+
+    def test_les_trois_variables_sont_dans_les_defaults(self):
+        for variable, valeur in (
+            ("bc250_fan_interval_s", "1.0"),
+            ("bc250_fan_gain", "8.0"),
+            ("bc250_fan_emergency_c", "82.0"),
+        ):
+            self.assertRegex(
+                self.defauts,
+                rf"(?m)^{variable}: {re.escape(valeur)}$",
+                f"{variable} doit valoir {valeur} par défaut",
+            )
+
+    def test_le_template_utilise_les_variables(self):
+        for variable in ("interval_s", "gain", "emergency_c"):
+            self.assertIn("{{ bc250_fan_" + variable + " }}", self.courbe)
+        for ligne_en_dur in ("INTERVAL = 3.0", "GAIN = 4.0", "EMERGENCY = 88.0"):
+            self.assertNotIn(ligne_en_dur, self.courbe)
+
+    def test_urgence_est_strictement_sous_les_seuils_de_throttle(self):
+        urgence = _valeur_defaut(self.defauts, "bc250_fan_emergency_c")
+        self.assertLess(urgence, 85, "doit précéder le throttle 85 °C du gouverneur")
+        self.assertLess(
+            urgence,
+            _valeur_defaut(self.defauts, "bc250_thermal_guard_throttle_c"),
+            "doit précéder le THROTTLE_C=90 du garde-fou",
+        )
+
+    def test_urgence_force_le_plafond_pwm(self):
+        self.assertIn("CEILING = 255", self.courbe)
+        self.assertIn("target = CEILING if temp >= EMERGENCY else", self.courbe)
+
+    def test_garde_fous_preserves(self):
+        # Résolution des capteurs par nom : les indices hwmon bougent au reboot.
+        for capteur in ("nct6686", "amdgpu", "k10temp"):
+            self.assertIn(f'find_hwmon("{capteur}")', self.courbe)
+        # Failsafe lecture capteur : PWM au plafond.
+        self.assertIn("write_int(PWM, CEILING)", self.courbe)
+        # Restauration du mode firmware à la sortie, sur les deux signaux.
+        self.assertIn("AUTO_ENABLE = 2", self.courbe)
+        self.assertIn("write_int(PWM_EN, AUTO_ENABLE)", self.courbe)
+        for signal in ("SIGTERM", "SIGINT"):
+            self.assertIn(f"signal.signal(signal.{signal}, restore_auto)", self.courbe)
