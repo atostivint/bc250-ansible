@@ -1024,14 +1024,32 @@ class Qwen36DistillLora(unittest.TestCase):
         self.assertIn(f'sha256: "{self.OID}"', self.defauts)
 
     def test_preset_llama_swap_et_natif(self):
+        # Ticket #204 (bench du 21/12/2026) : même base IQ2_XXS que le preset
+        # stock → c 65536 (limite ~74k du KV q8_0/q4_0), KV K=q8_0 / V=q4_0,
+        # ubatch 512. Le preset routeur natif est aligné sur le swap.
         entrees = {e['id']: e for e in _entrees_swap()}
         self.assertIn(self.ID, entrees)
         e = entrees[self.ID]
         self.assertEqual(e['file'], 'Qwen3.6-35B-A3B-UD-IQ2_XXS.gguf')
-        self.assertEqual(str(e['ctx']), '131072')
-        self.assertEqual(e['kv_type'], 'q8_0')
+        self.assertEqual(str(e['ctx']), '65536')
+        self.assertEqual(str(e['parallel']), '1')
+        self.assertEqual(e['ubatch'], '{{ bc250_fast_ubatch }}')
+        self.assertEqual(e['kv_type_k'], 'q8_0')
+        self.assertEqual(e['kv_type_v'], 'q4_0')
+        self.assertNotIn('kv_type', e)
         self.assertIn(f'--lora /var/lib/bc250/models/{self.FICHIER}', e['extra_args'])
-        self.assertIn(f'  {self.ID}:\n    c: 131072\n', self.defauts)
+        self.assertIn(f'  {self.ID}:\n    c: 65536\n', self.defauts)
+        marqueur = f'  {self.ID}:\n'
+        bloc = re.split(r'\n  (?=\S)', self.defauts.split(marqueur)[1])[0]
+        for attendu in (
+            '    c: 65536',
+            '    parallel: 1',
+            '    ubatch-size: 512',
+            '    cache-type-k: q8_0',
+            '    cache-type-v: q4_0',
+            f'    lora: /var/lib/bc250/models/{self.FICHIER}',
+        ):
+            self.assertIn(attendu, bloc.splitlines(), msg=attendu)
 
 
 class Loyal6GB(unittest.TestCase):
@@ -1071,7 +1089,7 @@ class Loyal6GB(unittest.TestCase):
 
 
 class MuseGlimmer15(unittest.TestCase):
-    """Muse Glimmer 1.5 30B : DMix IQ3_M, 128k, KV asymétrique, ngram-simple."""
+    """Muse Glimmer 1.5 30B : DMix IQ3_M, 128k, KV asymétrique, ngram-mod 16/4."""
 
     ID = "Muse-Glimmer-1.5-30B-12.4G-DMix-IQ3_M"
     FILE = "Muse-Glimmer-1.5-30B-12.4G-DMix-IQ3_M.gguf"
@@ -1095,9 +1113,18 @@ class MuseGlimmer15(unittest.TestCase):
         self.assertEqual(e["kv_type_k"], "q8_0")
         self.assertEqual(e["kv_type_v"], "q4_0")
         self.assertNotIn("kv_type", e)
-        self.assertEqual(str(e["ubatch"]), "384")
+        # Ticket #204 (bench du 21/12/2026) : -ub 256 (prefill 138,8 → 149,0
+        # t/s, +7,3 %, +123 Mio GTT), en évitant -ub 512 en soutenu sur Muse
+        # (89 °C / 171 W). Batch 4096 conservé.
+        self.assertEqual(str(e["ubatch"]), "256")
         self.assertEqual(str(e["batch"]), "4096")
-        self.assertEqual(e["spec_type"], "ngram-simple")
+        # Ticket #204 (bench du 21/12/2026) : ngram-mod 16/4 remplace
+        # ngram-simple ; les deux paramètres passent par la boucle extra_args.
+        self.assertEqual(e["spec_type"], "ngram-mod")
+        self.assertEqual(
+            e["extra_args"],
+            ["--spec-ngram-mod-n-max 16", "--spec-ngram-mod-n-min 4"],
+        )
         self.assertTrue(_actif(e, "spec_ngram", defaut=False))
         self.assertFalse(_actif(e, "cache_reuse"))
 
@@ -1113,7 +1140,11 @@ class ChampsSwapAvances(unittest.TestCase):
 
     ID = "Muse-Glimmer-1.5-30B-12.4G-DMix-IQ3_M"
     #: Lot 3 du 21/12/2026 : Qwen3VL et Devstral mesurés en K=q8_0 / V=q4_0.
+    #: Ticket #204 (bench du 21/12/2026) : les deux Qwen3.6 (stock et Distill,
+    #: même base IQ2_XXS) passent aussi en K=q8_0 / V=q4_0 (ΔPPL +0,09 %).
     ASYMETRIQUES = (
+        "Qwen3.6-35B-A3B-UD-IQ2_XXS",
+        "Qwen3.6-35B-A3B-Distill-LoRA",
         ID,
         "Qwen3VL-8B-Instruct-Q4_K_M",
         "Devstral-Small-2-24B-Instruct-2512-UD-IQ3_XXS",
@@ -1180,7 +1211,8 @@ class ChampsSwapAvances(unittest.TestCase):
         )
         avec_spec_type = [i for i, e in self.entrees.items() if "spec_type" in e]
         self.assertEqual(avec_spec_type, list(self.AVEC_BATCH))
-        self.assertEqual(self.entrees[self.ID]["spec_type"], "ngram-simple")
+        # Ticket #204 : Muse passe de ngram-simple à ngram-mod (16/4 en extra_args).
+        self.assertEqual(self.entrees[self.ID]["spec_type"], "ngram-mod")
         for ident in (
             "GLM-4.7-Flash-UD-IQ3_XXS",
             "Qwen3VL-8B-Instruct-Q4_K_M",
@@ -1916,3 +1948,107 @@ class Lot3GlmQwen3VlDevstral(unittest.TestCase):
             self.assertNotIn(f'name: "{fichier}"', self.catalogue)
             self.assertNotIn(fichier, self.selection)
             self.assertNotIn(fichier, self.defauts.split("bc250_router_presets:", 1)[1])
+
+class ReglagesTicket204(unittest.TestCase):
+    """Ticket #204 — réglages du bench du 21/12/2026 (llama.cpp patché MoE v2).
+
+    Appliqués dans `bc250_swap_models` et, quand il existe, le preset du
+    routeur natif :
+
+    - Muse-Glimmer-1.5 : `--spec-type ngram-mod --spec-ngram-mod-n-max 16
+      --spec-ngram-mod-n-min 4` (+61,5 % en code, 20,8 → 33,6 t/s, 0 Mo RAM),
+      KV K=q8_0 / V=q4_0 conservé (ΔPPL +0,16 %, +26 % tg @8k), `-ub 256`
+      (prefill 138,8 → 149,0 t/s, +7,3 %, +123 Mio GTT ; -ub 512 évité en
+      soutenu), batch 4096 / ctx 131072 inchangés ;
+    - Qwen3.6-35B-A3B-UD-IQ2_XXS et Distill-LoRA (même base IQ2_XXS, LoRA
+      41 Mo) : Daily Driver confirmé `-c 65536`, KV K=q8_0 / V=q4_0
+      (ΔPPL +0,09 %, ~74k safe), `-ub 512` (prefill +90,2 %, +382 Mio GTT) ;
+    - gemma-4-26B-A4B et GLM-4.7-Flash : KV q4_0 / q4_0 symétrique (GLM exige
+      K=V, ΔPPL +0,47 %), ctx 65536 conservé (#192).
+    """
+
+    MUSE = "Muse-Glimmer-1.5-30B-12.4G-DMix-IQ3_M"
+    GLM = "GLM-4.7-Flash-UD-IQ3_XXS"
+    GEMMA = "gemma-4-26B-A4B-it-UD-Q3_K_XL"
+    QWEN36 = ("Qwen3.6-35B-A3B-UD-IQ2_XXS", "Qwen3.6-35B-A3B-Distill-LoRA")
+
+    def setUp(self) -> None:
+        self.defauts = _lire_defauts()
+        self.swap = _lire(ROLE / "templates/llama-swap.yaml.j2")
+        self.entrees = {str(e["id"]): e for e in _entrees_swap()}
+        self.presets = self.defauts.split("bc250_router_presets:", 1)[1].split(
+            "\nbc250_router_preset_args:", 1
+        )[0]
+
+    def _bloc_routeur(self, ident: str) -> str:
+        marqueur = f"  {ident}:\n"
+        self.assertIn(marqueur, self.presets, msg=ident)
+        return re.split(r"\n  (?=\S)", self.presets.split(marqueur)[1])[0]
+
+    def test_muse_ngram_mod_16_4_et_kv_asymetrique(self):
+        e = self.entrees[self.MUSE]
+        self.assertEqual(e["spec_type"], "ngram-mod")
+        self.assertTrue(_actif(e, "spec_ngram", defaut=False))
+        # Les deux paramètres sont des flags de llama-server sous ngram-mod :
+        # rendus par la boucle extra_args du gabarit, pas recopiés en dur.
+        self.assertEqual(
+            e["extra_args"],
+            ["--spec-ngram-mod-n-max 16", "--spec-ngram-mod-n-min 4"],
+        )
+        self.assertIn("{% for a in m.extra_args | default([]) %}", self.swap)
+        self.assertNotIn("--spec-ngram-mod-n-max", self.swap)
+        self.assertNotIn("--spec-ngram-mod-n-min", self.swap)
+        # Ticket #204 : ubatch 256 (valeur mesurée ; éviter 512 en soutenu),
+        # batch 4096, ctx 131072 et KV asymétrique conservés.
+        self.assertEqual(e["kv_type_k"], "q8_0")
+        self.assertEqual(e["kv_type_v"], "q4_0")
+        self.assertNotIn("kv_type", e)
+        self.assertEqual(str(e["ctx"]), "131072")
+        self.assertEqual(str(e["parallel"]), "1")
+        self.assertEqual(str(e["ubatch"]), "256")
+        self.assertEqual(str(e["batch"]), "4096")
+
+    def test_qwen36_stock_et_distill_kv_asymetrique_et_ctx_65536(self):
+        self.assertIn("bc250_fast_ubatch: 512", self.defauts)
+        for ident in self.QWEN36:
+            e = self.entrees[ident]
+            self.assertEqual(str(e["ctx"]), "65536", msg=ident)
+            self.assertEqual(str(e["parallel"]), "1", msg=ident)
+            # -ub 512 : le retirer laisserait le gabarit retomber sur
+            # bc250_fast_ubatch, mais on verrouille le choix explicite (+90,2 %).
+            self.assertEqual(e["ubatch"], "{{ bc250_fast_ubatch }}", msg=ident)
+            self.assertEqual(e["kv_type_k"], "q8_0", msg=ident)
+            self.assertEqual(e["kv_type_v"], "q4_0", msg=ident)
+            self.assertNotIn("kv_type", e, msg=ident)
+            self.assertTrue(_actif(e, "spec_ngram", defaut=False), msg=ident)
+
+    def test_qwen36_presets_routeur_natif_alignes(self):
+        for ident in self.QWEN36:
+            bloc = self._bloc_routeur(ident)
+            lignes = [ligne.strip() for ligne in bloc.splitlines()]
+            for attendu in (
+                "c: 65536",
+                "parallel: 1",
+                "ubatch-size: 512",
+                "cache-type-k: q8_0",
+                "cache-type-v: q4_0",
+            ):
+                self.assertIn(attendu, lignes, msg=f"{ident} : {attendu}")
+
+    def test_gemma_et_glm_kv_q4_0_symetrique_et_ctx_65536(self):
+        for ident in (self.GEMMA, self.GLM):
+            e = self.entrees[ident]
+            self.assertEqual(str(e["ctx"]), "65536", msg=ident)
+            self.assertEqual(str(e["parallel"]), "1", msg=ident)
+            self.assertEqual(e["kv_type"], "q4_0", msg=ident)
+            self.assertNotIn("kv_type_k", e, msg=ident)
+            self.assertNotIn("kv_type_v", e, msg=ident)
+        # gemma reste à l'ubatch 128 du tronc commun ; GLM garde 384/4096.
+        self.assertEqual(self.entrees[self.GEMMA]["ubatch"], "{{ bc250_chat_ubatch }}")
+        self.assertEqual(str(self.entrees[self.GLM]["ubatch"]), "384")
+        self.assertEqual(str(self.entrees[self.GLM]["batch"]), "4096")
+        # Preset routeur natif de GLM : toujours symétrique q4_0 / q4_0.
+        bloc = self._bloc_routeur(self.GLM)
+        lignes = [ligne.strip() for ligne in bloc.splitlines()]
+        for attendu in ("c: 65536", "parallel: 1", "cache-type-k: q4_0", "cache-type-v: q4_0"):
+            self.assertIn(attendu, lignes, msg=attendu)
