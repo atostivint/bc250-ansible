@@ -190,6 +190,52 @@ class PresetsParModele(unittest.TestCase):
         self.assertGreaterEqual(marge, 512)
 
 
+class GardeMargeMemoireCtx(unittest.TestCase):
+    """Plafond `ctx` des deux presets mesurés en danger OOM le 21/12/2026.
+
+    Banc catalogue sur la BC-250 (15,2 Gio utilisables) : `gtt_used max =
+    13 903 Mio` pour les deux, `MemAvailable min` tombée à 28 Mio pour
+    gpt-oss-20b-MXFP4 à 65 536 et 14 Mio pour gemma-4-26B-A4B-it-UD-Q3_K_XL
+    à 131 072. Les contextes sont divisés par deux ; `kv_type: q4_0` et
+    `parallel: 1` restent inchangés.
+    """
+
+    #: id -> (ctx llama-swap attendu, c routeur natif attendu si déclaré)
+    MODELES = {  # noqa: RUF012
+        "gpt-oss-20b-MXFP4": ("32768", "32768"),
+        "gemma-4-26B-A4B-it-UD-Q3_K_XL": ("65536", "65536"),
+    }
+
+    def setUp(self) -> None:
+        self.defauts = _lire_defauts()
+        self.entrees = {str(e["id"]): e for e in _entrees_swap()}
+        self.presets = self.defauts.split("bc250_router_presets:", 1)[1].split(
+            "\nbc250_router_preset_args:", 1
+        )[0]
+
+    def test_ctx_llama_swap_plafonne_avec_kv_et_slot_inchanges(self):
+        for ident, (ctx, _) in self.MODELES.items():
+            self.assertIn(ident, self.entrees, msg=ident)
+            entree = self.entrees[ident]
+            self.assertEqual(str(entree["ctx"]), ctx, msg=ident)
+            self.assertEqual(entree["kv_type"], "q4_0", msg=ident)
+            self.assertEqual(str(entree["parallel"]), "1", msg=ident)
+
+    def test_ctx_routeur_natif_aligne_quand_le_preset_existe(self):
+        # gpt-oss-20b-MXFP4 est le seul des deux déclaré dans le routeur natif.
+        self.assertIn("  gpt-oss-20b-MXFP4:\n", self.presets)
+        for ident, (_, c) in self.MODELES.items():
+            marqueur = f"  {ident}:\n"
+            if marqueur not in self.presets:
+                continue
+            bloc = re.split(r"\n  (?=\S)", self.presets.split(marqueur)[1])[0]
+            lignes = [ligne.strip() for ligne in bloc.splitlines()]
+            self.assertIn(f"c: {c}", lignes, msg=ident)
+            self.assertIn("parallel: 1", lignes, msg=ident)
+            self.assertIn("cache-type-k: q4_0", lignes, msg=ident)
+            self.assertIn("cache-type-v: q4_0", lignes, msg=ident)
+
+
 class CorrectionsDeRevue(unittest.TestCase):
     """Six défauts trouvés à la relecture du rôle (29/10 et 07/12/2026), verrouillés.
 
