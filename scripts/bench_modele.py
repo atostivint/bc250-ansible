@@ -231,11 +231,13 @@ def charge_chunks(path):
 
 
 def concurrent_batch(model, chunks, n, prefix, max_tokens=512):
-    """`n` requêtes simultanées sur un préfixe commun ; débit agrégé mesuré.
+    """Tout le fichier de chunks, par vagues de `n` requêtes simultanées.
 
+    `ThreadPoolExecutor(max_workers=n)` garde `n` requêtes en vol sur la liste
+    ENTIÈRE : la vague suivante part dès qu'un slot se libère, sans temps mort.
     Les timings viennent du serveur (`prompt_ms`, `predicted_per_second`) et le
-    débit agrégé du temps mur du lot : c'est le seul chiffre qui rend compte du
-    continuous batching (un tok/s par requête ne le montre pas).
+    débit agrégé du temps mur du lot complet : c'est le seul chiffre qui rend
+    compte du continuous batching (un tok/s par requête ne le montre pas).
     """
     debut = time.perf_counter()
 
@@ -250,11 +252,13 @@ def concurrent_batch(model, chunks, n, prefix, max_tokens=512):
                 "gen_tok_s": t.get("predicted_per_second")}
 
     with ThreadPoolExecutor(max_workers=n) as pool:
-        requetes = list(pool.map(une, chunks[:n]))
-    duree = time.perf_counter() - debut
+        requetes = list(pool.map(une, chunks))
+    # Une seule durée reportée, utilisée par tous les débits : le rapport
+    # reste auto-cohérent (pas d'écart entre elapsed_s et chunks_per_min).
+    duree = round(time.perf_counter() - debut, 6)
     tokens = sum(r["predicted_n"] or 0 for r in requetes)
     ttfts = [r["prompt_ms"] for r in requetes if r["prompt_ms"] is not None]
-    return {"parallel": n, "chunks": len(requetes), "elapsed_s": round(duree, 4),
+    return {"parallel": n, "chunks": len(requetes), "elapsed_s": duree,
             "total_tokens": tokens,
             "tok_s_total": round(tokens / duree, 1) if duree > 0 else None,
             "chunks_per_min": round(len(requetes) * 60 / duree, 1) if duree > 0 else None,
@@ -273,6 +277,8 @@ def main():
     args = ap.parse_args()
 
     chunks = []
+    if args.concurrent < 1:
+        ap.error("--concurrent doit être >= 1")
     if args.concurrent > 1:
         if not args.chunks_file:
             ap.error("--concurrent > 1 nécessite --chunks-file")

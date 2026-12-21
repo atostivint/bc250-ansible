@@ -261,23 +261,53 @@ class TestConcurrentHindsight(unittest.TestCase):
             with self.assertRaises(ValueError):
                 bench.charge_chunks(chemin)
 
-    def test_debit_agrege_sur_le_temps_mur_du_lot(self):
-        reponses = iter([
-            ({"timings": _timings(100, 1000)}, 0.5),
-            ({"timings": _timings(200, 2000)}, 0.8),
-        ])
+    def test_toutes_les_vagues_et_debit_agrege(self):
+        # 5 chunks avec --concurrent 2 : trois vagues, mais un seul lot mur.
+        ttfts = (100, 200, 300, 400, 500)
+        reponses = iter([({"timings": _timings(t, 1000)}, 0.5) for t in ttfts])
         avec = mock.patch.object(bench, "generate",
                                  side_effect=lambda *a, **k: next(reponses))
         with avec:
-            resultat = bench.concurrent_batch("modele-test", ["a", "b"], 2, [bench.SYSTEM])
+            resultat = bench.concurrent_batch(
+                "modele-test", ["a", "b", "c", "d", "e"], 2, [bench.SYSTEM])
         self.assertEqual(resultat["parallel"], 2)
-        self.assertEqual(resultat["chunks"], 2)
-        self.assertEqual(resultat["total_tokens"], 512)
+        self.assertEqual(resultat["chunks"], 5)
+        self.assertEqual(resultat["total_tokens"], 5 * 256)
         self.assertGreater(resultat["elapsed_s"], 0)
         self.assertGreater(resultat["tok_s_total"], 0)
-        self.assertGreater(resultat["chunks_per_min"], 0)
-        self.assertEqual(resultat["median_ttft_ms"], 150.0)
-        self.assertEqual(len(resultat["requests"]), 2)
+        self.assertAlmostEqual(resultat["chunks_per_min"],
+                               5 * 60 / resultat["elapsed_s"], delta=1.0)
+        self.assertEqual(resultat["median_ttft_ms"], 300.0)
+        self.assertEqual(len(resultat["requests"]), 5)
+
+    def test_pool_map_rec_coit_tous_les_chunks_avec_n_workers(self):
+        vus = []
+
+        class FauxPool:
+            def __init__(self, max_workers):
+                vus.append(("workers", max_workers))
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_exc):
+                return False
+
+            def map(self, fonction, iterable):
+                vus.append(("chunks", list(iterable)))
+                return [fonction(x) for x in iterable]
+
+        reponse = ({"timings": _timings(100, 500)}, 0.2)
+        with (
+            mock.patch.object(bench, "ThreadPoolExecutor", FauxPool),
+            mock.patch.object(bench, "generate", return_value=reponse),
+        ):
+            resultat = bench.concurrent_batch(
+                "modele-test", ["a", "b", "c", "d", "e"], 2, [bench.SYSTEM])
+        self.assertEqual(vus[0], ("workers", 2))
+        self.assertEqual(vus[1], ("chunks", ["a", "b", "c", "d", "e"]))
+        self.assertEqual(resultat["chunks"], 5)
+        self.assertEqual(len(resultat["requests"]), 5)
 
     def test_cli_refuse_les_entrees_invalides_avant_de_reveiller_la_carte(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -286,6 +316,7 @@ class TestConcurrentHindsight(unittest.TestCase):
             un.write_text(json.dumps(["un"]), encoding="utf-8")
             neuf.write_text(json.dumps([str(i) for i in range(9)]), encoding="utf-8")
             cas = (
+                (["bench_modele.py", "m", "--concurrent", "0"], "doit être >= 1"),
                 (["bench_modele.py", "m", "--concurrent", "2"], "--chunks-file"),
                 (["bench_modele.py", "m", "--concurrent", "9",
                   "--chunks-file", str(neuf)], "plafonné"),
@@ -306,7 +337,8 @@ class TestConcurrentHindsight(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             chunks = pathlib.Path(tmp) / "chunks.json"
             rapport = pathlib.Path(tmp) / "rapport.json"
-            chunks.write_text(json.dumps(["premier chunk", "deuxieme chunk"]), encoding="utf-8")
+            chunks.write_text(json.dumps([
+                "premier", "deuxieme", "troisieme", "quatrieme", "cinquieme"]), encoding="utf-8")
 
             def faux_generate(model, messages, max_tokens, **extra):
                 return ({"choices": [{"message": {"content": "Paris."},
@@ -328,7 +360,8 @@ class TestConcurrentHindsight(unittest.TestCase):
                 bench.main()
             donnees = json.loads(rapport.read_text(encoding="utf-8"))
 
-        self.assertEqual(donnees["concurrent"]["chunks"], 2)
+        self.assertEqual(donnees["concurrent"]["chunks"], 5)
+        self.assertEqual(len(donnees["concurrent"]["requests"]), 5)
         self.assertGreater(donnees["concurrent"]["tok_s_total"], 0)
         self.assertGreater(donnees["concurrent"]["chunks_per_min"], 0)
 

@@ -147,7 +147,10 @@ Refaire avec `--parallel 4` (fenêtre de 16 384 tokens par slot) puis
 `-ub 256`, en ne changeant qu'une variable à la fois et le nom du log.
 
 **Débit agrégé** — fournir un fichier JSON de 50–100 chunks Hindsight FR
-**réels** (le script n'invente aucun texte), puis, via la passerelle :
+**réels** (le script n'invente aucun texte). Le script traite TOUT le fichier :
+`--concurrent n` garde `n` requêtes en vol (`ThreadPoolExecutor(max_workers=n)`)
+et la vague suivante part dès qu'un slot se libère ; `concurrent.chunks` compte
+tous les chunks, pas seulement `n`. Puis, via la passerelle :
 
 ```bash
 python3 scripts/bench_modele.py NVIDIA-Nemotron-3.5-Bolt-E4B-UD-Q4_K_XL \
@@ -165,6 +168,11 @@ globalement désactivé (`bc250_slot_save_path: ""`) : le banc du 21/12/2026 ne
 l'a mesuré que sur Qwen3.6 et Muse-Glimmer, pas sur Nemotron. Ne l'activer
 qu'après un banc dédié — c'est un changement coordonné (répertoire + arrêt et
 redémarrage du routeur).
+
+**Non fait / bloqué** : le backup `LFM3-1.7B-Q4_K_M` n'a PAS été évalué sur
+50–100 chunks Hindsight FR réels dans cette passe : carte en lecture seule,
+aucun benchmark GPU autorisé, aucun jeu de chunks réels disponible. À faire
+dans une session de bench dédiée, avec l'accord de l'opérateur.
 
 ## License
 

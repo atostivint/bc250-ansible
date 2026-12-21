@@ -180,6 +180,9 @@ bc250_swap_models:
   # -ub 256/512 ni test --slot-save-path n'a été fait sur ce GGUF. Le banc de
   # référence tournait SANS ngram ni cache-reuse : ne pas en déduire un gain
   # ici. Procédure de mesure : README, « Banc Hindsight / Nemotron ».
+  # NON FAIT / BLOQUÉ : le backup LFM3-1.7B-Q4_K_M n'a PAS été évalué sur
+  # 50–100 chunks Hindsight FR réels (carte en lecture seule, aucun benchmark
+  # GPU autorisé dans cette passe, aucun jeu de chunks réels disponible).
   - id: NVIDIA-Nemotron-3.5-Bolt-E4B-UD-Q4_K_XL
     name: NVIDIA-Nemotron-3.5-Bolt-E4B (Q4_K_XL)
     file: NVIDIA-Nemotron-3.5-Bolt-E4B-UD-Q4_K_XL.gguf
