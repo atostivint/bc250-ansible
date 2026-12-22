@@ -1,0 +1,150 @@
+"""Verrouillage du workflow CI de build llama.cpp patché (ticket #215).
+
+Le build tourne sur GitHub Actions (ubuntu-24.04), pas sur la carte : ces tests
+structurels vérifient le pin amont, l'ordre des patches, les options CMake,
+le layout de l'archive et l'absence de secret en dur. Stdlib uniquement : la CI
+n'installe ni pyyaml ni ansible (cf. tests/_helpers.py).
+"""
+
+from __future__ import annotations
+
+import re
+import unittest
+
+from tests._helpers import RACINE, _lire
+
+WORKFLOW = RACINE / ".github/workflows/build-llama-patched.yml"
+README_PATCHES = RACINE / "roles/bc250_node/files/patches/README.md"
+COMMIT_PINNE = "ca717f3052fc52acb9c0849df901ced6dab34150"
+PATCH_V2 = "bc250-vulkan-opt-v2.patch"
+PATCH_FA = "fa-fix.patch"
+ARCHIVE = "llama-${VERSION}-bin-ubuntu-vulkan-x64.tar.gz"
+
+
+def _blocs_run(texte: str) -> list[str]:
+    """Extraire le corps des `run: |` du workflow (sans dépendance YAML)."""
+    lignes = texte.splitlines()
+    blocs: list[str] = []
+    i = 0
+    while i < len(lignes):
+        m = re.match(r"^(\s*)run: \|[-+]?\s*$", lignes[i])
+        if not m:
+            i += 1
+            continue
+        indent = len(m.group(1))
+        corps: list[str] = []
+        i += 1
+        while i < len(lignes):
+            ligne = lignes[i]
+            if ligne.strip() and len(ligne) - len(ligne.lstrip()) <= indent:
+                break
+            corps.append(ligne)
+            i += 1
+        blocs.append("\n".join(corps))
+    return blocs
+
+
+class WorkflowBuildLlamaPatche(unittest.TestCase):
+    """Structure du workflow `.github/workflows/build-llama-patched.yml`."""
+
+    def setUp(self) -> None:
+        self.assertTrue(WORKFLOW.is_file(), f"{WORKFLOW} absent")
+        self.texte = _lire(WORKFLOW)
+        self.blocs = _blocs_run(self.texte)
+
+    def test_declencher_manuel_avec_input_version(self):
+        self.assertIn("workflow_dispatch:", self.texte)
+        self.assertIn("type: string", self.texte)
+        self.assertIn('default: "patched-ca717f3-v1"', self.texte)
+        self.assertRegex(self.texte, re.compile(r"^\s+version:\s*$", re.MULTILINE))
+        self.assertIn("runs-on: ubuntu-24.04", self.texte)
+        self.assertIn("permissions:", self.texte)
+        self.assertIn("contents: write", self.texte)
+
+    def test_commit_amont_pinned_et_checkout_dedie(self):
+        self.assertIn("repository: ggml-org/llama.cpp", self.texte)
+        self.assertIn(f"ref: {COMMIT_PINNE}", self.texte)
+        self.assertIn("path: llama.cpp", self.texte)
+        self.assertIn("fetch-depth: 1", self.texte)
+        self.assertIn("persist-credentials: false", self.texte)
+        # Les patches viennent du checkout du dépôt courant (avant le second checkout).
+        self.assertIn("actions/checkout@v4", self.texte)
+
+    def test_patches_appliques_dans_l_ordre_v2_puis_fa_fix(self):
+        applications = [
+            ligne.strip()
+            for ligne in self.texte.splitlines()
+            if "git -C llama.cpp apply" in ligne
+        ]
+        self.assertEqual(len(applications), 2, msg=applications)
+        self.assertIn(PATCH_V2, applications[0])
+        self.assertIn(PATCH_FA, applications[1])
+        for ligne in applications:
+            self.assertIn("$GITHUB_WORKSPACE/roles/bc250_node/files/patches/", ligne)
+        # set -e garantit l'échec du job si l'un des deux patches ne s'applique pas.
+        self.assertTrue(all("set -euo pipefail" in bloc for bloc in self.blocs))
+
+    def test_options_cmake_et_cibles_de_build(self):
+        self.assertTrue(self.blocs, "aucun bloc run: | trouvé")
+        configure = next(b for b in self.blocs if "cmake -S llama.cpp" in b)
+        for option in (
+            "-G Ninja",
+            "-DGGML_VULKAN=ON",
+            "-DGGML_NATIVE=OFF",
+            "-DLLAMA_CURL=OFF",
+            "-DLLAMA_BUILD_TESTS=ON",
+            "-DLLAMA_BUILD_EXAMPLES=ON",
+            "-DLLAMA_BUILD_UI=OFF",
+            "-DLLAMA_USE_PREBUILT_UI=OFF",
+        ):
+            self.assertIn(option, configure, msg=option)
+        compilation = next(b for b in self.blocs if "cmake --build llama.cpp/build" in b)
+        for cible in ("llama-server", "llama-cli", "llama-bench", "test-backend-ops"):
+            self.assertIn(cible, compilation, msg=cible)
+        self.assertIn("-j 2", compilation)
+        self.assertIn("glslc --version", self.texte)
+        self.assertIn("cmake --version", self.texte)
+
+    def test_archive_top_level_et_verifications(self):
+        self.assertIn(ARCHIVE, self.texte)
+        self.assertIn("cp -a llama.cpp/build/bin/.", self.texte)
+        self.assertIn("tar -C package -czf", self.texte)
+        self.assertIn('sha256sum "$ARCHIVE" > SHA256SUMS.txt', self.texte)
+        self.assertIn("lib(ggml|llama)", self.texte)
+        self.assertIn("ldd ./llama-server", self.texte)
+        self.assertIn("$GITHUB_STEP_SUMMARY", self.texte)
+        # Le top-level doit être llama-<version>/, attendu par tasks/inference.yml.
+        self.assertIn('DIR="package/llama-${VERSION}"', self.texte)
+        self.assertIn('tar -tzf "$ARCHIVE" | grep -Fx "llama-${VERSION}/$binaire"', self.texte)
+
+    def test_release_par_gh_token_sans_secret_en_dur(self):
+        self.assertIn("GH_TOKEN: ${{ github.token }}", self.texte)
+        self.assertIn("gh release view", self.texte)
+        self.assertIn("gh release upload", self.texte)
+        self.assertIn("--clobber", self.texte)
+        self.assertIn("gh release create", self.texte)
+        self.assertIn("SHA256SUMS.txt", self.texte)
+        self.assertNotIn("secrets.", self.texte)
+        # Toute interpolation ${{ }} doit passer par env:, jamais dans un run:.
+        for bloc in self.blocs:
+            self.assertNotIn("${{", bloc, msg="interpolation non sûre dans un bloc run:")
+
+
+class DocumentationWorkflow(unittest.TestCase):
+    """Le README des patches documente la CI et la procédure de phase 2."""
+
+    def test_readme_decrit_le_workflow_et_la_cible_phase_2(self):
+        readme = _lire(README_PATCHES)
+        for fragment in (
+            "Build CI and release (ticket #215)",
+            "build-llama-patched.yml",
+            "workflow_dispatch",
+            COMMIT_PINNE[:7],
+            "llama-<version>-bin-ubuntu-vulkan-x64.tar.gz",
+            "SHA256SUMS.txt",
+            "bc250_llama_version",
+            "bc250_llama_url",
+            "bc250_llama_sha256",
+            "BLOQUÉ",
+        ):
+            self.assertIn(fragment, readme, msg=fragment)

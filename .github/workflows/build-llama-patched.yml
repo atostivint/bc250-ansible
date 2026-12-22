@@ -1,0 +1,154 @@
+name: Build llama.cpp patché BC-250 (ticket #215)
+
+# Build hors carte : Bazzite n'a ni cmake ni glslc. Le runner GitHub-hosted
+# ubuntu-24.04 produit un tarball au layout attendu par tasks/inference.yml
+# (unarchive dest: bc250_llama_root, creates: bc250_llama_bin_dir/llama-server),
+# avec un top-level llama-<version>/ pour que bc250_llama_bin_dir colle.
+# Aucun secret à configurer : GH_TOKEN utilise github.token (permissions ci-dessous).
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version du binaire patché (tag de release et nom du top-level du tarball)"
+        required: true
+        type: string
+        default: "patched-ca717f3-v1"
+
+permissions:
+  contents: write # création / mise à jour de la Release portant l'asset
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-24.04
+    env:
+      # Passer toutes les interpolations par env:, jamais dans un bloc run:
+      # (évite l'injection de shell via l'input version).
+      VERSION: ${{ inputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      # 1. Le dépôt fournit les deux patches archivés du rôle (ticket #204).
+      - name: Checkout du dépôt bc250-ansible (patches)
+        uses: actions/checkout@v4
+
+      # 2. Pin exact du commit amont validé sur la carte : pas de « main » qui
+      #    ferait dériver le build d'un run à l'autre. fetch-depth: 1 + pas de
+      #    credentials persistés : on ne recolle que l'arbre source.
+      - name: Checkout de llama.cpp au commit pinné
+        uses: actions/checkout@v4
+        with:
+          repository: ggml-org/llama.cpp
+          ref: ca717f3052fc52acb9c0849df901ced6dab34150
+          path: llama.cpp
+          fetch-depth: 1
+          persist-credentials: false
+
+      # 3. Ordre impératif : v2 d'abord, fa-fix ensuite (hunks disjoints sur le
+      #    même blob de ggml-vulkan.cpp ; git apply ajuste le décalage de ligne).
+      #    set -e fait échouer le job si l'un des deux patches ne s'applique pas.
+      - name: Application des patches Vulkan (v2 puis fa-fix)
+        run: |
+          set -euo pipefail
+          git -C llama.cpp apply "$GITHUB_WORKSPACE/roles/bc250_node/files/patches/bc250-vulkan-opt-v2.patch"
+          git -C llama.cpp apply "$GITHUB_WORKSPACE/roles/bc250_node/files/patches/fa-fix.patch"
+
+      # 4. Recette validée sur la carte (cf. roles/bc250_node/files/patches/README.md
+      #    et docs/bc250/model-catalogue.md) : glslc/shaderc pour les shaders
+      #    SPIR-V, Vulkan pour les en-têtes et libvulkan.so.1 à l'exécution.
+      - name: Dépendances de build
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake ninja-build glslc \
+            spirv-headers spirv-tools glslang-tools \
+            libvulkan-dev ca-certificates
+          glslc --version
+          cmake --version
+
+      # 5. GGML_NATIVE=OFF : indispensable, sinon cmake détecte le CPU du
+      #    runner (AVX-512) et le binaire ne tournerait pas sur le BC-250.
+      #    LLAMA_CURL=OFF / pas d'UI : pas de dépendances réseau ni frontend,
+      #    LLAMA_BUILD_TESTS=ON pour test-backend-ops (validation MUL_MAT_ID),
+      #    examples/tools pour llama-server, llama-cli et llama-bench.
+      #    (LLAMA_USE_PREBUILT_UI=OFF et LLAMA_BUILD_UI=OFF existent bien au
+      #    commit ca717f3 ; LLAMA_CURL est déprécié mais accepté à OFF.)
+      - name: Configuration CMake (Vulkan, sans native)
+        run: |
+          set -euo pipefail
+          cmake -S llama.cpp -B llama.cpp/build -G Ninja \
+            -DGGML_VULKAN=ON \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DGGML_NATIVE=OFF \
+            -DLLAMA_CURL=OFF \
+            -DLLAMA_BUILD_TESTS=ON \
+            -DLLAMA_BUILD_EXAMPLES=ON \
+            -DLLAMA_BUILD_UI=OFF \
+            -DLLAMA_USE_PREBUILT_UI=OFF
+
+      # 6. -j 2 : plafonner la mémoire du runner (le build des shaders Shaderc
+      #    et les compilations C++ sont gourmands).
+      - name: Compilation des cibles nécessaires
+        run: |
+          set -euo pipefail
+          cmake --build llama.cpp/build --target llama-server llama-cli llama-bench test-backend-ops -j 2
+
+      # 7. Layout : tout build/bin (binaires + libggml*.so / libllama*.so) sous
+      #    llama-<version>/, exactement comme les tarballs amont. cp -a conserve
+      #    les bits d'exécution. ldd sert de diagnostic : aucune dépendance
+      #    hors bibliothèques système (libvulkan.so.1 incluse) ou du paquet.
+      - name: Packaging et vérification de l'archive
+        run: |
+          set -euo pipefail
+          ARCHIVE="llama-${VERSION}-bin-ubuntu-vulkan-x64.tar.gz"
+          DIR="package/llama-${VERSION}"
+          rm -rf package
+          mkdir -p "$DIR"
+          cp -a llama.cpp/build/bin/. "$DIR/"
+          tar -C package -czf "$ARCHIVE" "llama-${VERSION}"
+          sha256sum "$ARCHIVE" > SHA256SUMS.txt
+
+          echo "--- Contenu de l'archive ---"
+          tar -tzf "$ARCHIVE"
+          for binaire in llama-server llama-cli llama-bench test-backend-ops; do
+            test -x "$DIR/$binaire"
+            tar -tzf "$ARCHIVE" | grep -Fx "llama-${VERSION}/$binaire"
+          done
+          tar -tzf "$ARCHIVE" | grep -E "llama-${VERSION}/lib(ggml|llama).*\.so" > /dev/null
+          echo "--- ldd de llama-server ---"
+          ldd_out="$(cd "$DIR" && ldd ./llama-server)"
+          printf '%s\n' "$ldd_out"
+          if printf '%s\n' "$ldd_out" | grep -q "not found"; then
+            echo "::error::ldd signale une bibliothèque manquante" >&2
+            exit 1
+          fi
+          pkg_abs="$(pwd)/$DIR"
+          printf '%s\n' "$ldd_out" | awk -v pkg="$pkg_abs" '
+            /=>/ {
+              path = $3
+              if (path !~ /^\/(usr\/)?lib\// && index(path, pkg) != 1) {
+                print "::error::dépendance hors système : " path > "/dev/stderr"
+                exit 1
+              }
+            }'
+
+      # 8. Release taguée $VERSION : réutilisable (--clobber) si un premier run
+      #    a déjà créé le tag, pour republier sans supprimer la release.
+      - name: Publication de la release et du SHA256
+        run: |
+          set -euo pipefail
+          ARCHIVE="llama-${VERSION}-bin-ubuntu-vulkan-x64.tar.gz"
+          NOTES="llama.cpp ca717f3052fc52acb9c0849df901ced6dab34150 + bc250-vulkan-opt-v2.patch + fa-fix.patch, GGML_VULKAN=ON, GGML_NATIVE=OFF (ubuntu-24.04)."
+          if gh release view "$VERSION" >/dev/null 2>&1; then
+            gh release upload "$VERSION" "$ARCHIVE" SHA256SUMS.txt --clobber
+          else
+            gh release create "$VERSION" "$ARCHIVE" SHA256SUMS.txt \
+              --title "llama.cpp patché BC-250 — ${VERSION}" \
+              --notes "$NOTES"
+          fi
+          {
+            echo "## Build llama.cpp patché — ${VERSION}"
+            echo ""
+            echo "Asset : \`$ARCHIVE\`"
+            echo "SHA256 : \`$(cat SHA256SUMS.txt)\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+          cat SHA256SUMS.txt
