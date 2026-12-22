@@ -449,14 +449,14 @@ class GenerationImagesZImageTurbo(unittest.TestCase):
 
 
 class InklingEtArchitecturesExotiques(unittest.TestCase):
-    """Inkling 2 Mini et architectures exotiques, binaire b12977 (Qwen4 inclus)."""
+    """Inkling 2 Mini et architectures exotiques, binaire patché ca717f3 (Qwen4 inclus)."""
 
     def setUp(self) -> None:
         self.defauts = _lire_defauts()
         self.swap = _lire(ROLE / "templates/llama-swap.yaml.j2")
 
     def test_inkling_quant_conserve_et_cache_prompt_amont(self):
-        self.assertIn('bc250_llama_version: "b12977"', self.defauts)
+        self.assertIn('bc250_llama_version: "patched-ca717f3-v1"', self.defauts)
         entrees = {e["id"]: e for e in _entrees_swap()}
         alias = "Inkling-2-Mini-UD-IQ2_XXS"
         self.assertIn(alias, entrees)
@@ -645,9 +645,9 @@ class Qwen4Promotion32k(unittest.TestCase):
         self.swap = _lire(ROLE / "templates/llama-swap.yaml.j2")
 
     def test_binaire_avec_tokenizer_qwen4(self):
-        self.assertIn('bc250_llama_version: "b12977"', self.defauts)
+        self.assertIn('bc250_llama_version: "patched-ca717f3-v1"', self.defauts)
         self.assertIn(
-            'bc250_llama_sha256: "0c594d3959fc30b3bec61f7a6a488552bc78d97f3793ebd9e96400a4c168381a"',
+            'bc250_llama_sha256: "50ddd7525e66f2bff479ab3650b9f9448e8cf95f6fe87bc83594ad47359b353c"',
             self.defauts,
         )
 
@@ -846,7 +846,8 @@ class TASK028Qwen4BenchUb512(unittest.TestCase):
     régression (52,5 / 43,3 tok/s decode) : le GGUF porte pourtant une tête
     nextn, mais le coût du brouillon dépasse le gain sur gfx1013/Vulkan.
     b13000 et b13077 (testés live, sha256 vérifié) : aucun gain significatif,
-    `bc250_llama_version` reste à b12977. `--slot-save-path` : sauvegarde OK
+    `bc250_llama_version` était resté à b12977 à l'époque de ce banc (le pin
+    courant est `patched-ca717f3-v1`). `--slot-save-path` : sauvegarde OK
     (162 Mo en 70 ms) mais pas de restauration mesurée au cold start →
     `bc250_slot_save_path` reste vide.
     """

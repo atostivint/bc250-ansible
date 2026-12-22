@@ -13,25 +13,21 @@
 # artefact qui ne correspond pas au condensat, plutôt que d'installer un binaire
 # arbitraire en root sur une machine qui n'a pas de Secure Boot.
 
-# ── llama.cpp (backend Vulkan/RADV — seul backend viable sur gfx1013) ────────
-# Asset officiel ggml-org : llama-<tag>-bin-ubuntu-vulkan-x64.tar.gz
-# b12020 (2026-10-31) ne contient pas src/models/inkling2.cpp : Inkling 2 Mini
-# (arch `inkling2`, annoncée le 20/11/2026) est listée puis échoue à la requête.
-# b12576 (2026-11-20 14:24 UTC) contient le support ajouté le 14/11 et les
-# correctifs d'attention du 19/11 et de scales du 20/11. b11960 est écarté : en
-# mode routeur, son proxy échoue (HTTP 500 « Could not establish connection »)
-# même quand le domaine SELinux du service est correct.
-# Pour monter de version : changer les deux lignes (tag + sha256) ensemble.
-# b12977 (2026-12-04) ajoute le tokenizer Qwen4 : b12931 connaissait l'arch
-# `qwen4exp` mais refusait le GGUF avec `unknown pre-tokenizer type: 'qwen4'`.
-# Banc du 04/12 valide sur ce tag : Qwen4-35B-A3B-UD-IQ1_S à 32k, médiane
-# 56,0 tok/s sur 3×256 jetons et prefill 354 tok/s à 7,7k.
-# Ticket #204 : les correctifs Vulkan MoE v2 (llama.cpp ca717f3) sont
-# seulement ARCHIVÉS dans roles/bc250_node/files/patches/ — le build du
-# binaire patché n'est pas automatisé, donc le tag et le SHA256 restent ceux
-# du tarball amont b12977 (voir files/patches/README.md).
-bc250_llama_version: "b12977"
-bc250_llama_sha256: "0c594d3959fc30b3bec61f7a6a488552bc78d97f3793ebd9e96400a4c168381a"
+# ── llama.cpp patché (backend Vulkan/RADV — seul backend viable sur gfx1013) ─
+# Release GitHub du dépôt, publiée le 22/12/2026 par le workflow
+# `.github/workflows/build-llama-patched.yml` (run 51163015822) : llama.cpp
+# ca717f3 + bc250-vulkan-opt-v2.patch + fa-fix.patch, compilé avec
+# -DGGML_VULKAN=ON -DGGML_NATIVE=OFF (et RPATH relatif `$ORIGIN`).
+# Asset `llama-patched-ca717f3-v1-bin-ubuntu-vulkan-x64.tar.gz`,
+# 15 546 311 octets, SHA256 réel relevé sur la release (voir
+# roles/bc250_node/files/patches/README.md).
+# Historique : le pin amont ggml-org était b12977 (2026-12-04, tokenizer Qwen4),
+# quand les correctifs Vulkan MoE v2 n'étaient qu'archivés dans files/patches/.
+# Pour monter de version : changer version, url et sha256 ensemble après un run
+# réussi du workflow et le relevé du SHA256 de l'asset publié.
+bc250_llama_version: "patched-ca717f3-v1"
+bc250_llama_url: "https://github.com/atostivint/bc250-ansible/releases/download/{{ bc250_llama_version }}/llama-{{ bc250_llama_version }}-bin-ubuntu-vulkan-x64.tar.gz"
+bc250_llama_sha256: "50ddd7525e66f2bff479ab3650b9f9448e8cf95f6fe87bc83594ad47359b353c"
 
 # ── bc250_memcfg (split RAM/VRAM, écrit dans le CMOS, BIOS stock accepté) ────
 bc250_memcfg_version: "v0.1"

@@ -3,10 +3,9 @@
 # ROCm fonctionne sur gfx1013 avec un noyau patché mais reste plus compliqué et
 # plus lent ; vLLM n'existe pas pour cette puce. Vulkan/RADV est le seul chemin.
 
-- name: Archive llama.cpp épinglée (backend Vulkan)
+- name: Archive du build llama.cpp patché épinglée (backend Vulkan)
   ansible.builtin.get_url:
-    url: >-
-      https://github.com/ggml-org/llama.cpp/releases/download/{{ bc250_llama_version }}/llama-{{ bc250_llama_version }}-bin-ubuntu-vulkan-x64.tar.gz
+    url: "{{ bc250_llama_url }}"
     dest: "{{ bc250_downloads_dir }}/llama-{{ bc250_llama_version }}-bin-ubuntu-vulkan-x64.tar.gz"
     tmp_dest: "{{ bc250_downloads_dir }}"
     checksum: "sha256:{{ bc250_llama_sha256 }}"

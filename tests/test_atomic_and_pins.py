@@ -88,11 +88,26 @@ class ApprovisionnementEpingle(unittest.TestCase):
 
     def test_url_de_llama_cpp_porte_la_version_epinglee(self):
         defauts = _lire_defauts()
-        self.assertRegex(defauts, r'bc250_llama_version:\s*"b[0-9]+"')
-        self.assertRegex(defauts, r'bc250_llama_sha256:\s*"[0-9a-f]{64}"')
-        # L'URL doit se construire À PARTIR de la variable, jamais d'un « latest »
-        # qui ferait changer le binaire sous les pieds d'un run à l'autre.
-        self.assertIn("{{ bc250_llama_version }}", self.texte)
+        version = re.search(r'^bc250_llama_version:\s*"([A-Za-z0-9][A-Za-z0-9._-]*)"', defauts, re.MULTILINE)
+        self.assertIsNotNone(version, "bc250_llama_version absent ou format invalide")
+        self.assertIsNotNone(
+            re.search(r'^bc250_llama_sha256:\s*"[0-9a-f]{64}"$', defauts, re.MULTILINE),
+            "bc250_llama_sha256 absent ou incomplet",
+        )
+        url = re.search(r'^bc250_llama_url:\s*"([^"]+)"', defauts, re.MULTILINE)
+        self.assertIsNotNone(url, "bc250_llama_url absent des defaults")
+        self.assertIn("{{ bc250_llama_version }}", url.group(1))
+        # Le rendu doit être l'URL réelle de la release publiée (run 51163015822).
+        rendue = url.group(1).replace("{{ bc250_llama_version }}", version.group(1))
+        self.assertEqual(
+            rendue,
+            "https://github.com/atostivint/bc250-ansible/releases/download/"
+            "patched-ca717f3-v1/llama-patched-ca717f3-v1-bin-ubuntu-vulkan-x64.tar.gz",
+        )
+        # tasks/inference.yml consomme la variable, jamais l'URL amont codée en dur.
+        inference = _lire(ROLE / "tasks/inference.yml")
+        self.assertIn('url: "{{ bc250_llama_url }}"', inference)
+        self.assertNotIn("ggml-org/llama.cpp/releases", self.texte)
         self.assertNotIn("/releases/latest/download/", self.texte)
 
 
@@ -189,11 +204,12 @@ class LeconsDeLaCarte(unittest.TestCase):
 class PatchVulkanMoEArchive(unittest.TestCase):
     """Ticket #204 — correctifs Vulkan MoE v2 archivés, octet pour octet.
 
-    Le binaire patché n'est pas encore construit ni déployé par le rôle
-    (build hors carte, lot B BLOQUÉ) : seuls les deux patches sont versionnés
-    dans `roles/bc250_node/files/patches/`, avec leur SHA256, leur taille et
-    le commit amont de base annoncé par le ticket (`ca717f3`). Aucune tâche
-    ne les copie : le binaire du chat reste le tarball amont `b12977`.
+    Les deux patches sont archivés dans `roles/bc250_node/files/patches/`,
+    avec leur SHA256, leur taille et le commit amont de base annoncé par le
+    ticket (`ca717f3`). Le workflow CI `build-llama-patched.yml` les applique
+    hors carte pour produire la release `patched-ca717f3-v1` ; aucune tâche
+    Ansible ne les copie ni ne les applique. Le déploiement et la validation
+    sur la carte restent à faire (BLOQUÉ carte).
     """
 
     PATCHES = ROLE / "files/patches"
@@ -250,18 +266,23 @@ class PatchVulkanMoEArchive(unittest.TestCase):
             "12c8818f133dcd690db054bcac826dcbc83264684264552575c2ded3d5429a2a",
             "EN PLUS",
             "BLOQUÉ",
+            "patched-ca717f3-v1",
+            "51163015822",
+            "15 546 311",
+            "50ddd7525e66f2bff479ab3650b9f9448e8cf95f6fe87bc83594ad47359b353c",
+            "build-llama-patched.yml",
         ):
             self.assertIn(fragment, readme, msg=fragment)
-        # Aucun patch n'est encore copié/déployé par le rôle, et le binaire du
-        # chat reste le tarball amont précompilé b12977 (pas de version ni de
-        # SHA256 inventés pour un binaire patché inexistant).
+        # Aucun patch n'est copié/appliqué par le rôle : le build CI le fait
+        # hors carte, et le rôle consomme l'asset publié via ses pins réels.
         taches = "\n".join(_fichiers_taches().values())
         self.assertNotIn("files/patches", taches)
         self.assertNotIn("bc250-vulkan-opt-v2", taches)
         self.assertNotIn("fa-fix.patch", taches)
         defauts = _lire_defauts()
-        self.assertIn('bc250_llama_version: "b12977"', defauts)
+        self.assertIn('bc250_llama_version: "patched-ca717f3-v1"', defauts)
         self.assertIn(
-            'bc250_llama_sha256: "0c594d3959fc30b3bec61f7a6a488552bc78d97f3793ebd9e96400a4c168381a"',
+            'bc250_llama_sha256: "50ddd7525e66f2bff479ab3650b9f9448e8cf95f6fe87bc83594ad47359b353c"',
             defauts,
         )
+        self.assertIn("bc250_llama_url:", defauts)

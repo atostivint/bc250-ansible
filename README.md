@@ -145,7 +145,7 @@ l'opérateur, hors llama-swap, sur un port libre :
 ```bash
 ssh bc250
 env GGML_VK_PERF_LOGGER=1 \
-  /usr/local/lib/bc250/llama.cpp/llama-b12977/llama-server \
+  /usr/local/lib/bc250/llama.cpp/llama-patched-ca717f3-v1/llama-server \
   --model /var/lib/bc250/models/NVIDIA-Nemotron-3.5-Bolt-E4B-UD-Q4_K_XL.gguf \
   --host 127.0.0.1 --port 18081 --ctx-size 65536 --parallel 2 \
   --cache-type-k q8_0 --cache-type-v q4_0 --ubatch-size 512 \
