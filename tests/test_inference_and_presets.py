@@ -1158,6 +1158,17 @@ class ChampsSwapAvances(unittest.TestCase):
         "Qwen3VL-8B-Instruct-Q4_K_M",
         "Devstral-Small-2-24B-Instruct-2512-UD-IQ3_XXS",
     )
+    #: Ticket #216 : GLM, gemma et les deux Qwen3.6 n'ont plus aucun spec_type
+    #: ni spec_ngram actif ; seuls Muse, Qwen3VL et Devstral en portent un.
+    AVEC_SPEC_TYPE = (
+        ID,
+        "Qwen3VL-8B-Instruct-Q4_K_M",
+        "Devstral-Small-2-24B-Instruct-2512-UD-IQ3_XXS",
+    )
+    AVEC_NGRAM_MOD_SIMPLE = (
+        "Qwen3VL-8B-Instruct-Q4_K_M",
+        "Devstral-Small-2-24B-Instruct-2512-UD-IQ3_XXS",
+    )
 
     def setUp(self) -> None:
         self.boucle = _boucle_swap()
@@ -1213,20 +1224,16 @@ class ChampsSwapAvances(unittest.TestCase):
             self.boucle,
         )
         avec_spec_type = [i for i, e in self.entrees.items() if "spec_type" in e]
-        self.assertEqual(avec_spec_type, list(self.AVEC_BATCH))
+        self.assertEqual(avec_spec_type, list(self.AVEC_SPEC_TYPE))
         # Ticket #204 : Muse passe de ngram-simple à ngram-mod (16/4 en extra_args).
         self.assertEqual(self.entrees[self.ID]["spec_type"], "ngram-mod")
-        for ident in (
-            "GLM-4.7-Flash-UD-IQ3_XXS",
-            "Qwen3VL-8B-Instruct-Q4_K_M",
-            "Devstral-Small-2-24B-Instruct-2512-UD-IQ3_XXS",
-        ):
+        for ident in self.AVEC_NGRAM_MOD_SIMPLE:
             self.assertEqual(
                 self.entrees[ident]["spec_type"], "ngram-mod,ngram-simple", msg=ident
             )
-        # `spec_ngram: true` reste posé sur ces entrées : la variante prime
-        # sur la valeur historique, une seule ligne `--spec-type` est rendue.
-        for ident in self.AVEC_BATCH:
+        # `spec_ngram` reste actif sur les entrées à spec_type : la variante
+        # prime sur la valeur historique, une seule ligne `--spec-type` est rendue.
+        for ident in self.AVEC_SPEC_TYPE:
             self.assertTrue(_actif(self.entrees[ident], "spec_ngram", defaut=False), msg=ident)
 
 
@@ -1360,6 +1367,13 @@ SANS_NGRAM = frozenset(
         # 16/12/2026 : Loyal 6GB, acceptation ngram ~0,11-0,18 ; la 2e passe
         # est tombée à 7,0 tok/s contre 11,35 stables sans drafter.
         "Loyal-6GB",
+        # 21/12/2026, ticket #216 (Chantier 2) : `--spec-type ngram-mod` (16/4)
+        # est négatif sur ces quatre entrées (-0,7 % à -6,1 % selon le modèle),
+        # alors qu'il apporte +61,5 % en code sur Muse : désactivation ciblée.
+        "Qwen3.6-35B-A3B-UD-IQ2_XXS",
+        "Qwen3.6-35B-A3B-Distill-LoRA",
+        "gemma-4-26B-A4B-it-UD-Q3_K_XL",
+        "GLM-4.7-Flash-UD-IQ3_XXS",
     }
 )
 
@@ -1824,6 +1838,12 @@ class Lot3GlmQwen3VlDevstral(unittest.TestCase):
         "Qwen3VL-8B-Instruct-Q4_K_M": ("65536", "mmproj-Qwen3VL-8B-Instruct-Q8_0.gguf", "q8_0_q4_0"),
         "Devstral-Small-2-24B-Instruct-2512-UD-IQ3_XXS": ("32768", None, "q8_0_q4_0"),
     }
+    #: Ticket #216 : GLM n-gram désactivé sur mesure Chantier 2 ; Qwen3VL et
+    #: Devstral conservent `ngram-mod,ngram-simple`.
+    AVEC_NGRAM = (
+        "Qwen3VL-8B-Instruct-Q4_K_M",
+        "Devstral-Small-2-24B-Instruct-2512-UD-IQ3_XXS",
+    )
 
     def setUp(self) -> None:
         self.defauts = _lire_defauts()
@@ -1871,8 +1891,12 @@ class Lot3GlmQwen3VlDevstral(unittest.TestCase):
             self.assertEqual(str(e["parallel"]), "1", msg=ident)
             self.assertEqual(str(e["ubatch"]), "384", msg=ident)
             self.assertEqual(str(e["batch"]), "4096", msg=ident)
-            self.assertEqual(e["spec_type"], "ngram-mod,ngram-simple", msg=ident)
-            self.assertTrue(_actif(e, "spec_ngram", defaut=False), msg=ident)
+            if ident in self.AVEC_NGRAM:
+                self.assertEqual(e["spec_type"], "ngram-mod,ngram-simple", msg=ident)
+                self.assertTrue(_actif(e, "spec_ngram", defaut=False), msg=ident)
+            else:
+                self.assertNotIn("spec_type", e, msg=ident)
+                self.assertFalse(_actif(e, "spec_ngram", defaut=False), msg=ident)
             if mmproj is None:
                 self.assertNotIn("mmproj", e, msg=ident)
             else:
@@ -2023,7 +2047,9 @@ class ReglagesTicket204(unittest.TestCase):
             self.assertEqual(e["kv_type_k"], "q8_0", msg=ident)
             self.assertEqual(e["kv_type_v"], "q4_0", msg=ident)
             self.assertNotIn("kv_type", e, msg=ident)
-            self.assertTrue(_actif(e, "spec_ngram", defaut=False), msg=ident)
+            # Ticket #216 : ngram désactivé sur mesure Chantier 2 (-0,6 à -0,9 %).
+            self.assertNotIn("spec_type", e, msg=ident)
+            self.assertFalse(_actif(e, "spec_ngram", defaut=False), msg=ident)
 
     def test_qwen36_presets_routeur_natif_alignes(self):
         for ident in self.QWEN36:
@@ -2123,3 +2149,84 @@ class ReglagesTicket206(unittest.TestCase):
         for attendu in ("c: 65536", "parallel: 2",
                         "cache-type-k: q8_0", "cache-type-v: q4_0"):
             self.assertIn(attendu, lignes, msg=attendu)
+
+
+class ReglagesTicket216NgramOff(unittest.TestCase):
+    """Ticket #216 — ngram désactivé sur les modèles où Chantier 2 le mesure négatif.
+
+    Banc du 21/12/2026 avec `--spec-type ngram-mod` (16/4) : +61,5 % en code
+    sur Muse-Glimmer-1.5 (conservé), mais -0,7 % à -1,7 % sur gemma-4-26B,
+    -0,6 % à -0,9 % sur Qwen3.6-35B-A3B et -0,7 % à -6,1 % sur GLM-4.7-Flash.
+    La désactivation est PAR MODÈLE : la garde globale et les autres modèles
+    n-gram restent inchangés.
+    """
+
+    MUSE = "Muse-Glimmer-1.5-30B-12.4G-DMix-IQ3_M"
+    CIBLES = (
+        "Qwen3.6-35B-A3B-UD-IQ2_XXS",
+        "Qwen3.6-35B-A3B-Distill-LoRA",
+        "gemma-4-26B-A4B-it-UD-Q3_K_XL",
+        "GLM-4.7-Flash-UD-IQ3_XXS",
+    )
+    AVEC_NGRAM_MOD = (MUSE,)
+    AVEC_SPEC_TYPE = ChampsSwapAvances.AVEC_SPEC_TYPE
+
+    def setUp(self) -> None:
+        self.defauts = _lire_defauts()
+        self.boucle = _boucle_swap()
+        self.entrees = {str(e["id"]): e for e in _entrees_swap()}
+
+    def test_ngram_desactive_sur_les_quatre_modeles_chantier2(self):
+        for ident in self.CIBLES:
+            e = self.entrees[ident]
+            self.assertNotIn("spec_type", e, msg=ident)
+            self.assertFalse(_actif(e, "spec_ngram", defaut=False), msg=ident)
+            for arg in e.get("extra_args", []):
+                self.assertNotIn("--spec-type", str(arg), msg=ident)
+                self.assertNotIn("--spec-ngram", str(arg), msg=ident)
+
+    def test_seul_muse_porte_ngram_mod_16_4(self):
+        avec_ngram_mod = [
+            i for i, e in self.entrees.items() if str(e.get("spec_type", "")) == "ngram-mod"
+        ]
+        self.assertEqual(avec_ngram_mod, list(self.AVEC_NGRAM_MOD))
+        avec_spec_type = [i for i, e in self.entrees.items() if "spec_type" in e]
+        self.assertEqual(avec_spec_type, list(self.AVEC_SPEC_TYPE))
+        muse = self.entrees[self.MUSE]
+        self.assertEqual(muse["spec_type"], "ngram-mod")
+        self.assertTrue(_actif(muse, "spec_ngram", defaut=False))
+        self.assertEqual(
+            muse["extra_args"],
+            ["--spec-ngram-mod-n-max 16", "--spec-ngram-mod-n-min 4"],
+        )
+        # La garde globale reste activée : seules les 4 entrées ci-dessus sont
+        # désactivées, pas le décodage spéculatif du reste du catalogue.
+        self.assertRegex(self.defauts, r"bc250_spec_ngram_enabled:\s*true\b")
+
+    def test_gabarit_ne_rend_aucun_flag_si_spec_ngram_absent_ou_faux(self):
+        self.assertIn(
+            "{% if m.spec_type is defined and bc250_spec_ngram_enabled | bool %}"
+            " --spec-type {{ m.spec_type }}{% else %}"
+            "{% if m.spec_ngram | default(false) | bool and "
+            "bc250_spec_ngram_enabled | bool %} --spec-type ngram-mod"
+            "{% endif %}{% endif %}",
+            self.boucle,
+        )
+        # Avec bc250_spec_ngram_enabled=true, la garde ne rend `--spec-type`
+        # que si `spec_type` est défini ou `spec_ngram` est vrai (défaut false).
+        for ident in self.CIBLES:
+            e = self.entrees[ident]
+            rendu = (
+                f" --spec-type {e['spec_type']}"
+                if "spec_type" in e
+                else (
+                    " --spec-type ngram-mod"
+                    if _actif(e, "spec_ngram", defaut=False)
+                    else ""
+                )
+            )
+            self.assertEqual(rendu, "", msg=ident)
+        self.assertEqual(
+            " --spec-type " + str(self.entrees[self.MUSE]["spec_type"]),
+            " --spec-type ngram-mod",
+        )
