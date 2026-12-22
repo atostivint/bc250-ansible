@@ -337,6 +337,8 @@ class AuthentificationDesAppelsAdmin(unittest.TestCase):
             self.assertIn('headers: "{{ bc250_admin_headers }}"', bloc, nom)
             # -vvv / ANSIBLE_VERBOSITY=3 journaliserait la clé sans no_log.
             self.assertIn("no_log: true", bloc, nom)
+        # Exactement 3 : les uri /admin/* ; jamais le garde-fou.
+        self.assertEqual(self.texte.count("no_log: true"), 3)
         # L'en-tête est construit depuis la clé résolue, jamais en dur.
         self.assertIn(
             "'Authorization': 'Bearer ' ~ bc250_gateway_admin_key_resolved",
@@ -365,7 +367,10 @@ class AuthentificationDesAppelsAdmin(unittest.TestCase):
             self.assertIn(indice, garde)
         self.assertIn("bc250_keep_awake | default(true) | bool", garde)
         self.assertIn("tags: [always]", garde)
-        self.assertIn("no_log: true", garde)
+        self.assertIn("fail_msg: >-", garde)
+        # Aucun secret dans ce garde-fou : no_log censurerait result['msg']
+        # et masquerait le fail_msg explicite. Lui seul ne doit pas l'avoir.
+        self.assertNotIn("no_log:", garde)
         # La carte dort encore : le garde-fou ne peut pas attendre SSH.
         self.assertIn("delegate_to: localhost", garde)
         # Il précède les appels admin.

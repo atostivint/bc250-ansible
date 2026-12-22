@@ -76,8 +76,8 @@
         success_msg: "Clé admin passerelle disponible"
       delegate_to: localhost
       become: false
-      # -vvv / ANSIBLE_VERBOSITY=3 journalise les expressions et valeurs.
-      no_log: true
+      # Pas de no_log ici : Ansible censurerait result['msg'] et le fail_msg
+      # explicite ne serait jamais affiché. Les uri /admin/*, eux, le gardent.
       when: bc250_keep_awake | default(true) | bool
       tags: [always]
 
