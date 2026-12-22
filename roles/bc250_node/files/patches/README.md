@@ -112,19 +112,26 @@ le binaire patché **hors de la carte** sur un runner GitHub-hosted
   `git -C llama.cpp apply` ; le job échoue si l'un des deux échoue.
 - **Options critiques** : `-DGGML_VULKAN=ON`, **`-DGGML_NATIVE=OFF`** (sinon le
   runner compilerait pour son propre CPU AVX-512, incompatible avec le BC-250),
-  `-DLLAMA_CURL=OFF`, `-DLLAMA_BUILD_TESTS=ON`, pas d'UI ; build `-j 2` pour
-  limiter la mémoire. Cibles : `llama-server`, `llama-cli`, `llama-bench`,
-  `test-backend-ops`.
+  **`-DCMAKE_INSTALL_RPATH='$ORIGIN'`** et **`-DCMAKE_BUILD_WITH_INSTALL_RPATH=ON`**
+  (RPATH relatif à l'emplacement du binaire : sans ces deux options, CMake écrit
+  un RPATH absolu vers l'arbre du runner et les `.so` livrés ne sont pas trouvés
+  sur la carte — `$ORIGIN` doit rester littéral), `-DLLAMA_BUILD_TESTS=ON`, pas
+  d'UI ; build `-j 2` pour limiter la mémoire. Cibles : `llama-server`,
+  `llama-cli`, `llama-bench`, `test-backend-ops`. `-DLLAMA_CURL=OFF` est
+  conservé par courtoisie mais est un no-op déprécié à `ca717f3`, pas une
+  option critique.
 - **Asset attendu** : `llama-<version>-bin-ubuntu-vulkan-x64.tar.gz`, contenant
   un seul répertoire racine `llama-<version>/` avec tout `build/bin/`
   (binaires + `libggml*.so` / `libllama*.so`, permissions conservées par
   `cp -a`). Ce layout est celui que `tasks/inference.yml` déballe avec
   `unarchive dest: bc250_llama_root` et `creates: bc250_llama_bin_dir/llama-server`.
-- **Vérifications du job** : présence et exécutabilité des quatre binaires et
-  des `.so` dans l'archive, `ldd llama-server` (aucune dépendance hors système,
-  `libvulkan.so.1` incluse, ou du paquet), puis publication sur la release
-  taguée `$VERSION` (`gh release view` + `gh release upload --clobber` si elle
-  existe, sinon `gh release create`).
+- **Vérifications du job** : validation de `$VERSION` (regex
+  `^[A-Za-z0-9][A-Za-z0-9._-]*$`), présence et exécutabilité des quatre binaires
+  et des `.so` dans l'archive, `ldd llama-server` (aucune dépendance hors
+  système, `libvulkan.so.1` incluse, ou du paquet), puis publication idempotente
+  sur la release taguée `$VERSION` : `gh release upload --clobber` si la release
+  existe, `gh release create --verify-tag` si seul le tag distant existe
+  (vérifié via `gh api`), sinon `gh release create` normal.
 - **SHA256** : écrit dans `SHA256SUMS.txt` **et** affiché dans le step summary
   du run GitHub Actions. Le récupérer tel quel après un run réussi ; ne jamais
   inventer de condensat ni d'URL avant ce run.
@@ -142,6 +149,7 @@ Puis adapter les tests d'épinglage (`tests/test_atomic_and_pins.py`) et valider
 sur la carte (apply idempotent, smoke test `llama-swap`, parité
 `test-backend-ops`). Jusqu'à cette phase 2, l'état « BLOQUÉ » décrit plus haut
 reste d'actualité : aucun binaire patché n'est encore publié ni déployé.
+
 ## Comment les appliquer (recette de build, hors rôle)
 
 Côté build, sur une copie de llama.cpp au commit `ca717f3` :

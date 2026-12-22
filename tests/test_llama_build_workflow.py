@@ -91,6 +91,8 @@ class WorkflowBuildLlamaPatche(unittest.TestCase):
             "-G Ninja",
             "-DGGML_VULKAN=ON",
             "-DGGML_NATIVE=OFF",
+            "-DCMAKE_INSTALL_RPATH='$ORIGIN'",
+            "-DCMAKE_BUILD_WITH_INSTALL_RPATH=ON",
             "-DLLAMA_CURL=OFF",
             "-DLLAMA_BUILD_TESTS=ON",
             "-DLLAMA_BUILD_EXAMPLES=ON",
@@ -117,17 +119,36 @@ class WorkflowBuildLlamaPatche(unittest.TestCase):
         self.assertIn('DIR="package/llama-${VERSION}"', self.texte)
         self.assertIn('tar -tzf "$ARCHIVE" | grep -Fx "llama-${VERSION}/$binaire"', self.texte)
 
+    def test_validation_de_version_avant_tout_build(self):
+        validation = next(b for b in self.blocs if "VERSION" in b and "=~" in b)
+        self.assertIn(r"^[A-Za-z0-9][A-Za-z0-9._-]*$", validation)
+        self.assertIn("::error::", validation)
+        self.assertIn("exit 1", validation)
+        # Le garde-fou est le premier step du job.
+        self.assertIn("Validation de l'input version", self.texte)
+        self.assertLess(
+            self.texte.index("Validation de l'input version"),
+            self.texte.index("Checkout du dépôt bc250-ansible"),
+        )
+
     def test_release_par_gh_token_sans_secret_en_dur(self):
         self.assertIn("GH_TOKEN: ${{ github.token }}", self.texte)
         self.assertIn("gh release view", self.texte)
         self.assertIn("gh release upload", self.texte)
         self.assertIn("--clobber", self.texte)
         self.assertIn("gh release create", self.texte)
+        self.assertIn("gh api --silent", self.texte)
+        self.assertIn('repos/${GITHUB_REPOSITORY}/git/ref/tags/${VERSION}', self.texte)
+        self.assertIn("--verify-tag", self.texte)
+        publication = next(b for b in self.blocs if "gh release create" in b)
+        self.assertEqual(publication.count("gh release create"), 2, msg=publication)
+        self.assertEqual(publication.count("--verify-tag"), 1, msg=publication)
         self.assertIn("SHA256SUMS.txt", self.texte)
         self.assertNotIn("secrets.", self.texte)
         # Toute interpolation ${{ }} doit passer par env:, jamais dans un run:.
         for bloc in self.blocs:
             self.assertNotIn("${{", bloc, msg="interpolation non sûre dans un bloc run:")
+            self.assertIn("set -euo pipefail", bloc, msg="set -euo pipefail absent")
 
 
 class DocumentationWorkflow(unittest.TestCase):
@@ -142,6 +163,9 @@ class DocumentationWorkflow(unittest.TestCase):
             COMMIT_PINNE[:7],
             "llama-<version>-bin-ubuntu-vulkan-x64.tar.gz",
             "SHA256SUMS.txt",
+            "-DCMAKE_INSTALL_RPATH='$ORIGIN'",
+            "-DCMAKE_BUILD_WITH_INSTALL_RPATH=ON",
+            "--verify-tag",
             "bc250_llama_version",
             "bc250_llama_url",
             "bc250_llama_sha256",
