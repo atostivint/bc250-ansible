@@ -9,3 +9,8 @@ all:
           # Optional: if using https://github.com/atostivint/bc250-gateway to wake/hold the board
           # bc250_gateway_url: "https://bc250-gateway.example.ts.net"
           # bc250_keep_awake: true
+          # Admin key for /admin/* (gateway >= 0.3.0 returns 401 without it).
+          # Prefer exporting BC250_GATEWAY_ADMIN_KEY; never commit a real key here.
+          # -e bc250_gateway_admin_key=<key> also works. Skip all of this with
+          # bc250_keep_awake: false when there is no gateway.
+          # bc250_gateway_admin_key: "<key>"
