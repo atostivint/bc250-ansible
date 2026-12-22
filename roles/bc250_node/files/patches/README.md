@@ -1,10 +1,11 @@
 # Correctifs Vulkan `ggml-vulkan` — MoE v2 (ticket #204)
 
-Patches **archivés** dans le rôle, tels quels, pour le llama.cpp du chat.
-Ils ne sont **copiés ni appliqués par Ansible** : aucune tâche ne référence ce
-dossier. Le binaire du chat reste, à ce jour, le tarball amont précompilé
-`b12977` épinglé dans `defaults/main/00_core.yml` (voir « État du déploiement »
-plus bas).
+Patches **archivés** dans le rôle, tels quels, et **consommés par le workflow
+CI de build** `.github/workflows/build-llama-patched.yml` (hors carte). Ils ne
+sont **ni copiés ni appliqués par Ansible** : aucune tâche ne référence ce
+dossier. Le binaire du chat est désormais la release `patched-ca717f3-v1`
+construite depuis ces deux patches et épinglée dans
+`defaults/main/00_core.yml` (voir « État du déploiement » plus bas).
 
 ## Fichiers archivés
 
@@ -24,9 +25,10 @@ Ces deux condensats sont ceux des artefacts fournis pour le ticket #204
   ne portent ni en-tête `From`/`Subject` ni commit complet, donc `ca717f3`
   n'est pas vérifiable depuis ces seuls fichiers (seule référence disponible
   hors ligne : le ticket).
-- `ca717f3` n'est pas un tag de release : aucun tarball précompilé n'est
-  publié pour ce commit, et aucun SHA256 de binaire patché n'existe encore.
-  Ne pas inventer de version `b…` ni d'URL de téléchargement.
+- `ca717f3` n'est pas un tag de release amont de llama.cpp : le binaire
+  patché est publié sous le tag propre du dépôt, `patched-ca717f3-v1`, par le
+  workflow CI (voir plus bas). Le tarball amont `b12977` reste l'ancien pin
+  historique, avant l'introduction des patches.
 
 ## Ce que fait `bc250-vulkan-opt-v2.patch`
 
@@ -74,27 +76,38 @@ Preuves :
 Autrement dit, la branche `FA_SCALAR` sans réduction de `gqa_group` est
 étendue à AMD (`VK_VENDOR_ID_AMD`), plus seulement à Intel.
 
-## État du déploiement : build/déploiement BLOQUÉ (ticket #204, lot B)
+## État du déploiement : binaire publié, validation carte BLOQUÉE (ticket #215)
 
 Le rôle ne construit pas llama.cpp : sur Bazzite, il n'y a ni `cmake` ni
 `glslc` (voir `defaults/main/60_extensions.yml`, runtimes SenseNova / Olala /
 Loyal : build hors carte dans un conteneur Fedora/podman, recette dans le
-dépôt parent `docs/bc250/etat-*.md`). `tasks/inference.yml` télécharge
-uniquement l'asset officiel `llama-<tag>-bin-ubuntu-vulkan-x64.tar.gz` épinglé
-par SHA256. Il manque, pour automatiser :
+dépôt parent `docs/bc250/etat-*.md`). Le build est désormais automatisé par
+le workflow CI ci-dessous : le run GitHub Actions **51163015822** (22/12/2026,
+`main`) a réussi et publié la release `patched-ca717f3-v1`.
 
-1. un binaire `llama-server` + ses `.so` compilés depuis `ca717f3` + v2 +
-   `fa-fix.patch` avec `GGML_VULKAN=ON` (cmake, ninja, compilateur C++,
-   `glslc`/`shaderc`, en-têtes Vulkan, dans un conteneur Fedora) ;
-2. une URL épinglée (ou un tarball déposé dans `bc250_downloads_dir`) et son
-   **SHA256 réel**, une taille, et un identifiant de version accepté par les
-   tests (`bc250_llama_version: "b[0-9]+"` aujourd'hui) ou un mécanisme de
-   runtime dédié comme `bc250_loyal_bin` / `bc250_loyal_runtime_dir` ;
-3. la validation sur la carte (apply idempotent, smoke test `llama-swap`,
-   parité) — `BLOQUÉ` carte/CI.
+- **Asset réel** : `llama-patched-ca717f3-v1-bin-ubuntu-vulkan-x64.tar.gz`,
+  **15 546 311 octets**,
+  <https://github.com/atostivint/bc250-ansible/releases/download/patched-ca717f3-v1/llama-patched-ca717f3-v1-bin-ubuntu-vulkan-x64.tar.gz>
+- **SHA256 réel** (contrôlé sur `SHA256SUMS.txt`) :
+  `50ddd7525e66f2bff479ab3650b9f9448e8cf95f6fe87bc83594ad47359b353c`
+- **Consommation par le rôle** : `defaults/main/00_core.yml` épingle
+  `bc250_llama_version: "patched-ca717f3-v1"`, `bc250_llama_url` (gabarit
+  piloté par `bc250_llama_version`) et `bc250_llama_sha256` ;
+  `tasks/inference.yml` télécharge cette URL via `get_url` avec
+  `checksum: "sha256:{{ bc250_llama_sha256 }}"`, puis déballe le tarball dans
+  `bc250_llama_root` (`creates: bc250_llama_bin_dir/llama-server`). Les deux
+  patches restent uniquement archivés ici : aucun n'est copié ou appliqué par
+  Ansible, le workflow CI les applique hors carte.
 
-Le nettoyage de `/var/tmp/bc250-opt-audit/` attend ce déploiement : `BLOQUÉ`
-carte également.
+Reste à faire côté carte — `BLOQUÉ`, rien n'a été appliqué ni mesuré ici :
+
+1. apply via le CI/CD de `rouedad-infra` (pas d'apply manuel depuis un agent) ;
+2. validation sur la BC-250 : apply idempotent, smoke test `llama-swap`,
+   `test-backend-ops` et parité greedy sur les modèles MoE concernés.
+
+Aucun gain de performance n'est annoncé pour `patched-ca717f3-v1` avant ces
+mesures. Le nettoyage de `/var/tmp/bc250-opt-audit/` attend ce déploiement :
+`BLOQUÉ` carte également.
 
 ## Build CI and release (ticket #215)
 
@@ -136,19 +149,15 @@ le binaire patché **hors de la carte** sur un runner GitHub-hosted
   du run GitHub Actions. Le récupérer tel quel après un run réussi ; ne jamais
   inventer de condensat ni d'URL avant ce run.
 
-**Procédure une fois un run réussi (phase 2)** : relever le SHA256 réel et
-l'URL de l'asset de la release, puis renseigner dans
-`roles/bc250_node/defaults/main/00_core.yml` :
-
-1. `bc250_llama_version` (à la valeur du tag, ex. `patched-ca717f3-v1`) ;
-2. `bc250_llama_url` (à introduire pour remplacer l'URL amont codée en dur dans
-   `tasks/inference.yml`) ;
-3. `bc250_llama_sha256` (condensat du tarball publié).
-
-Puis adapter les tests d'épinglage (`tests/test_atomic_and_pins.py`) et valider
-sur la carte (apply idempotent, smoke test `llama-swap`, parité
-`test-backend-ops`). Jusqu'à cette phase 2, l'état « BLOQUÉ » décrit plus haut
-reste d'actualité : aucun binaire patché n'est encore publié ni déployé.
+**Phase 2 (faite pour `patched-ca717f3-v1`)** : le SHA256 réel et l'URL de
+l'asset ont été relevés puis renseignés dans
+`roles/bc250_node/defaults/main/00_core.yml` (`bc250_llama_version`,
+`bc250_llama_url`, `bc250_llama_sha256`), et `tasks/inference.yml` consomme
+`bc250_llama_url` à la place de l'ancienne URL amont codée en dur. Les tests
+d'épinglage (`tests/test_atomic_and_pins.py`) vérifient ces valeurs. Pour une
+version ultérieure : relancer le workflow avec un nouveau `version`, relever
+le SHA256 du nouvel asset, puis mettre à jour les trois variables ensemble.
+La validation sur la carte reste à faire (voir « État du déploiement »).
 
 ## Comment les appliquer (recette de build, hors rôle)
 
@@ -160,5 +169,6 @@ git apply roles/bc250_node/files/patches/fa-fix.patch
 ```
 
 puis compiler avec `-DGGML_VULKAN=ON` (les shaders SPIR-V sont générés par
-`glslc`). Ne pas reporter ces patches dans `bc250_llama_sha256` ni dans
-`bc250_llama_version` avant d'avoir un artefact réel.
+`glslc`). Cette recette est celle appliquée par le workflow CI pour produire
+`patched-ca717f3-v1` ; `bc250_llama_version` et `bc250_llama_sha256` ne
+doivent être changés qu'à partir d'un artefact réellement publié et vérifié.

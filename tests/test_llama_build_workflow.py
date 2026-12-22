@@ -152,9 +152,9 @@ class WorkflowBuildLlamaPatche(unittest.TestCase):
 
 
 class DocumentationWorkflow(unittest.TestCase):
-    """Le README des patches documente la CI et la procédure de phase 2."""
+    """Le README des patches documente la CI, la release publiée et le reste à faire carte."""
 
-    def test_readme_decrit_le_workflow_et_la_cible_phase_2(self):
+    def test_readme_decrit_le_workflow_et_la_release_publiee(self):
         readme = _lire(README_PATCHES)
         for fragment in (
             "Build CI and release (ticket #215)",
@@ -170,5 +170,10 @@ class DocumentationWorkflow(unittest.TestCase):
             "bc250_llama_url",
             "bc250_llama_sha256",
             "BLOQUÉ",
+            # Phase 2 : release réellement publiée (run 51163015822) et consommée.
+            "patched-ca717f3-v1",
+            "51163015822",
+            "15 546 311",
+            "50ddd7525e66f2bff479ab3650b9f9448e8cf95f6fe87bc83594ad47359b353c",
         ):
             self.assertIn(fragment, readme, msg=fragment)
