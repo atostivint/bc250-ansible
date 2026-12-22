@@ -15,6 +15,11 @@ bc250_temp_enabled: true
 # bc250_gateway_url: "https://bc250-gateway.example.ts.net"
 # bc250_keep_awake: true
 # bc250_wake_timeout: 240
+# Gateway >= 0.3.0 requires a `high` client key on /admin/* (401 otherwise).
+# Prefer exporting BC250_GATEWAY_ADMIN_KEY in the environment; never commit a
+# real key here. `-e bc250_gateway_admin_key=<key>` also works and wins over
+# the environment. Without a gateway, set bc250_keep_awake: false (no key needed).
+# bc250_gateway_admin_key: "<key>"
 
 # Catalogue publié : liste d'IDs llama-swap à activer (voir README).
 # Vide ou absente = les 60 IDs et les 64 GGUF du catalogue ; une liste =

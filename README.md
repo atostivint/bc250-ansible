@@ -52,6 +52,24 @@ scheduling. It then runs the playbook, reboots, and verifies `/v1/models`,
    ansible-playbook -i inventory.yml playbooks/bc250-setup.yml
    ```
 
+### Clé admin de la passerelle
+
+Depuis `bc250-gateway` 0.3.0, les appels `/admin/*` (réveil, keep-awake,
+relâche) exigent une clé cliente `high` : sans elle, le playbook reçoit un
+**401 Unauthorized**. La clé se lit depuis `BC250_GATEWAY_ADMIN_KEY` dans
+l'environnement, ou depuis `bc250_gateway_admin_key` (inventaire / `-e`) qui
+prend le pas sur l'environnement. Ne jamais la committer.
+
+```bash
+BC250_GATEWAY_ADMIN_KEY="<clé>" ansible-playbook -i inventory.yml playbooks/bc250-setup.yml
+# ou : ansible-playbook -i inventory.yml playbooks/bc250-setup.yml -e bc250_gateway_admin_key="<clé>"
+```
+
+Sans passerelle (carte déjà allumée), `-e bc250_keep_awake=false` désactive les
+appels admin et la vérification de clé — c'est le mode utilisé en CI. Si la clé
+manque alors que keep-awake est actif, une pré-tâche `always` échoue
+immédiatement avec un message explicite plutôt qu'une 401 opaque.
+
 ## Published models and per-deployment selection
 
 The catalogue is the single public manifest: `roles/bc250_node/defaults/main/10_models_catalog.yml`

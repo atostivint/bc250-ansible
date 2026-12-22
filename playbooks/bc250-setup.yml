@@ -33,6 +33,15 @@
 #   # appliquer sur une carte qu'on garde allumée à la main :
 #   ... bc250-setup.yml -e bc250_keep_awake=false
 #
+# Depuis bc250-gateway 0.3.0, les /admin/* (réveil, keep-awake) exigent une
+# clé cliente `high` : sans elle, 401 Unauthorized. La clé se lit depuis
+# BC250_GATEWAY_ADMIN_KEY dans l'environnement, ou depuis une variable
+# d'inventaire / -e bc250_gateway_admin_key=<clé> (qui gagnent). Ne jamais la
+# committer. Sans clé et avec keep-awake actif, une pré-tâche échoue avec un
+# message explicite ; -e bc250_keep_awake=false désactive tout appel admin.
+#   BC250_GATEWAY_ADMIN_KEY=<clé> ... bc250-setup.yml
+#   ... bc250-setup.yml -e bc250_gateway_admin_key=<clé>
+#
 # Ordre réel : réveil → pré-vol → mémoire → binaire + service → modèles →
 # ventilation → CU → encodage → rapport → relâche. Un redémarrage est
 # nécessaire après le premier passage (les paramètres ttm et le split CMOS ne
@@ -45,7 +54,31 @@
   gather_facts: false
   become: true
 
+  # bc250-gateway 0.3.0 exige une clé `high` sur /admin/*. Une valeur
+  # d'inventaire ou `-e bc250_gateway_admin_key=` gagne (priorité Ansible),
+  # l'environnement sert de repli. Aucune valeur par défaut en dur.
+  vars:
+    bc250_gateway_admin_key_resolved: "{{ bc250_gateway_admin_key | default(lookup('env', 'BC250_GATEWAY_ADMIN_KEY'), true) }}"
+    bc250_admin_headers: "{{ {'Authorization': 'Bearer ' ~ bc250_gateway_admin_key_resolved} if bc250_gateway_admin_key_resolved else {} }}"
+
   pre_tasks:
+    # 401 garanti sur /admin/* sans clé `high` : échouer ici, avant tout appel
+    # admin, évite un run qui meurt plus tard sur une 401 incompréhensible.
+    # delegate_to localhost est indispensable : la carte dort encore et
+    # n'expose pas encore SSH.
+    - name: Clé admin passerelle disponible
+      ansible.builtin.assert:
+        that: bc250_gateway_admin_key_resolved | length > 0
+        fail_msg: >-
+          Aucune clé admin passerelle : définir BC250_GATEWAY_ADMIN_KEY dans
+          l'environnement ou passer -e bc250_gateway_admin_key=<clé>. Sans
+          passerelle, utiliser -e bc250_keep_awake=false.
+        success_msg: "Clé admin passerelle disponible"
+      delegate_to: localhost
+      become: false
+      when: bc250_keep_awake | default(true) | bool
+      tags: [always]
+
     # Un run filtré par `--tags` ou `--skip-tags` saute les pré-tâches sans
     # tag, y compris le `setup` qui collecte les faits. Le rôle importe ensuite
     # le pré-vol en `always` et lit `ansible_facts['kernel']` : sans ces tags,
@@ -70,6 +103,7 @@
       ansible.builtin.uri:
         url: "{{ bc250_gateway_url }}/admin/wake"
         method: POST
+        headers: "{{ bc250_admin_headers }}"
         status_code: [200, 202]
         timeout: "{{ bc250_wake_timeout }}"
       delegate_to: localhost
@@ -84,6 +118,7 @@
       ansible.builtin.uri:
         url: "{{ bc250_gateway_url }}/admin/keep-awake"
         method: POST
+        headers: "{{ bc250_admin_headers }}"
         body_format: json
         body:
           enabled: true
@@ -120,6 +155,7 @@
           ansible.builtin.uri:
             url: "{{ bc250_gateway_url }}/admin/keep-awake"
             method: POST
+            headers: "{{ bc250_admin_headers }}"
             body_format: json
             body:
               enabled: false
