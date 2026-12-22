@@ -205,6 +205,8 @@ bc250_swap_models:
   # Contexte ramené de 131 072 à 65 536 pour rester sous cette limite (~74k)
   # et garder la marge mémoire (#192). `-ub 512` (bc250_fast_ubatch) reste
   # le choix mesuré : prefill 413,1 → 785,6 t/s (+90,2 %, +382 Mio GTT).
+  # Ticket #216 (Chantier 2, bench du 21/12/2026) : `--spec-type ngram-mod`
+  # (16/4) légèrement négatif sur Qwen3.6 (-0,6 % à -0,9 %) → ngram désactivé.
   - id: Qwen3.6-35B-A3B-UD-IQ2_XXS
     name: Qwen3.6-35B-A3B (IQ2_XXS)
     file: Qwen3.6-35B-A3B-UD-IQ2_XXS.gguf
@@ -213,7 +215,7 @@ bc250_swap_models:
     ubatch: "{{ bc250_fast_ubatch }}"
     kv_type_k: q8_0
     kv_type_v: q4_0
-    spec_ngram: true
+    spec_ngram: false
 
   # Variante Distill (09/12/2026) : même base et même fenêtre que le preset
   # Qwen3.6 stock, plus le LoRA de 41 Mo. Objectif : moins de jetons sur le
@@ -221,6 +223,8 @@ bc250_swap_models:
   # Ticket #204 (bench du 21/12/2026) : même base IQ2_XXS que le stock, donc
   # mêmes réglages — `-c 65536`, KV asymétrique K=q8_0 / V=q4_0 (~74k safe,
   # ΔPPL +0,09 %), `-ub 512`. La clé `lora` du routeur natif reste alignée.
+  # Ticket #216 : même base que le stock, ngram désactivé sur mesure Chantier 2
+  # (-0,6 % à -0,9 %).
   - id: Qwen3.6-35B-A3B-Distill-LoRA
     name: Qwen3.6-35B-A3B Distill (LoRA)
     file: Qwen3.6-35B-A3B-UD-IQ2_XXS.gguf
@@ -229,7 +233,7 @@ bc250_swap_models:
     ubatch: "{{ bc250_fast_ubatch }}"
     kv_type_k: q8_0
     kv_type_v: q4_0
-    spec_ngram: true
+    spec_ngram: false
     extra_args:
       - "--lora /var/lib/bc250/models/lododo-Distill-v1.0-lora-f16.gguf"
 
@@ -347,6 +351,8 @@ bc250_swap_models:
   # max 13 903 Mio) → ctx ramené à 65 536 pour repasser au-dessus de 512 Mio.
   # Ticket #204 (bench du 21/12/2026) : KV q4_0/q4_0 confirmé (16k validé à
   # 60,2 t/s) ; ctx 65 536 et ubatch 128 conservés tels quels (#192).
+  # Ticket #216 (Chantier 2, bench du 21/12/2026) : `--spec-type ngram-mod`
+  # (16/4) légèrement négatif sur gemma (-0,7 % à -1,7 %) → ngram désactivé.
   - id: gemma-4-26B-A4B-it-UD-Q3_K_XL
     name: Gemma 4 26B A4B (UD-Q3_K_XL)
     file: gemma-4-26B-A4B-it-UD-Q3_K_XL.gguf
@@ -354,7 +360,7 @@ bc250_swap_models:
     parallel: 1
     ubatch: "{{ bc250_chat_ubatch }}"
     kv_type: q4_0
-    spec_ngram: true
+    spec_ngram: false
 
   # CCORE est spécialisé HTML/React, tool-calling non fiable.
   - id: ccore-web-coder-Q4_K_M
@@ -566,9 +572,12 @@ bc250_swap_models:
   # 59,0/60,4 tok/s, prefill 248,4 tok/s, MemAvailable min 561,2 Mio, 3/3 OK.
   # ATTENTION : le modèle refuse le KV asymétrique (K=q8_0/V=q4_0) — garder
   # `kv_type: q4_0` symétrique, ne PAS ajouter kv_type_k / kv_type_v.
-  # 64k, ubatch 384, batch 4096, spec-type ngram-mod,ngram-simple.
+  # 64k, ubatch 384, batch 4096, sans ngram (ticket #216).
   # Ticket #204 (bench du 21/12/2026) : `-ctk q4_0 -ctv q4_0` confirmé
   # (ΔPPL +0,47 %) — toujours symétrique, exige K=V.
+  # Ticket #216 (Chantier 2, bench du 21/12/2026) : `--spec-type ngram-mod`
+  # (16/4) mesuré à -0,7 % à -6,1 % → ngram désactivé ; le `spec_type`
+  # `ngram-mod,ngram-simple` du banc initial est retiré.
   - id: GLM-4.7-Flash-UD-IQ3_XXS
     name: GLM-4.7-Flash (UD-IQ3_XXS, MoE 30B/3B, 64k)
     file: GLM-4.7-Flash-UD-IQ3_XXS.gguf
@@ -577,8 +586,7 @@ bc250_swap_models:
     ubatch: 384
     batch: 4096
     kv_type: q4_0
-    spec_ngram: true
-    spec_type: ngram-mod,ngram-simple
+    spec_ngram: false
 
   # Qwen3-VL-8B-Instruct (banc du 21/12/2026) : remplace le modèle vision
   # précédent (0/3 en production). 58,2/58,5 tok/s, prefill 505 tok/s,
