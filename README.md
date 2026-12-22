@@ -54,11 +54,13 @@ scheduling. It then runs the playbook, reboots, and verifies `/v1/models`,
 
 ### Clé admin de la passerelle
 
-Depuis `bc250-gateway` 0.3.0, les appels `/admin/*` (réveil, keep-awake,
-relâche) exigent une clé cliente `high` : sans elle, le playbook reçoit un
-**401 Unauthorized**. La clé se lit depuis `BC250_GATEWAY_ADMIN_KEY` dans
-l'environnement, ou depuis `bc250_gateway_admin_key` (inventaire / `-e`) qui
-prend le pas sur l'environnement. Ne jamais la committer.
+Depuis `bc250-gateway` 0.3.0, les endpoints `/admin/*` (réveil, keep-awake,
+relâche) répondent **401 Unauthorized** sans clé cliente `high`. Le playbook
+échoue lui-même avant tout appel si la clé manque : un garde-fou `always`
+signale qu'il faut la définir, plutôt qu'une 401 opaque en cours de run.
+La clé se lit depuis `BC250_GATEWAY_ADMIN_KEY` dans l'environnement, ou depuis
+`bc250_gateway_admin_key` (inventaire / `-e`) qui prend le pas sur
+l'environnement. Ne jamais la committer.
 
 ```bash
 BC250_GATEWAY_ADMIN_KEY="<clé>" ansible-playbook -i inventory.yml playbooks/bc250-setup.yml
@@ -66,9 +68,8 @@ BC250_GATEWAY_ADMIN_KEY="<clé>" ansible-playbook -i inventory.yml playbooks/bc2
 ```
 
 Sans passerelle (carte déjà allumée), `-e bc250_keep_awake=false` désactive les
-appels admin et la vérification de clé — c'est le mode utilisé en CI. Si la clé
-manque alors que keep-awake est actif, une pré-tâche `always` échoue
-immédiatement avec un message explicite plutôt qu'une 401 opaque.
+appels admin et la vérification de clé — c'est le mode utilisé en CI : le
+playbook ne gère alors pas la passerelle.
 
 ## Published models and per-deployment selection
 

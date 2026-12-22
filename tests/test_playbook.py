@@ -335,6 +335,8 @@ class AuthentificationDesAppelsAdmin(unittest.TestCase):
         )
         for nom, bloc in appels:
             self.assertIn('headers: "{{ bc250_admin_headers }}"', bloc, nom)
+            # -vvv / ANSIBLE_VERBOSITY=3 journaliserait la clé sans no_log.
+            self.assertIn("no_log: true", bloc, nom)
         # L'en-tête est construit depuis la clé résolue, jamais en dur.
         self.assertIn(
             "'Authorization': 'Bearer ' ~ bc250_gateway_admin_key_resolved",
@@ -343,7 +345,11 @@ class AuthentificationDesAppelsAdmin(unittest.TestCase):
 
     def test_la_cle_se_resout_depuis_lenvironnement_sans_valeur_en_dur(self):
         self.assertIn("lookup('env', 'BC250_GATEWAY_ADMIN_KEY')", self.texte)
-        self.assertIn("bc250_gateway_admin_key | default(", self.texte)
+        # Le drapeau `true` de default() replie aussi la chaîne vide sur l'env.
+        self.assertIn(
+            "default(lookup('env', 'BC250_GATEWAY_ADMIN_KEY'), true)",
+            self.texte,
+        )
         # Aucun jeton littéral : `Bearer` n'apparaît que dans le gabarit.
         self.assertNotRegex(self.texte, r"Authorization:\s*Bearer\s+[A-Za-z0-9]")
 
@@ -359,6 +365,7 @@ class AuthentificationDesAppelsAdmin(unittest.TestCase):
             self.assertIn(indice, garde)
         self.assertIn("bc250_keep_awake | default(true) | bool", garde)
         self.assertIn("tags: [always]", garde)
+        self.assertIn("no_log: true", garde)
         # La carte dort encore : le garde-fou ne peut pas attendre SSH.
         self.assertIn("delegate_to: localhost", garde)
         # Il précède les appels admin.
@@ -374,3 +381,81 @@ class AuthentificationDesAppelsAdmin(unittest.TestCase):
             self.assertIn("bc250_keep_awake | default(true) | bool", bloc, nom)
         garde = self.blocs["Clé admin passerelle disponible"]
         self.assertIn("when: bc250_keep_awake | default(true) | bool", garde)
+
+
+class RenduReelDesGabaritsDeCle(unittest.TestCase):
+    """Évalue les gabarits du playbook, pas seulement leur texte.
+
+    Jinja2 est utilisé directement : aucune dépendance Ansible n'est ajoutée
+    au dépôt, conformément à tests/_helpers.py. `lookup('env', ...)` est
+    simulé par un dict passé en contexte — c'est exactement le contrat de
+    l'env lookup Ansible (chaîne vide si la variable est absente). Si Jinja2
+    manque dans l'environnement de test, ce test est sauté ; les assertions
+    structurelles ci-dessus restent exécutées dans tous les cas.
+    """
+
+    def setUp(self) -> None:
+        try:
+            import jinja2
+        except ImportError:
+            self.skipTest("Jinja2 absent de l'environnement de test")
+        self.env = jinja2.Environment()
+        texte = _lire(PLAYBOOK)
+        self.expr_cle = self._extraire(texte, "bc250_gateway_admin_key_resolved")
+        self.expr_headers = self._extraire(texte, "bc250_admin_headers")
+
+    @staticmethod
+    def _extraire(texte: str, nom: str) -> str:
+        # Les tests lisent le texte, pas le YAML (tests/_helpers.py) : on
+        # récupère la valeur "{{ ... }}" telle qu'Ansible la compilera.
+        trouve = re.search(r"^\s*" + re.escape(nom) + r':\s*"(.+)"\s*$', texte, re.MULTILINE)
+        assert trouve is not None, f"variable {nom} absente du playbook"
+        expression = trouve.group(1).strip()
+        if expression.startswith("{{") and expression.endswith("}}"):
+            expression = expression[2:-2].strip()
+        return expression
+
+    def _rendre(self, expression: str, environ: dict[str, str], **variables):
+        def lookup(plugin: str, name: str) -> str:
+            self.assertEqual(plugin, "env")
+            return environ.get(name, "")
+
+        return self.env.compile_expression(expression)(lookup=lookup, **variables)
+
+    def _resoudre(self, environ: dict[str, str], **variables):
+        cle = self._rendre(self.expr_cle, environ, **variables)
+        headers = self._rendre(
+            self.expr_headers,
+            environ,
+            bc250_gateway_admin_key_resolved=cle,
+            **variables,
+        )
+        return cle, headers
+
+    def test_env_seul_donne_le_bearer_de_lenv(self):
+        cle, headers = self._resoudre({"BC250_GATEWAY_ADMIN_KEY": "cle-env"})
+        self.assertEqual(cle, "cle-env")
+        self.assertEqual(headers, {"Authorization": "Bearer cle-env"})
+
+    def test_variable_inventaire_ou_extra_gagne_sur_lenv(self):
+        cle, headers = self._resoudre(
+            {"BC250_GATEWAY_ADMIN_KEY": "cle-env"},
+            bc250_gateway_admin_key="cle-inventaire",
+        )
+        self.assertEqual(cle, "cle-inventaire")
+        self.assertEqual(headers, {"Authorization": "Bearer cle-inventaire"})
+
+    def test_variable_vide_replie_sur_lenv(self):
+        # C'est le drapeau `true` de default() qui rend ce cas possible :
+        # sans lui, la chaîne vide gagnerait et les headers seraient {}.
+        cle, headers = self._resoudre(
+            {"BC250_GATEWAY_ADMIN_KEY": "cle-env"},
+            bc250_gateway_admin_key="",
+        )
+        self.assertEqual(cle, "cle-env")
+        self.assertEqual(headers, {"Authorization": "Bearer cle-env"})
+
+    def test_aucune_cle_donne_des_headers_vides(self):
+        cle, headers = self._resoudre({})
+        self.assertEqual(cle, "")
+        self.assertEqual(headers, {})

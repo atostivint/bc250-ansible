@@ -76,6 +76,8 @@
         success_msg: "Clé admin passerelle disponible"
       delegate_to: localhost
       become: false
+      # -vvv / ANSIBLE_VERBOSITY=3 journalise les expressions et valeurs.
+      no_log: true
       when: bc250_keep_awake | default(true) | bool
       tags: [always]
 
@@ -109,6 +111,8 @@
       delegate_to: localhost
       become: false
       changed_when: true
+      # Les headers contiennent la clé : jamais de trace, même en -vvv.
+      no_log: true
       when:
         - bc250_keep_awake | default(true) | bool
         - (bc250_gw_health.json.backend | default('')) != 'ready'
@@ -127,6 +131,7 @@
       delegate_to: localhost
       become: false
       changed_when: false
+      no_log: true
       when: bc250_keep_awake | default(true) | bool
       tags: [always]
 
@@ -164,6 +169,7 @@
           delegate_to: localhost
           become: false
           changed_when: false
+          no_log: true
           # `always` : le relâchement doit avoir lieu même si le play échoue,
           # sinon la carte resterait allumée (et facturée) pour rien.
           when: bc250_keep_awake | default(true) | bool
