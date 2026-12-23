@@ -97,12 +97,19 @@ class ApprovisionnementEpingle(unittest.TestCase):
         url = re.search(r'^bc250_llama_url:\s*"([^"]+)"', defauts, re.MULTILINE)
         self.assertIsNotNone(url, "bc250_llama_url absent des defaults")
         self.assertIn("{{ bc250_llama_version }}", url.group(1))
-        # Le rendu doit être l'URL réelle de la release publiée (run 51163015822).
+        # Le pin courant est la release vérifiée patched-ca717f3-v2 (run 51315571395,
+        # asset 15 546 332 octets, SHA256 contrôlé sur l'asset téléchargé et
+        # SHA256SUMS.txt).
+        self.assertEqual(version.group(1), "patched-ca717f3-v2")
+        self.assertIn(
+            'bc250_llama_sha256: "7c48912b8ca86a2804d80fc8d3f525abb34d79522f20c6c47005f0b9e79a05df"',
+            defauts,
+        )
         rendue = url.group(1).replace("{{ bc250_llama_version }}", version.group(1))
         self.assertEqual(
             rendue,
             "https://github.com/atostivint/bc250-ansible/releases/download/"
-            "patched-ca717f3-v1/llama-patched-ca717f3-v1-bin-ubuntu-vulkan-x64.tar.gz",
+            "patched-ca717f3-v2/llama-patched-ca717f3-v2-bin-ubuntu-vulkan-x64.tar.gz",
         )
         # tasks/inference.yml consomme la variable, jamais l'URL amont codée en dur.
         inference = _lire(ROLE / "tasks/inference.yml")
@@ -207,13 +214,14 @@ class PatchVulkanMoEArchive(unittest.TestCase):
     Les deux patches sont archivés dans `roles/bc250_node/files/patches/`,
     avec leur SHA256, leur taille et le commit amont de base annoncé par le
     ticket (`ca717f3`). Le workflow CI `build-llama-patched.yml` les applique
-    hors carte pour produire la release `patched-ca717f3-v1` ; aucune tâche
+    hors carte pour produire la release `patched-ca717f3-v2` (qui ajoute le
+    troisième patch `loyal-puli-hadamard.patch`, ticket #231) ; aucune tâche
     Ansible ne les copie ni ne les applique. Le déploiement et la validation
     sur la carte restent à faire (BLOQUÉ carte).
     """
 
     PATCHES = ROLE / "files/patches"
-    #: nom -> (taille en octets, SHA256 de l'artefact fourni pour #204)
+    #: nom -> (taille en octets, SHA256 du patch archivé)
     ATTENDUS = {  # noqa: RUF012
         "bc250-vulkan-opt-v2.patch": (
             28620,
@@ -222,6 +230,10 @@ class PatchVulkanMoEArchive(unittest.TestCase):
         "fa-fix.patch": (
             751,
             "12c8818f133dcd690db054bcac826dcbc83264684264552575c2ded3d5429a2a",
+        ),
+        "loyal-puli-hadamard.patch": (
+            7294,
+            "15337db6b043f87925231c4b539d940f4a4f47f518d44eebad07daf8226afd58",
         ),
     }
 
@@ -271,6 +283,12 @@ class PatchVulkanMoEArchive(unittest.TestCase):
             "15 546 311",
             "50ddd7525e66f2bff479ab3650b9f9448e8cf95f6fe87bc83594ad47359b353c",
             "build-llama-patched.yml",
+            # Release v2 (ticket #231) : asset, taille et SHA vérifiés.
+            "patched-ca717f3-v2",
+            "51315571395",
+            "15 546 332",
+            "7c48912b8ca86a2804d80fc8d3f525abb34d79522f20c6c47005f0b9e79a05df",
+            "loyal-puli-hadamard.patch",
         ):
             self.assertIn(fragment, readme, msg=fragment)
         # Aucun patch n'est copié/appliqué par le rôle : le build CI le fait
@@ -280,9 +298,9 @@ class PatchVulkanMoEArchive(unittest.TestCase):
         self.assertNotIn("bc250-vulkan-opt-v2", taches)
         self.assertNotIn("fa-fix.patch", taches)
         defauts = _lire_defauts()
-        self.assertIn('bc250_llama_version: "patched-ca717f3-v1"', defauts)
+        self.assertIn('bc250_llama_version: "patched-ca717f3-v2"', defauts)
         self.assertIn(
-            'bc250_llama_sha256: "50ddd7525e66f2bff479ab3650b9f9448e8cf95f6fe87bc83594ad47359b353c"',
+            'bc250_llama_sha256: "7c48912b8ca86a2804d80fc8d3f525abb34d79522f20c6c47005f0b9e79a05df"',
             defauts,
         )
         self.assertIn("bc250_llama_url:", defauts)

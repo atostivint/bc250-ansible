@@ -56,11 +56,12 @@ jobs:
       # 3. Ordre impératif : v2 d'abord, fa-fix ensuite (hunks disjoints sur le
       #    même blob de ggml-vulkan.cpp ; git apply ajuste le décalage de ligne).
       #    set -e fait échouer le job si l'un des deux patches ne s'applique pas.
-      - name: Application des patches Vulkan (v2 puis fa-fix)
+      - name: Application des patches Vulkan (v2, fa-fix puis loyal-puli-hadamard)
         run: |
           set -euo pipefail
           git -C llama.cpp apply "$GITHUB_WORKSPACE/roles/bc250_node/files/patches/bc250-vulkan-opt-v2.patch"
           git -C llama.cpp apply "$GITHUB_WORKSPACE/roles/bc250_node/files/patches/fa-fix.patch"
+          git -C llama.cpp apply "$GITHUB_WORKSPACE/roles/bc250_node/files/patches/loyal-puli-hadamard.patch"
 
       # 4. Recette validée sur la carte (cf. roles/bc250_node/files/patches/README.md
       #    et docs/bc250/model-catalogue.md) : glslc/shaderc pour les shaders
