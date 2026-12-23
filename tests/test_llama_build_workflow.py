@@ -18,6 +18,7 @@ README_PATCHES = RACINE / "roles/bc250_node/files/patches/README.md"
 COMMIT_PINNE = "ca717f3052fc52acb9c0849df901ced6dab34150"
 PATCH_V2 = "bc250-vulkan-opt-v2.patch"
 PATCH_FA = "fa-fix.patch"
+PATCH_LOYAL_PULI = "loyal-puli-hadamard.patch"
 ARCHIVE = "llama-${VERSION}-bin-ubuntu-vulkan-x64.tar.gz"
 
 
@@ -76,9 +77,10 @@ class WorkflowBuildLlamaPatche(unittest.TestCase):
             for ligne in self.texte.splitlines()
             if "git -C llama.cpp apply" in ligne
         ]
-        self.assertEqual(len(applications), 2, msg=applications)
+        self.assertEqual(len(applications), 3, msg=applications)
         self.assertIn(PATCH_V2, applications[0])
         self.assertIn(PATCH_FA, applications[1])
+        self.assertIn(PATCH_LOYAL_PULI, applications[2])
         for ligne in applications:
             self.assertIn("$GITHUB_WORKSPACE/roles/bc250_node/files/patches/", ligne)
         # set -e garantit l'échec du job si l'un des deux patches ne s'applique pas.
