@@ -456,7 +456,7 @@ class InklingEtArchitecturesExotiques(unittest.TestCase):
         self.swap = _lire(ROLE / "templates/llama-swap.yaml.j2")
 
     def test_inkling_quant_conserve_et_cache_prompt_amont(self):
-        self.assertIn('bc250_llama_version: "patched-ca717f3-v1"', self.defauts)
+        self.assertIn('bc250_llama_version: "patched-ca717f3-v2"', self.defauts)
         entrees = {e["id"]: e for e in _entrees_swap()}
         alias = "Inkling-2-Mini-UD-IQ2_XXS"
         self.assertIn(alias, entrees)
@@ -645,9 +645,9 @@ class Qwen4Promotion32k(unittest.TestCase):
         self.swap = _lire(ROLE / "templates/llama-swap.yaml.j2")
 
     def test_binaire_avec_tokenizer_qwen4(self):
-        self.assertIn('bc250_llama_version: "patched-ca717f3-v1"', self.defauts)
+        self.assertIn('bc250_llama_version: "patched-ca717f3-v2"', self.defauts)
         self.assertIn(
-            'bc250_llama_sha256: "50ddd7525e66f2bff479ab3650b9f9448e8cf95f6fe87bc83594ad47359b353c"',
+            'bc250_llama_sha256: "7c48912b8ca86a2804d80fc8d3f525abb34d79522f20c6c47005f0b9e79a05df"',
             self.defauts,
         )
 
@@ -847,7 +847,7 @@ class TASK028Qwen4BenchUb512(unittest.TestCase):
     nextn, mais le coût du brouillon dépasse le gain sur gfx1013/Vulkan.
     b13000 et b13077 (testés live, sha256 vérifié) : aucun gain significatif,
     `bc250_llama_version` était resté à b12977 à l'époque de ce banc (le pin
-    courant est `patched-ca717f3-v1`). `--slot-save-path` : sauvegarde OK
+    courant est `patched-ca717f3-v2`). `--slot-save-path` : sauvegarde OK
     (162 Mo en 70 ms) mais pas de restauration mesurée au cold start →
     `bc250_slot_save_path` reste vide.
     """

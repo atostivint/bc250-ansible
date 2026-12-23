@@ -172,10 +172,16 @@ class DocumentationWorkflow(unittest.TestCase):
             "bc250_llama_url",
             "bc250_llama_sha256",
             "BLOQUÉ",
-            # Phase 2 : release réellement publiée (run 51163015822) et consommée.
+            # Phase 2 : releases réellement publiées (v1 run 51163015822, puis
+            # v2 run 51315571395) et consommées.
             "patched-ca717f3-v1",
             "51163015822",
             "15 546 311",
             "50ddd7525e66f2bff479ab3650b9f9448e8cf95f6fe87bc83594ad47359b353c",
+            "patched-ca717f3-v2",
+            "51315571395",
+            "15 546 332",
+            "7c48912b8ca86a2804d80fc8d3f525abb34d79522f20c6c47005f0b9e79a05df",
+            PATCH_LOYAL_PULI,
         ):
             self.assertIn(fragment, readme, msg=fragment)
