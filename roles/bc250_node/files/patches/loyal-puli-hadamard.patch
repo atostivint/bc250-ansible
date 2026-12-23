@@ -101,7 +101,7 @@ index fe3cb00..d60922e 100644
 -            if (!hdmd.sign_data.empty()) {
 +            if (hdmd.per_weight_signs) {
 +                const std::string sign_name = weight_name + ".hadamard_d";
-+                sign_tensor = get_tensor(sign_name.c_str());
++                sign_tensor = const_cast<ggml_tensor *>(get_tensor(sign_name.c_str()));
 +                if (!sign_tensor) {
 +                    throw std::runtime_error(format(
 +                        "prism.hadamard per_weight sign tensor not found: %s", sign_name.c_str()));
