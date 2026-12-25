@@ -191,6 +191,9 @@ bc250_swap_models:
     kv_type_k: q8_0
     kv_type_v: q4_0
     spec_ngram: true
+    # Membre du groupe `pack` (co-résidence permanente avec bge-m3) :
+    # ttl 0, jamais déchargé par TTL.
+    ttl: 0
 
   - id: OpenAI-20B-NEOPlus-Uncensored-IQ4_NL
     name: OpenAI-20B NEOPlus Uncensored (IQ4_NL)
@@ -489,6 +492,9 @@ bc250_swap_models:
       - "--embeddings"
       - "--pooling cls"
       - "--batch-size 2048"
+    # Membre du groupe `pack` (co-résidence permanente avec Nemotron) :
+    # ttl 0, jamais déchargé par TTL.
+    ttl: 0
 
   # Nemotron-Cascade-14B-Thinking : reasoning exclusif, KV q4_0 mesuré à 32k.
   # Ne PAS mettre spec_ngram : le drafter n'a pas été mesuré sur ce modèle.

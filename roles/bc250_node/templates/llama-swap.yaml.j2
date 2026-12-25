@@ -1,5 +1,6 @@
 # Géré par Ansible (rôle bc250_node). Ne pas éditer sur la carte.
-# Chat 4B et STT/TTS chargés à la demande ; un seul modèle texte résident à la fois.
+# Chat 4B, audio et modèles lourds à la demande ; `pack` garde Nemotron et
+# bge-m3 co-résidents (ttl 0), `heavy` (Qwen3.6, Muse) leur est exclusif.
 healthCheckTimeout: 300
 unloadTimeout: 60
 listen: 0.0.0.0:{{ bc250_llama_port }}
@@ -26,18 +27,34 @@ apiKeys:
 routing:
   router:
     use: group
-  settings:
-    groups:
-      chat:
-        swap: true
-        exclusive: true
-        persistent: false
-        members: [{{ bc250_audio_chat_model }}]
+    settings:
+      groups:
+        chat:
+          swap: true
+          exclusive: true
+          persistent: false
+          members: [{{ bc250_audio_chat_model }}]
 {% if bc250_audio_group_members | length > 0 %}
-      audio:
-        swap: true
-        exclusive: true
-        members: [{{ bc250_audio_group_members | join(', ') }}]
+        audio:
+          swap: true
+          exclusive: true
+          members: [{{ bc250_audio_group_members | join(', ') }}]
+{% endif %}
+{% if bc250_swap_pack_members | length > 0 %}
+        # `pack.exclusive: true` est obligatoire : sans lui, un retour au pack
+        # depuis `heavy` ne décharge pas heavy (OOM sur 16 Go unifiés).
+        pack:
+          swap: false
+          exclusive: true
+          persistent: false
+          members: [{{ bc250_swap_pack_members | join(', ') }}]
+{% endif %}
+{% if bc250_swap_heavy_members | length > 0 %}
+        heavy:
+          swap: true
+          exclusive: true
+          persistent: false
+          members: [{{ bc250_swap_heavy_members | join(', ') }}]
 {% endif %}
 
 models:

@@ -117,3 +117,13 @@ bc250_audio_group_members: >-
   {{ (['stt-fr'] if 'stt-fr' in bc250_model_ids_active else [])
      + (['tts-fr'] if 'tts-fr' in bc250_model_ids_active else [])
      + (['LFM3-Audio-2B-Q4_K_M'] if 'LFM3-Audio-2B-Q4_K_M' in bc250_model_ids_active else []) }}
+# Groupes llama-swap `pack` (Nemotron + bge-m3 co-résidents, ttl 0) et
+# `heavy` (Qwen3.6 stock + Muse, ttl 300) : ne référencent que les modèles
+# actifs, comme le groupe `audio` ci-dessus (ticket #238). stt-fr reste hors
+# du pack (Whisper vit dans le groupe `audio`).
+bc250_swap_pack_members: >-
+  {{ (['NVIDIA-Nemotron-3.5-Bolt-E4B-UD-Q4_K_XL'] if 'NVIDIA-Nemotron-3.5-Bolt-E4B-UD-Q4_K_XL' in bc250_model_ids_active else [])
+     + (['bge-m3-q8_0'] if 'bge-m3-q8_0' in bc250_model_ids_active else []) }}
+bc250_swap_heavy_members: >-
+  {{ (['Qwen3.6-35B-A3B-UD-IQ2_XXS'] if 'Qwen3.6-35B-A3B-UD-IQ2_XXS' in bc250_model_ids_active else [])
+     + (['Muse-Glimmer-1.5-30B-12.4G-DMix-IQ3_M'] if 'Muse-Glimmer-1.5-30B-12.4G-DMix-IQ3_M' in bc250_model_ids_active else []) }}
