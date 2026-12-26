@@ -1,0 +1,166 @@
+name: Build whisper.cpp Vulkan BC-250 (ticket #283)
+
+# Build hors carte : Bazzite n'a ni cmake ni glslc. Le runner GitHub-hosted
+# ubuntu-24.04 produit un tarball `whisper-<version>-bin-ubuntu-vulkan-x64.tar.gz`
+# au top-level `whisper-<version>/` (binaires + bibliothèques partagées), avec
+# whisper-server compilé `-DGGML_VULKAN=ON`. Aucun secret à configurer :
+# GH_TOKEN utilise github.token (permissions ci-dessous).
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version du binaire whisper.cpp Vulkan (tag de release et nom du top-level du tarball)"
+        required: true
+        type: string
+        # v1 = v1.9.6 (commit 96ec4d9) + GGML_VULKAN=ON. Tant que la release n'a
+        # pas été construite et vérifiée sur la carte, aucun pin de rôle ne
+        # référence cette version (ticket #283, phase mesures).
+        default: "vulkan-96ec4d9"
+
+permissions:
+  contents: write # création / mise à jour de la Release portant l'asset
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-24.04
+    env:
+      # Passer toutes les interpolations par env:, jamais dans un bloc run:
+      # (évite l'injection de shell via l'input version).
+      VERSION: ${{ inputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      # 0. Garde-fou : VERSION sert de tag de release et de nom de répertoire
+      #    dans l'archive ; rejeter tout ce qui pourrait sortir du répertoire
+      #    ou démarrer par un tiret (injection d'option gh).
+      - name: Validation de l'input version
+        run: |
+          set -euo pipefail
+          if [[ ! "$VERSION" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; then
+            echo "::error::version invalide : $VERSION (^[A-Za-z0-9][A-Za-z0-9._-]*$ attendu)" >&2
+            exit 1
+          fi
+
+      # 1. Le dépôt courant n'apporte aucun patch : whisper.cpp est construit
+      #    tel quel au commit épinglé (ticket #283).
+      - name: Checkout du dépôt bc250-ansible
+        uses: actions/checkout@v4
+
+      # 2. Pin exact du commit amont : tag annoté v1.9.6 (96ec4d9...), pas de
+      #    « main » qui ferait dériver le build d'un run à l'autre.
+      #    fetch-depth: 1 + pas de credentials persistés : on ne recolle que
+      #    l'arbre source.
+      - name: Checkout de whisper.cpp au commit pinné
+        uses: actions/checkout@v4
+        with:
+          repository: ggml-org/whisper.cpp
+          ref: 96ec4d9823e9d0211944172da35f9f29134af990
+          path: whisper.cpp
+          fetch-depth: 1
+          persist-credentials: false
+
+      # 3. Recette identique au build llama.cpp : glslc/shaderc pour les shaders
+      #    SPIR-V, Vulkan pour les en-têtes et libvulkan.so.1 à l'exécution.
+      - name: Dépendances de build
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake ninja-build glslc \
+            spirv-headers spirv-tools glslang-tools \
+            libvulkan-dev pkg-config ca-certificates
+          glslc --version
+          cmake --version
+
+      # 4. GGML_NATIVE=OFF : indispensable, sinon cmake détecte le CPU du
+      #    runner (AVX-512) et le binaire ne tournerait pas sur le BC-250.
+      #    RPATH relatif ($ORIGIN) : le binaire livré doit trouver ses
+      #    libggml*.so / libwhisper*.so une fois déballé sur la carte.
+      #    WHISPER_CURL=OFF : pas de dépendance réseau pour le serveur ;
+      #    WHISPER_BUILD_TESTS=OFF : seuls le serveur et le CLI sont livrés.
+      - name: Configuration CMake (Vulkan, sans native)
+        run: |
+          set -euo pipefail
+          cmake -S whisper.cpp -B whisper.cpp/build -G Ninja \
+            -DGGML_VULKAN=ON \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DGGML_NATIVE=OFF \
+            -DCMAKE_INSTALL_RPATH='$ORIGIN' \
+            -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON \
+            -DWHISPER_CURL=OFF \
+            -DWHISPER_BUILD_TESTS=OFF \
+            -DWHISPER_BUILD_EXAMPLES=ON \
+            -DWHISPER_BUILD_SERVER=ON
+
+      # 5. -j 2 : plafonner la mémoire du runner (shaders Shaderc + C++).
+      - name: Compilation des cibles nécessaires
+        run: |
+          set -euo pipefail
+          cmake --build whisper.cpp/build --config Release --target whisper-server whisper-cli -j 2
+
+      # 6. Layout : tout build/bin (binaires + bibliothèques partagées) sous
+      #    whisper-<version>/, exactement comme l'archive CPU amont. cp -a
+      #    conserve les bits d'exécution. ldd sert de diagnostic : aucune
+      #    dépendance hors bibliothèques système (libvulkan.so.1 incluse) ou
+      #    du paquet.
+      - name: Packaging et vérification de l'archive
+        run: |
+          set -euo pipefail
+          ARCHIVE="whisper-${VERSION}-bin-ubuntu-vulkan-x64.tar.gz"
+          DIR="package/whisper-${VERSION}"
+          rm -rf package
+          mkdir -p "$DIR"
+          cp -a whisper.cpp/build/bin/. "$DIR/"
+          tar -C package -czf "$ARCHIVE" "whisper-${VERSION}"
+          sha256sum "$ARCHIVE" > SHA256SUMS.txt
+
+          echo "--- Contenu de l'archive ---"
+          tar -tzf "$ARCHIVE" | sed -n '1,40p'
+          for binaire in whisper-server whisper-cli; do
+            test -x "$DIR/$binaire"
+            tar -tzf "$ARCHIVE" | grep -Fx "whisper-${VERSION}/$binaire"
+          done
+          tar -tzf "$ARCHIVE" | grep -E "whisper-${VERSION}/lib(ggml|whisper).*\.so" > /dev/null
+          echo "--- ldd de whisper-server ---"
+          ldd_out="$(cd "$DIR" && ldd ./whisper-server)"
+          printf '%s\n' "$ldd_out"
+          if printf '%s\n' "$ldd_out" | grep -q "not found"; then
+            echo "::error::ldd signale une bibliothèque manquante" >&2
+            exit 1
+          fi
+          pkg_abs="$(pwd)/$DIR"
+          printf '%s\n' "$ldd_out" | awk -v pkg="$pkg_abs" '
+            /=>/ {
+              path = $3
+              if (path !~ /^\/(usr\/)?lib\// && index(path, pkg) != 1) {
+                print "::error::dépendance hors système : " path > "/dev/stderr"
+                exit 1
+              }
+            }'
+
+      # 7. Publication idempotente : reprise si la release existe déjà
+      #    (--clobber), si seul le tag distant existe (--verify-tag attache la
+      #    release au tag sans le recréer), ou création complète sinon.
+      - name: Publication de la release et du SHA256
+        run: |
+          set -euo pipefail
+          ARCHIVE="whisper-${VERSION}-bin-ubuntu-vulkan-x64.tar.gz"
+          NOTES="whisper.cpp 96ec4d9823e9d0211944172da35f9f29134af990 (v1.9.6), GGML_VULKAN=ON, GGML_NATIVE=OFF (ubuntu-24.04)."
+          if gh release view "$VERSION" >/dev/null 2>&1; then
+            gh release upload "$VERSION" "$ARCHIVE" SHA256SUMS.txt --clobber
+          elif gh api --silent "repos/${GITHUB_REPOSITORY}/git/ref/tags/${VERSION}" >/dev/null 2>&1; then
+            gh release create "$VERSION" "$ARCHIVE" SHA256SUMS.txt \
+              --verify-tag \
+              --title "whisper.cpp Vulkan BC-250 — ${VERSION}" \
+              --notes "$NOTES"
+          else
+            gh release create "$VERSION" "$ARCHIVE" SHA256SUMS.txt \
+              --title "whisper.cpp Vulkan BC-250 — ${VERSION}" \
+              --notes "$NOTES"
+          fi
+          {
+            echo "## Build whisper.cpp Vulkan — ${VERSION}"
+            echo ""
+            echo "Asset : \`$ARCHIVE\`"
+            echo "SHA256 : \`$(cat SHA256SUMS.txt)\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+          cat SHA256SUMS.txt
