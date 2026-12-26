@@ -28,14 +28,15 @@
 #                   implicite
 #   spec_type       variante de `--spec-type` (ex. `ngram-simple`), sous la
 #                   garde `bc250_spec_ngram_enabled` ; PRIME sur `spec_ngram`.
-#                   Sans `spec_type`, `spec_ngram: true` rend `ngram-mod`.
+#                   Même règle de preuve écrite que `spec_ngram` (audit #284).
 #   spec_ngram      ajoute `--spec-type ngram-mod` sous garde
-#                   `bc250_spec_ngram_enabled`. Vrai par défaut sur tout modèle
-#                   texte/chat/code à KV d'attention : le décodage spéculatif
-#                   n-gram ne coûte aucune VRAM (pas de modèle brouillon, la
-#                   table de n-gram vit dans le prompt). FAUX assumé sur les
-#                   serveurs d'embeddings et LightOnOCR (transcription : la
-#                   sortie ne recopie pas le prompt)
+#                   `bc250_spec_ngram_enabled`. OPT-IN depuis l'audit #284 :
+#                   vrai UNIQUEMENT avec une preuve écrite de gain. Seule
+#                   Muse-Glimmer-1.5 la porte (ngram-mod 16/4, +61,5 % en code,
+#                   ticket #204) ; toute autre entrée reste à `false` tant
+#                   qu'un A/B n-gram n'a pas été mesuré. L'harmonisation
+#                   TASK-006, qui activait ngram-mod sur tout modèle texte sans
+#                   mesure, est retirée (embeddings/OCR/audio : false assumé).
 #   cache_reuse     `--cache-reuse bc250_prompt_cache_reuse` (défaut : true)
 #   slot_save       `--slot-save-path` (défaut : true ; `--slot-save-path`
 #                   n'est posé que si `bc250_slot_save_path` n'est pas vide)
@@ -68,7 +69,9 @@ bc250_swap_models:
     ubatch: "{{ bc250_audio_chat_ubatch }}"
     kv_type: q8_0
     ttl: 0
-    spec_ngram: true
+    # Audit #284 : aucun banc n-gram écrit pour le chat vocal (spec_ngram
+    # hérité de l'harmonisation TASK-006) → désactivé.
+    spec_ngram: false
 
   # ── Catalogue local des GGUF déjà présents sur la carte ───────────────────
   # Contextes mesurés le 28/11 : 32k à 131k selon le poids ; parallel 1 pour les
@@ -76,14 +79,19 @@ bc250_swap_models:
   # 0, un seul modèle texte résident à la fois (groupes swap/exclusive).
   # Banc catalogue du 21/12/2026 : MemAvailable min 28 Mio à 65 536 (gtt_used
   # max 13 903 Mio) → ctx ramené à 32 768 pour repasser au-dessus de 512 Mio.
+  # Audit #284 : ngram cité non validé — aucun banc n-gram écrit sur ce GGUF
+  # (spec_ngram hérité de TASK-006) → désactivé.
   - id: gpt-oss-20b-MXFP4
     name: gpt-oss-20b (MXFP4)
     file: gpt-oss-20b-MXFP4.gguf
     ctx: 32768
     parallel: 1
     kv_type: q4_0
-    spec_ngram: true
+    spec_ngram: false
 
+  # Audit #284 : LFM2.5-24B-A2B cité non validé — le banc catalogue mesure le
+  # débit sans ngram (49 tok/s) et TASK-006 l'avait harmonisé sans A/B →
+  # ngram désactivé.
   - id: LFM2.5-24B-A2B-UD-Q3_K_XL
     name: LFM2.5-24B-A2B (Q3_K_XL)
     file: LFM2.5-24B-A2B-UD-Q3_K_XL.gguf
@@ -91,7 +99,7 @@ bc250_swap_models:
     parallel: 1
     ubatch: "{{ bc250_chat_ubatch }}"
     kv_type: q8_0
-    spec_ngram: true
+    spec_ngram: false
 
   # Inkling 2 Mini : runtime bouclé, arch `inkling2`. Le quant garde
   # `GGML_VK_DISABLE_HOST_VISIBLE_VIDMEM=1` : sans lui, le pilote Vulkan réserve
@@ -104,7 +112,9 @@ bc250_swap_models:
     ubatch: "{{ bc250_inkling_ubatch }}"
     ctx_checkpoints: "{{ bc250_inkling_ctx_checkpoints }}"
     kv_type: q8_0
-    spec_ngram: true
+    # Audit #284 : aucun banc n-gram écrit sur Inkling (harmonisation TASK-006)
+    # → désactivé.
+    spec_ngram: false
     env:
       GGML_VK_DISABLE_HOST_VISIBLE_VIDMEM: 1
 
@@ -117,7 +127,9 @@ bc250_swap_models:
     ctx: 65536
     parallel: 2
     kv_type: q8_0
-    spec_ngram: true
+    # Audit #284 : aucun banc n-gram écrit sur LFM3-1.7B (harmonisation
+    # TASK-006) → désactivé.
+    spec_ngram: false
 
   # LFM3-Audio-2B (banc du 14/12/2026) : membre du GROUPE AUDIO, comme stt-fr
   # et tts-fr, pour qu'une session Realtime ne cohabite pas avec le chat.
@@ -190,7 +202,9 @@ bc250_swap_models:
     parallel: 2
     kv_type_k: q8_0
     kv_type_v: q4_0
-    spec_ngram: true
+    # Audit #284 : ngram cité non validé — le banc de référence #206 tournait
+    # SANS ngram ni cache-reuse, aucune preuve écrite de gain → désactivé.
+    spec_ngram: false
     # Membre du groupe `pack` (co-résidence permanente avec bge-m3) :
     # ttl 0, jamais déchargé par TTL.
     ttl: 0
@@ -201,7 +215,8 @@ bc250_swap_models:
     ctx: 98304
     parallel: 1
     kv_type: q4_0
-    spec_ngram: true
+    # Audit #284 : aucun banc n-gram écrit (harmonisation TASK-006) → désactivé.
+    spec_ngram: false
 
   # Qwen3.6-35B-A3B (ticket #204, bench du 21/12/2026) : Daily Driver confirmé
   # à `-c 65536` et KV asymétrique K=q8_0 / V=q4_0 (ΔPPL +0,09 %, ~74k safe).
@@ -280,7 +295,9 @@ bc250_swap_models:
     parallel: 1
     ubatch: "{{ bc250_fast_ubatch }}"
     kv_type: q4_0
-    spec_ngram: true
+    # Audit #284 : aucun banc n-gram écrit sur Qwen4 (bancs 04/12 et TASK-028 :
+    # ubatch, KV, fit) → désactivé, réactivable après un A/B dédié.
+    spec_ngram: false
     extra_args:
       - "--fit off"
       - "--load-mode mmap"
@@ -300,7 +317,8 @@ bc250_swap_models:
     parallel: 1
     ubatch: "{{ bc250_fast_ubatch }}"
     kv_type: q4_0
-    spec_ngram: true
+    # Audit #284 : même base Qwen4, aucun banc n-gram écrit → désactivé.
+    spec_ngram: false
     extra_args:
       - "--fit off"
       - "--load-mode mmap"
@@ -317,7 +335,8 @@ bc250_swap_models:
     parallel: 1
     ubatch: "{{ bc250_fast_ubatch }}"
     kv_type: q4_0
-    spec_ngram: true
+    # Audit #284 : même base Qwen4, aucun banc n-gram écrit → désactivé.
+    spec_ngram: false
     extra_args:
       - "--fit off"
       - "--load-mode mmap"
@@ -334,7 +353,8 @@ bc250_swap_models:
     parallel: 1
     ubatch: "{{ bc250_fast_ubatch }}"
     kv_type: q4_0
-    spec_ngram: true
+    # Audit #284 : même base Qwen4, aucun banc n-gram écrit → désactivé.
+    spec_ngram: false
     extra_args:
       - "--fit off"
       - "--load-mode mmap"
@@ -342,13 +362,15 @@ bc250_swap_models:
       - "--override-tensor per_layer_token_embd=CPU"
       - "--lora /var/lib/bc250/models/Qwen4-35B-A3B-omp-v3-lora-f16.gguf"
 
+  # Audit #284 : Mellum2.1-12B-A2.5B-Thinking cité non validé — aucun banc
+  # n-gram écrit sur ce raisonneur (harmonisation TASK-006) → désactivé.
   - id: Mellum2.1-12B-A2.5B-Thinking-Q4_K_M
     name: Mellum2.1 12B A2.5B Thinking (Q4_K_M)
     file: Mellum2.1-12B-A2.5B-Thinking-Q4_K_M.gguf
     ctx: 131072
     parallel: 1
     kv_type: q8_0
-    spec_ngram: true
+    spec_ngram: false
 
   # Banc catalogue du 21/12/2026 : MemAvailable min 14 Mio à 131 072 (gtt_used
   # max 13 903 Mio) → ctx ramené à 65 536 pour repasser au-dessus de 512 Mio.
@@ -366,13 +388,14 @@ bc250_swap_models:
     spec_ngram: false
 
   # CCORE est spécialisé HTML/React, tool-calling non fiable.
+  # Audit #284 : aucun banc n-gram écrit (harmonisation TASK-006) → désactivé.
   - id: ccore-web-coder-Q4_K_M
     name: CCORE Web Coder 4B (Q4_K_M, 262k)
     file: ccore-web-coder-Q4_K_M.gguf
     ctx: 262144
     parallel: 1
     kv_type: q4_0
-    spec_ngram: true
+    spec_ngram: false
 
   # OCR : PAS de `spec_ngram`. Le décodage n-gram suppose que la sortie recopie
   # des séquences du prompt (code, édition, continuations) ; une transcription
@@ -385,6 +408,8 @@ bc250_swap_models:
     parallel: 1
     kv_type: q8_0
 
+  # Audit #284 : MiniCPM-V-4.7 cité non validé — modèle vision, aucun banc
+  # n-gram écrit (harmonisation TASK-006) → désactivé.
   - id: MiniCPM-V-4.7-1B-Q8_0
     name: MiniCPM-V 4.7 1B (Q8_0 + mmproj)
     file: MiniCPM-V-4_7-1B-Q8_0.gguf
@@ -392,7 +417,7 @@ bc250_swap_models:
     ctx: 65536
     parallel: 1
     kv_type: q8_0
-    spec_ngram: true
+    spec_ngram: false
 
   # Serveurs d'EMBEDDINGS : pas de `--jinja`, pas de checkpoints, pas de cache
   # de prompt ni de slot sauvegardé — d'où les trois booléens à false. Deux
@@ -454,14 +479,18 @@ bc250_swap_models:
       - "--batch-size 2048"
 
 
+  # Audit #284 : aucun banc n-gram écrit sur granite (banc 02/12 antérieur à
+  # l'harmonisation TASK-006) → désactivé.
   - id: granite-4.0-h-tiny-Q4_K_M
     name: Granite 4.0-H Tiny (Q4_K_M, hybride Mamba-2/MoE, 32k)
     file: granite-4.0-h-tiny-Q4_K_M.gguf
     ctx: 32768
     parallel: 1
     kv_type: q8_0
-    spec_ngram: true
+    spec_ngram: false
 
+  # Audit #284 : aucun banc n-gram écrit sur Ministral (banc 02/12 antérieur à
+  # l'harmonisation TASK-006) → désactivé.
   - id: Ministral-3-14B-Instruct-2512-UD-Q4_K_XL
     name: Ministral 3 14B Instruct (UD-Q4_K_XL, FR natif, 32k q8_0)
     file: Ministral-3-14B-Instruct-2512-UD-Q4_K_XL.gguf
@@ -469,15 +498,17 @@ bc250_swap_models:
     parallel: 1
     ubatch: "{{ bc250_chat_ubatch }}"
     kv_type: q8_0
-    spec_ngram: true
+    spec_ngram: false
 
+  # Audit #284 : aucun banc n-gram écrit sur Nemotron-Nano-9B-v2
+  # (harmonisation TASK-006) → désactivé.
   - id: nvidia_NVIDIA-Nemotron-Nano-9B-v2-Q4_K_M
     name: Nemotron-Nano-9B-v2 (Q4_K_M, hybride Mamba-2 + Attention)
     file: nvidia_NVIDIA-Nemotron-Nano-9B-v2-Q4_K_M.gguf
     ctx: 65536
     parallel: 1
     kv_type: q8_0
-    spec_ngram: true
+    spec_ngram: false
 
   - id: bge-m3-q8_0
     name: BGE-M3 (Q8_0, /v1/embeddings)
@@ -567,6 +598,8 @@ bc250_swap_models:
     ctx_checkpoints: "0"
     kv_type_k: q8_0
     kv_type_v: q4_0
+    # Audit #284 : seule entrée conservée avec ngram — preuve écrite #204
+    # (+61,5 % en code, 20,8 → 33,6 t/s, ngram-mod 16/4, 0 Mo RAM).
     spec_ngram: true
     spec_type: ngram-mod
     cache_reuse: false
@@ -599,7 +632,11 @@ bc250_swap_models:
   # OCR/vision parfait en 4,0 s, MemAvailable min 3 790 Mio, 3/3 OK.
   # Garde `GGML_VK_DISABLE_HOST_VISIBLE_VIDMEM=1` conservée (même correctif
   # que pour l'ancien modèle vision : sans elle, OOM-kill au spawn avec mmproj).
-  # 64k, KV K=q8_0 / V=q4_0, ubatch 384, batch 4096, ngram-mod,ngram-simple.
+  # 64k, KV K=q8_0 / V=q4_0, ubatch 384, batch 4096. Le banc du 21/12/2026 a
+  # mesuré ce preset AVEC `spec_type: ngram-mod,ngram-simple`, mais sans A/B
+  # contre l'absence de ngram ; le ticket #216 a mesuré ngram-mod 16/4 négatif
+  # sur les modèles voisins. Audit #284 : Qwen3VL cité non validé → spec_type
+  # retiré et spec_ngram désactivé, faute de preuve écrite de gain.
   - id: Qwen3VL-8B-Instruct-Q4_K_M
     name: Qwen3VL-8B-Instruct (Q4_K_M + mmproj Q8_0, vision/OCR 64k)
     file: Qwen3VL-8B-Instruct-Q4_K_M.gguf
@@ -610,15 +647,18 @@ bc250_swap_models:
     batch: 4096
     kv_type_k: q8_0
     kv_type_v: q4_0
-    spec_ngram: true
-    spec_type: ngram-mod,ngram-simple
+    # Audit #284 : non validé sans A/B ngram → désactivé.
+    spec_ngram: false
     env:
       GGML_VK_DISABLE_HOST_VISIBLE_VIDMEM: 1
 
   # Devstral-Small-2-24B-Instruct-2512 (banc du 21/12/2026) : code + français,
   # UD-IQ3_XXS. 29,1/21,4 tok/s, prefill 185,5 tok/s, 3/3 OK. À 65 536 le
   # MemAvailable min tombait à 465 Mio : ctx 32 768 pour garantir > 512 Mio.
-  # KV K=q8_0 / V=q4_0, ubatch 384, batch 4096, ngram-mod,ngram-simple.
+  # KV K=q8_0 / V=q4_0, ubatch 384, batch 4096. Le banc du 21/12/2026 a mesuré
+  # ce preset AVEC `spec_type: ngram-mod,ngram-simple`, mais sans A/B ngram
+  # (même situation que Qwen3VL). Audit #284 : aucune preuve écrite de gain →
+  # spec_type retiré et spec_ngram désactivé.
   - id: Devstral-Small-2-24B-Instruct-2512-UD-IQ3_XXS
     name: Devstral-Small-2-24B-Instruct-2512 (UD-IQ3_XXS, 32k)
     file: Devstral-Small-2-24B-Instruct-2512-UD-IQ3_XXS.gguf
@@ -628,5 +668,5 @@ bc250_swap_models:
     batch: 4096
     kv_type_k: q8_0
     kv_type_v: q4_0
-    spec_ngram: true
-    spec_type: ngram-mod,ngram-simple
+    # Audit #284 : non validé sans A/B ngram → désactivé.
+    spec_ngram: false

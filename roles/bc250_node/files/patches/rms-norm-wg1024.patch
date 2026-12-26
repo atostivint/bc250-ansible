@@ -1,0 +1,44 @@
+diff --git a/ggml/src/ggml-vulkan/ggml-vulkan.cpp b/ggml/src/ggml-vulkan/ggml-vulkan.cpp
+index ebccf5d..340af37 100644
+--- a/ggml/src/ggml-vulkan/ggml-vulkan.cpp
++++ b/ggml/src/ggml-vulkan/ggml-vulkan.cpp
+@@ -4402,9 +4402,14 @@ void ggml_vk_load_shaders(vk_device& device, vk_pipeline requested) {
+     // the unrolled fixed-count loop variants miscompile on Qualcomm's driver
+     const uint32_t rms_unroll = device->driver_id != vk::DriverId::eQualcommProprietary;
+ #define RMS_SHADER(name) (rms_subgroups ? name##_subgroup_len : name##_len), (rms_subgroups ? name##_subgroup_data : name##_data)
+-    // 128/256/512 block sizes, picked by row length
++    // 128/256/1024 block sizes, picked by row length. Wide rows prefer 1024 threads
++    // (2 elements per thread at 2048 columns) on AMD wave32 devices that support it.
++    const bool rms_wide_block_1024 = device->vendor_id == VK_VENDOR_ID_AMD &&
++        (device->subgroup_size == 32 || device->subgroup_size == 64) &&
++        device->properties.limits.maxComputeWorkGroupInvocations >= 1024;
++    const uint32_t rms_block_sizes[3] = { 128u, 256u, rms_wide_block_1024 ? 1024u : 512u };
+     for (uint32_t i = 0; i < 3; ++i) {
+-        const uint32_t block_size = 128u << i;
++        const uint32_t block_size = rms_block_sizes[i];
+         const std::string suffix = "_" + std::to_string(block_size);
+         ggml_vk_create_pipeline2(device, device->pipeline_rms_norm[0][0][i], "rms_norm_f32" + suffix, RMS_SHADER(rms_norm_f32), "main", 4, sizeof(vk_op_binary_push_constants), {1, 1, 1}, {0, 0, 0, block_size, rms_unroll}, 1, true, rms_subgroups);
+         ggml_vk_create_pipeline2(device, device->pipeline_rms_norm[0][1][i], "rms_norm_mul_f32" + suffix, RMS_SHADER(rms_norm_f32), "main", 4, sizeof(vk_op_binary_push_constants), {1, 1, 1}, {0, 1, 0, block_size, rms_unroll}, 1, true, rms_subgroups);
+@@ -4426,7 +4431,7 @@ void ggml_vk_load_shaders(vk_device& device, vk_pipeline requested) {
+
+     if (sizeof(vk_op_rms_norm_mul_rope_push_constants) <= device->properties.limits.maxPushConstantsSize) {
+         for (uint32_t i = 0; i < 3; ++i) {
+-            const uint32_t block_size = 128u << i;
++            const uint32_t block_size = rms_block_sizes[i];
+             const std::string suffix = "_" + std::to_string(block_size);
+             ggml_vk_create_pipeline2(device, device->pipeline_rms_norm_mul_rope_f32_f32[i], "rms_norm_mul_rope_f32_f32" + suffix, RMS_SHADER(rms_norm_mul_rope_f32_f32), "main", 7, sizeof(vk_op_rms_norm_mul_rope_push_constants), {1, 1, 1}, {0, 1, 0, block_size, rms_unroll}, 1, true, rms_subgroups);
+             ggml_vk_create_pipeline2(device, device->pipeline_rms_norm_mul_rope_f32_f16[i], "rms_norm_mul_rope_f32_f16" + suffix, RMS_SHADER(rms_norm_mul_rope_f32_f16), "main", 7, sizeof(vk_op_rms_norm_mul_rope_push_constants), {1, 1, 1}, {0, 1, 0, block_size, rms_unroll}, 1, true, rms_subgroups);
+@@ -18170,8 +18175,11 @@ bool ggml_vk_can_fuse_rms_norm_mul_rope(ggml_backend_vk_context * ctx, const str
+         return false;
+     }
+
+-    // shared memory size for passing data from mul->rope
+-    if (mul->ne[0] > 1024) {
++    // shared memory size for passing data from mul->rope: ncols <= 2*BLOCK_SIZE of the selected pipeline
++    const bool rms_wide_block_1024 = ctx->device->vendor_id == VK_VENDOR_ID_AMD &&
++        (ctx->device->subgroup_size == 32 || ctx->device->subgroup_size == 64) &&
++        ctx->device->properties.limits.maxComputeWorkGroupInvocations >= 1024;
++    if (mul->ne[0] > 2 * (rms_wide_block_1024 ? 1024 : 512)) {
+         return false;
+     }
+

@@ -6,8 +6,11 @@ bc250_chat_ctx_checkpoints: 0
 # - fast_ubatch : prefill accéléré sur les modèles ayant >= 4 Gio de marge ;
 # - prompt_cache_reuse : réutilise le KV du system prompt sur les modèles
 #   à attention pure (--cache-reuse N) ;
-# - spec_ngram_enabled : décodage spéculatif n-gram zéro-VRAM sur le code ;
-# - slot_save_path : optionnel pour persister les slots KV sur NVMe.
+# - spec_ngram_enabled : garde GLOBALE du décodage spéculatif n-gram ; depuis
+#   l'audit #284 seul Muse-Glimmer-1.5 l'active (preuve écrite #204, ngram-mod
+#   16/4), les autres modèles restent à `spec_ngram: false` ;
+# - slot_save_path : ACTIF (ticket #284), slots KV persistés sur NVMe sous
+#   /var/lib/bc250/slot-cache et purgés après 7 jours par systemd-tmpfiles.
 bc250_fast_ubatch: 512
 bc250_prompt_cache_reuse: 256
 bc250_spec_ngram_enabled: true
@@ -31,16 +34,23 @@ bc250_cpu_threads: 6
 bc250_audio_chat_ubatch: 1024
 
 # ── Cache de slots KV (`--slot-save-path`) ─────────────────────────────────
-# Désactivé par défaut : llama-server n'écrit les fichiers de slot que si le
-# répertoire existe ET appartient au compte du service. Pour l'activer, une
-# seule ligne suffit — le répertoire est alors créé par `tasks/dirs.yml` :
+# ACTIF depuis le ticket #284 : chemin permanent sur NVMe
+# (/var/lib/bc250/slot-cache), créé par `tasks/dirs.yml` au nom du compte du
+# service (`bc250_llama_user`, mode 0750 — les fichiers de slot contiennent le
+# KV du prompt). Pour désactiver, une seule ligne suffit :
 #
-#   bc250_slot_save_path: "{{ bc250_slot_cache_dir }}"
+#   bc250_slot_save_path: ""
 #
+# Le gabarit llama-swap n'émet `--slot-save-path` que si le chemin est non
+# vide. La purge est déléguée à systemd-tmpfiles : `tasks/dirs.yml` dépose la
+# règle `/etc/tmpfiles.d/bc250-slot-cache.conf` (type `d`, âge
+# `bc250_slot_cache_max_age`) que `systemd-tmpfiles-clean.timer` applique
+# quotidiennement ; les fichiers de slot de plus de 7 jours sont supprimés.
 # ⚠️ Comme la clé d'API, c'est un changement COORDONNÉ (mise à jour du
 # gabarit llama-swap + redémarrage du routeur), jamais un effet de bord.
 bc250_slot_cache_dir: "{{ bc250_base_dir }}/slot-cache"
-bc250_slot_save_path: ""
+bc250_slot_save_path: "{{ bc250_slot_cache_dir }}"
+bc250_slot_cache_max_age: "7d"
 
 # Contexte : ne s'applique plus qu'au mode MONO-MODÈLE. En mode routeur, le
 # contexte se règle PAR MODÈLE via `bc250_router_presets` (voir plus bas) : un
@@ -224,7 +234,7 @@ bc250_router_presets:
   # parallel=1 : une image occupe déjà ~600 tokens de prompt à 768 px, et le
   # contexte utile ne se partage pas sur une charge qui arrive image par image.
   # Qwen3VL-8B-Instruct (21/12/2026) : remplace le modèle vision précédent.
-  # 64k, KV K=q8_0 / V=q4_0, ubatch 384, batch 4096, ngram-mod,ngram-simple.
+  # 64k, KV K=q8_0 / V=q4_0, ubatch 384, batch 4096 ; ngram retiré (audit #284).
   Qwen3VL-8B-Instruct-Q4_K_M:
     mmproj: "/var/lib/bc250/models/mmproj-Qwen3VL-8B-Instruct-Q8_0.gguf"
     c: 65536

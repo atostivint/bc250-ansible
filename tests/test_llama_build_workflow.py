@@ -19,6 +19,8 @@ COMMIT_PINNE = "ca717f3052fc52acb9c0849df901ced6dab34150"
 PATCH_V2 = "bc250-vulkan-opt-v2.patch"
 PATCH_FA = "fa-fix.patch"
 PATCH_LOYAL_PULI = "loyal-puli-hadamard.patch"
+#: Ticket #226, archivé par #284 : quatrième patch, appliqué après les trois autres.
+PATCH_RMS_NORM = "rms-norm-wg1024.patch"
 ARCHIVE = "llama-${VERSION}-bin-ubuntu-vulkan-x64.tar.gz"
 
 
@@ -56,7 +58,10 @@ class WorkflowBuildLlamaPatche(unittest.TestCase):
     def test_declencher_manuel_avec_input_version(self):
         self.assertIn("workflow_dispatch:", self.texte)
         self.assertIn("type: string", self.texte)
-        self.assertIn('default: "patched-ca717f3-v1"', self.texte)
+        # Ticket #284 : le défaut passe à v3 (quatre patches) ; le pin de
+        # 00_core.yml reste sur v2 tant que la release v3 n'est pas publiée.
+        self.assertIn('default: "patched-ca717f3-v3"', self.texte)
+        self.assertNotIn('default: "patched-ca717f3-v1"', self.texte)
         self.assertRegex(self.texte, re.compile(r"^\s+version:\s*$", re.MULTILINE))
         self.assertIn("runs-on: ubuntu-24.04", self.texte)
         self.assertIn("permissions:", self.texte)
@@ -71,19 +76,21 @@ class WorkflowBuildLlamaPatche(unittest.TestCase):
         # Les patches viennent du checkout du dépôt courant (avant le second checkout).
         self.assertIn("actions/checkout@v4", self.texte)
 
-    def test_patches_appliques_dans_l_ordre_v2_puis_fa_fix(self):
+    def test_patches_appliques_dans_l_ordre_v2_fa_fix_loyal_puli_rms(self):
         applications = [
             ligne.strip()
             for ligne in self.texte.splitlines()
             if "git -C llama.cpp apply" in ligne
         ]
-        self.assertEqual(len(applications), 3, msg=applications)
+        self.assertEqual(len(applications), 4, msg=applications)
         self.assertIn(PATCH_V2, applications[0])
         self.assertIn(PATCH_FA, applications[1])
         self.assertIn(PATCH_LOYAL_PULI, applications[2])
+        # Ticket #284 : rms-norm-wg1024 (ticket #226) s'applique APRÈS les trois.
+        self.assertIn(PATCH_RMS_NORM, applications[3])
         for ligne in applications:
             self.assertIn("$GITHUB_WORKSPACE/roles/bc250_node/files/patches/", ligne)
-        # set -e garantit l'échec du job si l'un des deux patches ne s'applique pas.
+        # set -e garantit l'échec du job si l'un des quatre patches ne s'applique pas.
         self.assertTrue(all("set -euo pipefail" in bloc for bloc in self.blocs))
 
     def test_options_cmake_et_cibles_de_build(self):
@@ -146,6 +153,10 @@ class WorkflowBuildLlamaPatche(unittest.TestCase):
         self.assertEqual(publication.count("gh release create"), 2, msg=publication)
         self.assertEqual(publication.count("--verify-tag"), 1, msg=publication)
         self.assertIn("SHA256SUMS.txt", self.texte)
+        # Les notes de release nomment les quatre patches appliqués (dont
+        # rms-norm-wg1024, ticket #226/#284).
+        for patch in (PATCH_V2, PATCH_FA, PATCH_LOYAL_PULI, PATCH_RMS_NORM):
+            self.assertIn(patch, publication, msg=patch)
         self.assertNotIn("secrets.", self.texte)
         # Toute interpolation ${{ }} doit passer par env:, jamais dans un run:.
         for bloc in self.blocs:
@@ -183,5 +194,12 @@ class DocumentationWorkflow(unittest.TestCase):
             "15 546 332",
             "7c48912b8ca86a2804d80fc8d3f525abb34d79522f20c6c47005f0b9e79a05df",
             PATCH_LOYAL_PULI,
+            # Ticket #284 : quatrième patch archivé, ordre, défaut v3 non encore
+            # construit (pin v2 conservé).
+            PATCH_RMS_NORM,
+            "935b9a006292c58a368b411497a3597b5e8cb1f0ca5b28cbcb719097436c7ba8",
+            "3 568",
+            "patched-ca717f3-v3",
+            "bc250-vulkan-opt-v2.patch` → `fa-fix.patch` → `loyal-puli-hadamard.patch` →\n`rms-norm-wg1024.patch`",
         ):
             self.assertIn(fragment, readme, msg=fragment)
