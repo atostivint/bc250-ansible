@@ -58,11 +58,15 @@
         creates: "{{ bc250_audio_cpp_dir }}/audiocpp_server"
       notify: Redémarrer llama-swap (unité utilisateur)
 
-    - name: Archive whisper.cpp épinglée
+    # Ticket #283 : binaire whisper.cpp Vulkan construit par le CI et publié
+    # dans la release `vulkan-96ec4d9` du dépôt atostivint/bc250-ansible.
+    # Le tarball a pour top-level `whisper-vulkan-96ec4d9/` : le chemin
+    # d'installation est donc versionné par `bc250_whisper_bin_version`.
+    - name: Archive whisper.cpp Vulkan épinglée
       ansible.builtin.get_url:
         url: >-
-          https://github.com/ggml-org/whisper.cpp/releases/download/{{ bc250_whisper_bin_version }}/whisper-bin-ubuntu-x64.tar.gz
-        dest: "{{ bc250_downloads_dir }}/whisper-bin-ubuntu-x64-{{ bc250_whisper_bin_version }}.tar.gz"
+          https://github.com/atostivint/bc250-ansible/releases/download/{{ bc250_whisper_bin_version }}/whisper-{{ bc250_whisper_bin_version }}-bin-ubuntu-vulkan-x64.tar.gz
+        dest: "{{ bc250_downloads_dir }}/whisper-{{ bc250_whisper_bin_version }}-bin-ubuntu-vulkan-x64.tar.gz"
         tmp_dest: "{{ bc250_downloads_dir }}"
         checksum: "sha256:{{ bc250_whisper_bin_sha256 }}"
         owner: root
@@ -70,12 +74,13 @@
         mode: "0644"
       when: not ansible_check_mode
 
-    - name: Serveur STT whisper.cpp
+    - name: Serveur STT whisper.cpp Vulkan
       ansible.builtin.unarchive:
-        src: "{{ bc250_downloads_dir }}/whisper-bin-ubuntu-x64-{{ bc250_whisper_bin_version }}.tar.gz"
+        src: "{{ bc250_downloads_dir }}/whisper-{{ bc250_whisper_bin_version }}-bin-ubuntu-vulkan-x64.tar.gz"
         dest: "{{ bc250_audio_root }}/whisper"
         remote_src: true
-        creates: "{{ bc250_audio_root }}/whisper/whisper-bin-ubuntu-x64/whisper-server"
+        creates: "{{ bc250_audio_root }}/whisper/whisper-{{ bc250_whisper_bin_version }}/whisper-server"
+      notify: Redémarrer llama-swap (unité utilisateur)
 
     - name: Poids Whisper large-v3-turbo (Vulkan/CPU, multilingue)
       ansible.builtin.get_url:

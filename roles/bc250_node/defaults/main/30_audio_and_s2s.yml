@@ -36,8 +36,23 @@ bc250_llama_swap_sha256: "68ffcd890a89288d544be15436feadf41eed3ed7910193c112fffd
 bc250_audio_cpp_version: "v0.9.7"
 bc250_audio_cpp_sha256: "31b238ae41289fd72829fd0bf83c0813eef9e4ba99dcb407baf64161875eb91a"
 bc250_audio_cpp_dir: "{{ bc250_audio_root }}/audiocpp-{{ bc250_audio_cpp_version }}"
-bc250_whisper_bin_version: "b5454"
-bc250_whisper_bin_sha256: "a72becf15d7917f990f6313867a52638b82b7f9ef237fb0c980dac56a135781c"
+# whisper.cpp Vulkan (ticket #283) : release construite hors carte par le
+# workflow CI `.github/workflows/build-whisper-vulkan.yml` (run 51973266783)
+# dans le dépôt atostivint/bc250-ansible, tag `vulkan-96ec4d9`. Upstream
+# whisper.cpp v1.9.6, commit 96ec4d9823e9d0211944172da35f9f29134af990,
+# `-DGGML_VULKAN=ON`, `-DGGML_NATIVE=OFF`. Asset
+# `whisper-vulkan-96ec4d9-bin-ubuntu-vulkan-x64.tar.gz` : 12 537 455 octets,
+# SHA256 contrôlé sur l'asset téléchargé, `SHA256SUMS.txt` et digest API
+# GitHub. Top-level du tarball : `whisper-vulkan-96ec4d9/` (binaire +
+# bibliothèques partagées). Campagne #283 : ~0,55–0,64 s/clip en Vulkan avec
+# `--flash-attn` contre ~18,5 s en CPU, WER identique (1,85 %), soit ~31,5×
+# plus rapide.
+# Historique : le pin CPU précédent était l'archive amont ggml-org
+# `whisper-bin-ubuntu-x64.tar.gz` b5454 (libs 1.9.5), SHA256
+# a72becf15d7917f990f6313867a52638b82b7f9ef237fb0c980dac56a135781c ; il reste
+# la référence des mesures de la campagne mais n'est plus téléchargé.
+bc250_whisper_bin_version: "vulkan-96ec4d9"
+bc250_whisper_bin_sha256: "9fada88624df923e3fe32fd38a42cbb814135a191b51671c4efed741d6532f61"
 bc250_whisper_model_sha256: "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2"
 bc250_kokoro_model_sha256: "c6864b5b66e94c83b94c45ad71f6cd1a445f25db19cfc0e59de28c694424ab18"
 
