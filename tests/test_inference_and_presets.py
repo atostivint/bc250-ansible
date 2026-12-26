@@ -456,7 +456,8 @@ class InklingEtArchitecturesExotiques(unittest.TestCase):
         self.swap = _lire(ROLE / "templates/llama-swap.yaml.j2")
 
     def test_inkling_quant_conserve_et_cache_prompt_amont(self):
-        self.assertIn('bc250_llama_version: "patched-ca717f3-v2"', self.defauts)
+        self.assertIn('bc250_llama_version: "patched-ca717f3-v3"', self.defauts)
+        self.assertNotIn('bc250_llama_version: "patched-ca717f3-v2"', self.defauts)
         entrees = {e["id"]: e for e in _entrees_swap()}
         alias = "Inkling-2-Mini-UD-IQ2_XXS"
         self.assertIn(alias, entrees)
@@ -648,11 +649,12 @@ class Qwen4Promotion32k(unittest.TestCase):
         self.swap = _lire(ROLE / "templates/llama-swap.yaml.j2")
 
     def test_binaire_avec_tokenizer_qwen4(self):
-        self.assertIn('bc250_llama_version: "patched-ca717f3-v2"', self.defauts)
+        self.assertIn('bc250_llama_version: "patched-ca717f3-v3"', self.defauts)
         self.assertIn(
-            'bc250_llama_sha256: "7c48912b8ca86a2804d80fc8d3f525abb34d79522f20c6c47005f0b9e79a05df"',
+            'bc250_llama_sha256: "a2d51e71a7e310cfb3d8deda2f79dcbea5c7651585329750a1c8ddf8449232ff"',
             self.defauts,
         )
+        self.assertNotIn('bc250_llama_version: "patched-ca717f3-v2"', self.defauts)
 
     def test_deux_shards_catalogues_avec_leurs_oid(self):
         for name, oid in (
@@ -850,7 +852,7 @@ class TASK028Qwen4BenchUb512(unittest.TestCase):
     nextn, mais le coût du brouillon dépasse le gain sur gfx1013/Vulkan.
     b13000 et b13077 (testés live, sha256 vérifié) : aucun gain significatif,
     `bc250_llama_version` était resté à b12977 à l'époque de ce banc (le pin
-    courant est `patched-ca717f3-v2`). `--slot-save-path` : sauvegarde OK
+    courant est `patched-ca717f3-v3`). `--slot-save-path` : sauvegarde OK
     (162 Mo en 70 ms) mais pas de restauration mesurée au cold start à
     l'époque ; le ticket #284 l'active tout de même par défaut
     (`bc250_slot_save_path: "{{ bc250_slot_cache_dir }}"`), avec un cache

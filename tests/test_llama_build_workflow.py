@@ -58,10 +58,17 @@ class WorkflowBuildLlamaPatche(unittest.TestCase):
     def test_declencher_manuel_avec_input_version(self):
         self.assertIn("workflow_dispatch:", self.texte)
         self.assertIn("type: string", self.texte)
-        # Ticket #284 : le défaut passe à v3 (quatre patches) ; le pin de
-        # 00_core.yml reste sur v2 tant que la release v3 n'est pas publiée.
+        # Ticket #284 : le défaut passe à v3 (quatre patches) ; la release v3
+        # (run 51963427851) est publiée et 00_core.yml épingle v3 (phase 2).
         self.assertIn('default: "patched-ca717f3-v3"', self.texte)
         self.assertNotIn('default: "patched-ca717f3-v1"', self.texte)
+        # Le défaut du workflow et le pin de 00_core.yml doivent rester alignés
+        # (phase 2 v3 faite : release publiée, vérifiée et épinglée).
+        defauts = _lire(RACINE / "roles/bc250_node/defaults/main/00_core.yml")
+        version = re.search(r'^bc250_llama_version:\s*"([^"]+)"', defauts, re.MULTILINE)
+        self.assertIsNotNone(version, "bc250_llama_version absent des defaults")
+        self.assertEqual(version.group(1), "patched-ca717f3-v3")
+        self.assertIn(f'default: "{version.group(1)}"', self.texte)
         self.assertRegex(self.texte, re.compile(r"^\s+version:\s*$", re.MULTILINE))
         self.assertIn("runs-on: ubuntu-24.04", self.texte)
         self.assertIn("permissions:", self.texte)
@@ -194,12 +201,25 @@ class DocumentationWorkflow(unittest.TestCase):
             "15 546 332",
             "7c48912b8ca86a2804d80fc8d3f525abb34d79522f20c6c47005f0b9e79a05df",
             PATCH_LOYAL_PULI,
-            # Ticket #284 : quatrième patch archivé, ordre, défaut v3 non encore
-            # construit (pin v2 conservé).
+            # Ticket #284 : quatrième patch archivé, ordre.
             PATCH_RMS_NORM,
             "935b9a006292c58a368b411497a3597b5e8cb1f0ca5b28cbcb719097436c7ba8",
             "3 568",
+            # Release v3 (run 51963427851) construite, vérifiée et épinglée.
             "patched-ca717f3-v3",
+            "51963427851",
+            "15 547 999",
+            "a2d51e71a7e310cfb3d8deda2f79dcbea5c7651585329750a1c8ddf8449232ff",
+            "llama-patched-ca717f3-v3-bin-ubuntu-vulkan-x64.tar.gz",
             "bc250-vulkan-opt-v2.patch` → `fa-fix.patch` → `loyal-puli-hadamard.patch` →\n`rms-norm-wg1024.patch`",
         ):
             self.assertIn(fragment, readme, msg=fragment)
+        # Phase 2 v3 faite : plus aucune mention de v3 « à construire » ni de
+        # pin v2 présenté comme courant.
+        for obsolete in (
+            "PAS ENCORE FAITE",
+            "n'est pas encore construite",
+            "La v3 reste à dispatcher",
+            "reste volontairement sur `patched-ca717f3-v2`",
+        ):
+            self.assertNotIn(obsolete, readme, msg=obsolete)

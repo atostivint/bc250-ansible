@@ -14,29 +14,38 @@
 # arbitraire en root sur une machine qui n'a pas de Secure Boot.
 
 # ── llama.cpp patché (backend Vulkan/RADV — seul backend viable sur gfx1013) ─
-# Release GitHub du dépôt, publiée le 23/12/2026 par le workflow
-# `.github/workflows/build-llama-patched.yml` (run 51315571395, sur main) :
-# llama.cpp ca717f3 + bc250-vulkan-opt-v2.patch + fa-fix.patch +
-# loyal-puli-hadamard.patch, compilé avec -DGGML_VULKAN=ON -DGGML_NATIVE=OFF
-# (et RPATH relatif `$ORIGIN`).
-# Ce build v2 embarque le patch Hadamard `per_weight` (sign_mode `per_weight`,
-# tenseurs `*.hadamard_d` par poids, cache hdmd_inputs indexé par
-# (cur, rot, signs), `LLM_ARCH_MUSE_GLIMMER` enregistrée et tenseurs
-# optionnels dans `src/models/muse-glimmer.cpp`). AUCUN gain mesuré à ce jour,
-# aucun apply carte : la conversion GGUF Loyal-Puli et son benchmark restent à
-# faire (voir roles/bc250_node/files/patches/README.md).
-# Asset `llama-patched-ca717f3-v2-bin-ubuntu-vulkan-x64.tar.gz`,
-# 15 546 332 octets, SHA256 vérifié sur l'asset téléchargé et SHA256SUMS.txt.
-# Historique : v1 (run 51163015822, 15 546 311 octets, SHA
+# Release GitHub du dépôt, publiée le 26/12/2026 par le workflow
+# `.github/workflows/build-llama-patched.yml` (run 51963427851, sur main) :
+# llama.cpp ca717f3 + les quatre patches Vulkan (MoE v2, fa-fix,
+# loyal-puli-hadamard, puis correctif workgroup rms_norm 1024 du ticket #226,
+# dans cet ordre), compilé avec -DGGML_VULKAN=ON -DGGML_NATIVE=OFF (et RPATH
+# relatif `$ORIGIN`).
+# Ce build v3 ajoute au build v2 le workgroup `rms_norm` 1024 sur AMD
+# (ticket #226 : pipelines `rms_norm` et `rms_norm_mul_rope` fusionnés, borne
+# de fusion portée à 2 * block_size).
+# AUCUN gain mesuré à ce jour, aucun apply carte : la conversion GGUF
+# Loyal-Puli et son benchmark restent à faire (voir
+# roles/bc250_node/files/patches/README.md).
+# Asset `llama-patched-ca717f3-v3-bin-ubuntu-vulkan-x64.tar.gz`,
+# 15 547 999 octets, SHA256 vérifié sur l'asset téléchargé, SHA256SUMS.txt et
+# digest API (sha256:a2d51e71…4232ff).
+# Historique : v2 (run 51315571395, 23/12/2026, asset
+# `llama-patched-ca717f3-v2-bin-ubuntu-vulkan-x64.tar.gz`, 15 546 332 octets,
+# SHA 7c48912b8ca86a2804d80fc8d3f525abb34d79522f20c6c47005f0b9e79a05df) portait
+# v2 + fa-fix + loyal-puli-hadamard (patch Hadamard `per_weight`, sign_mode
+# `per_weight`, tenseurs `*.hadamard_d` par poids, cache hdmd_inputs indexé
+# par (cur, rot, signs), `LLM_ARCH_MUSE_GLIMMER` enregistrée et tenseurs
+# optionnels dans `src/models/muse-glimmer.cpp`) ; v1 (run 51163015822,
+# 15 546 311 octets, SHA
 # 50ddd7525e66f2bff479ab3650b9f9448e8cf95f6fe87bc83594ad47359b353c) ne portait
 # que v2 + fa-fix ; avant elle, le pin amont ggml-org était b12977 (2026-12-04,
 # tokenizer Qwen4), quand les correctifs Vulkan MoE v2 n'étaient qu'archivés
 # dans files/patches/.
 # Pour monter de version : changer version, url et sha256 ensemble après un run
 # réussi du workflow et le relevé du SHA256 de l'asset publié.
-bc250_llama_version: "patched-ca717f3-v2"
+bc250_llama_version: "patched-ca717f3-v3"
 bc250_llama_url: "https://github.com/atostivint/bc250-ansible/releases/download/{{ bc250_llama_version }}/llama-{{ bc250_llama_version }}-bin-ubuntu-vulkan-x64.tar.gz"
-bc250_llama_sha256: "7c48912b8ca86a2804d80fc8d3f525abb34d79522f20c6c47005f0b9e79a05df"
+bc250_llama_sha256: "a2d51e71a7e310cfb3d8deda2f79dcbea5c7651585329750a1c8ddf8449232ff"
 
 # ── bc250_memcfg (split RAM/VRAM, écrit dans le CMOS, BIOS stock accepté) ────
 bc250_memcfg_version: "v0.1"
