@@ -193,6 +193,15 @@ redémarrage du routeur).
 aucun benchmark GPU autorisé, aucun jeu de chunks réels disponible. À faire
 dans une session de bench dédiée, avec l'accord de l'opérateur.
 
+## Instabilité matérielle observée — resets 0xCF9 (26/12/2026)
+
+Lors de benchmarks le 26/12/2026, la carte a subi 3 resets en ~17 min, avec
+`reset control register 0xCF9; a parity error occurred` à ~08:05:41, 08:13:17
+et 08:22:57 UTC, une température ≤ 81 °C et aucune trace `amdgpu`, OOM ou
+thermique dans les logs. Hypothèses à investiguer sans conclure : alimentation
+ou prise, stabilité mémoire/CPU/GPU, ou coïncidence avec la fin d'un run ou d'un
+rebuild. Aucune mesure ne permet encore de trancher.
+
 ## License
 
 [MIT](LICENSE)
