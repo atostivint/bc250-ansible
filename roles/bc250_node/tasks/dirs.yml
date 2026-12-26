@@ -90,3 +90,13 @@
     - not (bc250_slot_cache_owner.failed | default(true))
     - bc250_slot_tmpfiles_rule is changed
     - not ansible_check_mode
+
+# Revue #284 : si le cache est désactivé (`bc250_slot_save_path: ""`), la
+# règle tmpfiles résiduelle d'un apply précédent ne doit pas rester active
+# (elle continuerait à nettoyer un répertoire que le rôle ne gère plus).
+# `file: state=absent` est idempotent et sûr en --check (signale sans écrire).
+- name: Règle systemd-tmpfiles du cache de slots retirée si cache désactivé
+  ansible.builtin.file:
+    path: /etc/tmpfiles.d/bc250-slot-cache.conf
+    state: absent
+  when: bc250_slot_save_path | length == 0

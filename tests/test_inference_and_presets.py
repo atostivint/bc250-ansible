@@ -1504,6 +1504,11 @@ class PresetsSwapOptimises(unittest.TestCase):
         self.assertIn("- --create", bloc)
         self.assertIn("bc250_slot_tmpfiles_rule is changed", bloc)
         self.assertIn("not ansible_check_mode", bloc)
+        # Revue #284 : quand le cache est désactivé (chemin vide), la règle
+        # tmpfiles résiduelle est supprimée (state: absent), idempotent.
+        self.assertIn("path: /etc/tmpfiles.d/bc250-slot-cache.conf", bloc)
+        self.assertIn("state: absent", bloc)
+        self.assertIn("bc250_slot_save_path | length == 0", bloc)
         regle = _lire(ROLE / "templates/bc250-slot-cache.conf.j2")
         self.assertIn(
             "d {{ bc250_slot_save_path }} 0750 {{ bc250_llama_user }} "

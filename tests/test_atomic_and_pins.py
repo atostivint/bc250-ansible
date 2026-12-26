@@ -237,11 +237,13 @@ class PatchVulkanMoEArchive(unittest.TestCase):
             7294,
             "15337db6b043f87925231c4b539d940f4a4f47f518d44eebad07daf8226afd58",
         ),
-        # Ticket #284 : fichier réel de la carte (/var/tmp/bench-kernels-226/
-        # rms-norm-wg1024.patch), 2 537 octets, +12/−4, LF sans CR.
+        # Ticket #284 : patch corrigé en revue depuis l'arbre ca717f3 + 4
+        # patches (fichier carte d'origine : 2 537 o, +12/−4, c49d7b65…, qui
+        # oubliait la seconde boucle rms_norm_mul_rope). 3 568 octets, +13/−5,
+        # 44 lignes, LF sans CR (contexte vide sans espace finale).
         "rms-norm-wg1024.patch": (
-            2537,
-            "c49d7b65eddf35ce249ebddc618cd2760e6602348bd7245da9886cab820bbf73",
+            3568,
+            "935b9a006292c58a368b411497a3597b5e8cb1f0ca5b28cbcb719097436c7ba8",
         ),
     }
 
@@ -291,9 +293,10 @@ class PatchVulkanMoEArchive(unittest.TestCase):
         )
         ajouts = sum(1 for l in lignes if l.startswith("+") and not l.startswith("+++"))
         retraits = sum(1 for l in lignes if l.startswith("-") and not l.startswith("---"))
-        self.assertEqual((ajouts, retraits), (12, 4))
+        self.assertEqual((ajouts, retraits), (13, 5))
         for fragment in (
             "@@ -4402,9 +4402,14 @@",
+            "@@ -4426,7 +4431,7 @@",
             "@@ -18170,8 +18175,11 @@",
             "void ggml_vk_load_shaders(",
             "ggml_vk_can_fuse_rms_norm_mul_rope(",
@@ -304,9 +307,33 @@ class PatchVulkanMoEArchive(unittest.TestCase):
             "mul->ne[0] > 2 * (rms_wide_block_1024 ? 1024 : 512)",
         ):
             self.assertIn(fragment, rms, msg=fragment)
-        # Le blob pré-image est 0f226e2 (sortie de bc250-vulkan-opt-v2.patch) :
-        # rms-norm-wg1024 s'applique donc APRÈS v2, et en dernier dans le workflow.
-        self.assertIn("index 0f226e2..31458d3 100644", rms)
+        # Revue #284 : la SECONDE boucle (pipelines fusionnés
+        # pipeline_rms_norm_mul_rope_*) ne doit plus garder `128u << i` (512),
+        # sinon la fusion autorisée jusqu'à 2*1024=2048 colonnes déborderait
+        # rope_data_a[2*512]. Elle doit utiliser rms_block_sizes[i] comme la
+        # première boucle.
+        self.assertIn(
+            "-            const uint32_t block_size = 128u << i;\n"
+            "+            const uint32_t block_size = rms_block_sizes[i];\n"
+            "             const std::string suffix = \"_\" + std::to_string(block_size);\n"
+            "             ggml_vk_create_pipeline2(device, device->pipeline_rms_norm_mul_rope_f32_f32[i],",
+            rms,
+        )
+        ajoutees = [l for l in lignes if l.startswith("+") and not l.startswith("+++")]
+        self.assertFalse(
+            [l for l in ajoutees if "128u << i" in l],
+            "aucune ligne ajoutée ne doit garder 128u << i",
+        )
+        self.assertEqual(
+            sum(1 for l in ajoutees if l[1:].strip() == "const uint32_t block_size = rms_block_sizes[i];"),
+            2,
+            "première ET seconde boucle doivent utiliser rms_block_sizes[i]",
+        )
+        # Le blob pré-image est ebccf5d (ca717f3 après v2 puis fa-fix) : le patch
+        # s'applique APRÈS v2 + fa-fix, et en dernier dans le workflow (loyal ne
+        # touche pas ggml-vulkan.cpp). Vérifié par application réelle des 4
+        # patches dans l'ordre sur ca717f3.
+        self.assertIn("index ebccf5d..340af37 100644", rms)
         rms_patch = _lire(self.PATCHES / "README.md")
         self.assertIn(
             "`bc250-vulkan-opt-v2.patch` → `fa-fix.patch` → `loyal-puli-hadamard.patch` →\n`rms-norm-wg1024.patch`",
@@ -335,8 +362,12 @@ class PatchVulkanMoEArchive(unittest.TestCase):
             # Ticket #284 : quatrième patch archivé (ticket #226), défaut v3 non
             # encore construit, pin v2 conservé.
             "rms-norm-wg1024.patch",
+            "935b9a006292c58a368b411497a3597b5e8cb1f0ca5b28cbcb719097436c7ba8",
+            "3 568",
+            # Le fichier carte d'origine (incomplet) reste documenté comme origine.
             "c49d7b65eddf35ce249ebddc618cd2760e6602348bd7245da9886cab820bbf73",
             "2 537",
+            "pipeline_rms_norm_mul_rope_*",
             "patched-ca717f3-v3",
         ):
             self.assertIn(fragment, readme, msg=fragment)

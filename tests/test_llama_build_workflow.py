@@ -197,8 +197,8 @@ class DocumentationWorkflow(unittest.TestCase):
             # Ticket #284 : quatrième patch archivé, ordre, défaut v3 non encore
             # construit (pin v2 conservé).
             PATCH_RMS_NORM,
-            "c49d7b65eddf35ce249ebddc618cd2760e6602348bd7245da9886cab820bbf73",
-            "2 537",
+            "935b9a006292c58a368b411497a3597b5e8cb1f0ca5b28cbcb719097436c7ba8",
+            "3 568",
             "patched-ca717f3-v3",
             "bc250-vulkan-opt-v2.patch` → `fa-fix.patch` → `loyal-puli-hadamard.patch` →\n`rms-norm-wg1024.patch`",
         ):
