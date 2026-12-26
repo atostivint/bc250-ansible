@@ -625,3 +625,32 @@ class UniteLlamaSwapResilienteOOM(unittest.TestCase):
                     rf"(?m)^{re.escape(fragment)}\s*$",
                     f"{fragment} doit être une directive active du [Service]",
                 )
+
+
+class CoResidenceAudioCpp(unittest.TestCase):
+    """Ticket #283 : max_loaded_models paramétrable, défaut 2 mesuré sur la carte.
+
+    Avec max_loaded_models=1, chaque bascule STT↔TTS recharge le modèle évincé
+    (Kokoro 13,9–14,2 s, Parakeet-TDT 1,3–1,9 s mesurés le 26/12/2026). À 2,
+    parakeet-tdt-v3 + kokoro (ou pocket-tts-fr) restent résidents : bascule
+    sans rechargement, GTT combinée mesurée 2,95 Gio au pic (m2) et 3,38 Gio
+    en m3, RSS process max 1 406 Mio (m2) / 1 412 Mio (m3), MemAvailable
+    ≥ 8 594 Mio (m2).
+    """
+
+    def setUp(self) -> None:
+        self.defauts = _lire_defauts()
+        self.kokoro = _lire(ROLE / "templates/kokoro-server.json.j2")
+
+    def test_defaut_deux_modeles_residents(self):
+        trouve = re.search(
+            r"^bc250_audio_max_loaded_models:\s*(\d+)\s*$", self.defauts, re.MULTILINE
+        )
+        self.assertIsNotNone(trouve, "bc250_audio_max_loaded_models absent des defaults")
+        self.assertEqual(trouve.group(1), "2")
+
+    def test_gabarit_utilise_la_variable_et_plus_le_un_en_dur(self):
+        self.assertIn(
+            '"max_loaded_models": {{ bc250_audio_max_loaded_models | int }},', self.kokoro
+        )
+        self.assertNotIn('"max_loaded_models": 1,', self.kokoro)
