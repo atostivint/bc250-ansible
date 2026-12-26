@@ -185,16 +185,20 @@ models:
 
 
 {% if "stt-fr" in bc250_model_ids_active %}
+  # Ticket #283 : whisper.cpp Vulkan épinglé par bc250_whisper_bin_version
+  # (release vulkan-96ec4d9) ; --flash-attn est le drapeau de la commande
+  # mesurée en campagne (~0,55–0,64 s/clip contre ~18,5 s en CPU, WER égal).
   stt-fr:
     name: Whisper large-v3-turbo (FR)
     capabilities: { in: [audio], out: [text] }
     proxy: http://127.0.0.1:18082
     cmd: >-
-      env LD_LIBRARY_PATH={{ bc250_audio_root }}/whisper/whisper-bin-ubuntu-x64
-      {{ bc250_audio_root }}/whisper/whisper-bin-ubuntu-x64/whisper-server
+      env LD_LIBRARY_PATH={{ bc250_audio_root }}/whisper/whisper-{{ bc250_whisper_bin_version }}
+      {{ bc250_audio_root }}/whisper/whisper-{{ bc250_whisper_bin_version }}/whisper-server
       --host 127.0.0.1 --port 18082
       --model {{ bc250_audio_data_dir }}/ggml-large-v3-turbo-q5_0.bin
       --language fr --threads {{ bc250_cpu_threads }}
+      --flash-attn
       --inference-path /v1/audio/transcriptions
     checkEndpoint: /
     ttl: {{ bc250_audio_ttl_seconds }}

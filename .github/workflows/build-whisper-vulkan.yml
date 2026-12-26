@@ -12,9 +12,10 @@ on:
         description: "Version du binaire whisper.cpp Vulkan (tag de release et nom du top-level du tarball)"
         required: true
         type: string
-        # v1 = v1.9.6 (commit 96ec4d9) + GGML_VULKAN=ON. Tant que la release n'a
-        # pas été construite et vérifiée sur la carte, aucun pin de rôle ne
-        # référence cette version (ticket #283, phase mesures).
+        # v1 = v1.9.6 (commit 96ec4d9) + GGML_VULKAN=ON. Release publiée par le
+        # run 51973266783 (asset 12 537 455 octets, SHA256 9fada886…) et épinglée
+        # dans le rôle (bc250_whisper_bin_version, ticket #283) ; le déploiement
+        # sur la carte reste à faire.
         default: "vulkan-96ec4d9"
 
 permissions:
