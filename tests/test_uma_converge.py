@@ -95,6 +95,66 @@ class CoupeCircuitUmaConverge(unittest.TestCase):
         self.assertLess(porte, outil, "l'écriture CMOS reste possible après la purge")
         self.assertLess(outil, reboot, "le reboot d'application suit l'écriture CMOS")
 
+    def test_horloge_invalide_une_tentative_par_boot(self):
+        # 4. RTC sans pile au boot / NTP plus tard : une horloge manifestement
+        #    fausse (avant 2026, entrées futures, ou horloge figée) ne doit pas
+        #    déclencher l'abandon sur 3 essais ; on limite à un essai par boot.
+        self.assertIn("readonly MIN_EPOCH=1767225600", self.texte)
+        self.assertIn("readonly BOOT_ID_FILE=/proc/sys/kernel/random/boot_id", self.texte)
+        self.assertIn("boot_id=", self.texte)
+        self.assertIn('echo "$now $boot_id" >> "$ATTEMPTS"', self.texte)
+
+        condition = next(
+            i for i, ligne in enumerate(self.lignes)
+            if "if " in ligne and '"$now" -lt "$MIN_EPOCH"' in ligne
+        )
+        self.assertIn('"$futur" -eq 1', self.lignes[condition])
+        self.assertIn('"$trop_recent" -eq 1', self.lignes[condition])
+
+        # Dans ce mode, une tentative déjà faite dans le boot courant abandonne
+        # temporairement (exit 1) sans écrire le CMOS ni redémarrer.
+        garde = next(
+            i for i, ligne in enumerate(self.lignes)
+            if "if " in ligne and '"$meme_boot" -eq 1' in ligne
+        )
+        self.assertGreater(garde, condition)
+        corps = "\n".join(self.lignes[garde:garde + 4])
+        self.assertIn("log ", corps)
+        self.assertIn("abandon temporaire", corps)
+        self.assertIn("exit 1", corps)
+        self.assertNotIn("$TOOL", corps)
+        self.assertNotIn("systemctl reboot", corps)
+
+        # L'essai est enregistré avec le boot_id, après la branche d'abandon.
+        ajout = next(
+            i for i, ligne in enumerate(self.lignes)
+            if 'echo "$now $boot_id" >> "$ATTEMPTS"' in ligne
+        )
+        self.assertGreater(ajout, garde)
+
+    def test_entrees_futures_hors_fenetre(self):
+        # 5. La purge ne garde que [now-WINDOW, now] : une entrée future
+        #    (horloge revenue en arrière) ou trop ancienne est jetée.
+        purge = next(ligne for ligne in self.lignes if "now-win" in ligne)
+        self.assertIn("$1 >= now-win", purge)
+        self.assertIn("$1 <= now", purge)
+        # L'analyse signale les entrées futures/figées avant de compter.
+        self.assertIn("ts >= now", self.texte)
+        self.assertIn("trop_recent", self.texte)
+        self.assertIn("readonly MIN_REBOOT_GAP=", self.texte)
+
+    def test_desactivation_avant_toute_ecriture(self):
+        # 6. .disabled sort 0 avant la lecture de l'horloge et l'écriture.
+        disable = next(
+            i for i, ligne in enumerate(self.lignes)
+            if "if " in ligne and '-e "$DISABLE_FILE"' in ligne
+        )
+        ajout = next(
+            i for i, ligne in enumerate(self.lignes)
+            if '>> "$ATTEMPTS"' in ligne
+        )
+        self.assertLess(disable, ajout)
+
 
 if __name__ == "__main__":
     unittest.main()

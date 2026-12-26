@@ -9,6 +9,13 @@
 #
 # Échoue fermé : en cas de doute, il ne redémarre pas et la carte reste sur le
 # split que le BIOS a chargé.
+#
+# Horloge : la RTC de la carte n'a pas de pile et repart au 16/10/2026 à froid ;
+# le service tourne avant le réseau, donc avant NTP. Des horodatages d'essais
+# peuvent donc être dans le futur par rapport à `now`, ou identiques à chaque
+# boot. On ne compte les tentatives dans la fenêtre glissante que si l'horloge
+# est plausible ; sinon on autorise UNE tentative par boot (boot_id), pour ne
+# jamais bloquer la convergence sur une horloge fausse.
 set -uo pipefail
 
 readonly DESIRED_FILE=/etc/bc250/uma-size
@@ -17,6 +24,9 @@ readonly ATTEMPTS=/var/lib/bc250/uma-converge.attempts
 readonly TOOL=/usr/local/sbin/bc250memcfg
 readonly WINDOW=1800          # 30 min
 readonly MAX_ATTEMPTS=3
+readonly MIN_EPOCH=1767225600 # 2026-01-01 : en dessous, horloge non initialisée
+readonly MIN_REBOOT_GAP=10    # s : un vrai reboot prend plus que ça
+readonly BOOT_ID_FILE=/proc/sys/kernel/random/boot_id
 
 log() { echo "uma-converge: $*"; }
 
@@ -49,18 +59,55 @@ fi
 mkdir -p "$(dirname "$ATTEMPTS")" 2>/dev/null
 touch "$ATTEMPTS" 2>/dev/null
 now=$(date +%s)
-awk -v now="$now" -v win="$WINDOW" '$1 ~ /^[0-9]+$/ && $1 > now-win' "$ATTEMPTS" 2>/dev/null \
-    > "${ATTEMPTS}.tmp" && mv "${ATTEMPTS}.tmp" "$ATTEMPTS"
-attempts=$(wc -l < "$ATTEMPTS" 2>/dev/null || echo 0)
+boot_id=$(cat "$BOOT_ID_FILE" 2>/dev/null | tr -d '[:space:]' || true)
+[ -n "$boot_id" ] || boot_id=inconnu
 
-if [ "$attempts" -ge "$MAX_ATTEMPTS" ]; then
-    # Abandon TEMPORAIRE : le fichier .disabled est réservé à l'opérateur.
-    # Les entrées de plus de WINDOW sont déjà purgées plus haut : au réveil
-    # suivant (> 30 min), la fenêtre sera vide et la convergence repartira.
-    log "$attempts tentatives en $((WINDOW / 60)) min : abandon temporaire, la carte reste à ${current}M ; réessai au réveil suivant"
-    exit 1
+# Chaque ligne du fichier : "<epoch> <boot_id>".
+# Analyse sans modifier le fichier :
+#   fenetre     entrées dans [now-WINDOW, now]
+#   futur       au moins une entrée >= now (horloge revenue en arrière ou figée)
+#   meme_boot   une entrée porte déjà le boot_id courant
+#   trop_recent entrée d'un autre boot à moins de MIN_REBOOT_GAP (horloge figée)
+analyse=$(awk -v now="$now" -v win="$WINDOW" -v boot="$boot_id" -v gap="$MIN_REBOOT_GAP" '
+    $1 ~ /^[0-9]+$/ {
+        ts = $1 + 0
+        bid = (NF >= 2 ? $2 : "inconnu")
+        if (ts >= now) futur = 1
+        if (bid == boot) meme_boot = 1
+        if (bid != boot && ts < now && now - ts < gap) trop_recent = 1
+        if (ts >= now - win && ts <= now) fenetre++
+    }
+    END { printf "%d %d %d %d\n", fenetre + 0, futur + 0, meme_boot + 0, trop_recent + 0 }
+' "$ATTEMPTS" 2>/dev/null)
+read -r fenetre futur meme_boot trop_recent <<< "${analyse:-0 0 0 0}"
+
+if [ "$now" -lt "$MIN_EPOCH" ] || [ "$futur" -eq 1 ] || [ "$trop_recent" -eq 1 ]; then
+    # Horloge non fiable : les horodatages ne veulent rien dire. Une seule
+    # tentative par boot, repérée par boot_id, pour ne pas boucler dans le
+    # même boot ; les entrées ne sont pas purgées tant qu'on ne peut pas les
+    # dater (elles redeviendront exploitables quand l'horloge sera juste).
+    if [ "$meme_boot" -eq 1 ]; then
+        log "horloge non fiable et tentative déjà faite dans ce boot : abandon temporaire, la carte reste à ${current}M"
+        exit 1
+    fi
+    log "horloge non fiable (now=${now}) : une seule tentative pour ce boot"
+else
+    # Horloge plausible : anti-boucle glissant. On ne garde que les entrées
+    # dans [now-WINDOW, now] ; les entrées futures (horloge revenue en
+    # arrière) ou trop anciennes sont jetées pour ne pas bloquer la convergence.
+    awk -v now="$now" -v win="$WINDOW" '$1 ~ /^[0-9]+$/ && $1 >= now-win && $1 <= now' "$ATTEMPTS" 2>/dev/null \
+        > "${ATTEMPTS}.tmp" && mv "${ATTEMPTS}.tmp" "$ATTEMPTS"
+    attempts=$(wc -l < "$ATTEMPTS" 2>/dev/null || echo 0)
+
+    if [ "$attempts" -ge "$MAX_ATTEMPTS" ]; then
+        # Abandon TEMPORAIRE : le fichier .disabled est réservé à l'opérateur.
+        # Les entrées de plus de WINDOW sont déjà purgées plus haut : au réveil
+        # suivant (> 30 min), la fenêtre sera vide et la convergence repartira.
+        log "$attempts tentatives en $((WINDOW / 60)) min : abandon temporaire, la carte reste à ${current}M ; réessai au réveil suivant"
+        exit 1
+    fi
 fi
-echo "$now" >> "$ATTEMPTS"
+echo "$now $boot_id" >> "$ATTEMPTS"
 
 if [ ! -x "$TOOL" ]; then
     log "$TOOL absent ou non exécutable — rien fait"
