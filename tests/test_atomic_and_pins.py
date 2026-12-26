@@ -97,20 +97,29 @@ class ApprovisionnementEpingle(unittest.TestCase):
         url = re.search(r'^bc250_llama_url:\s*"([^"]+)"', defauts, re.MULTILINE)
         self.assertIsNotNone(url, "bc250_llama_url absent des defaults")
         self.assertIn("{{ bc250_llama_version }}", url.group(1))
-        # Le pin courant est la release vérifiée patched-ca717f3-v2 (run 51315571395,
-        # asset 15 546 332 octets, SHA256 contrôlé sur l'asset téléchargé et
-        # SHA256SUMS.txt).
-        self.assertEqual(version.group(1), "patched-ca717f3-v2")
+        # Le pin courant est la release vérifiée patched-ca717f3-v3 (run 51963427851,
+        # asset 15 547 999 octets, SHA256 contrôlé sur l'asset téléchargé,
+        # SHA256SUMS.txt et le digest API).
+        self.assertEqual(version.group(1), "patched-ca717f3-v3")
         self.assertIn(
-            'bc250_llama_sha256: "7c48912b8ca86a2804d80fc8d3f525abb34d79522f20c6c47005f0b9e79a05df"',
+            'bc250_llama_sha256: "a2d51e71a7e310cfb3d8deda2f79dcbea5c7651585329750a1c8ddf8449232ff"',
             defauts,
         )
         rendue = url.group(1).replace("{{ bc250_llama_version }}", version.group(1))
         self.assertEqual(
             rendue,
             "https://github.com/atostivint/bc250-ansible/releases/download/"
-            "patched-ca717f3-v2/llama-patched-ca717f3-v2-bin-ubuntu-vulkan-x64.tar.gz",
+            "patched-ca717f3-v3/llama-patched-ca717f3-v3-bin-ubuntu-vulkan-x64.tar.gz",
         )
+        # L'ancien pin v2 reste documenté dans l'historique des defaults, mais
+        # n'est plus la version épinglée.
+        self.assertNotIn('bc250_llama_version: "patched-ca717f3-v2"', defauts)
+        self.assertNotIn(
+            'bc250_llama_sha256: "7c48912b8ca86a2804d80fc8d3f525abb34d79522f20c6c47005f0b9e79a05df"',
+            defauts,
+        )
+        self.assertIn("7c48912b8ca86a2804d80fc8d3f525abb34d79522f20c6c47005f0b9e79a05df", defauts)
+        self.assertIn("patched-ca717f3-v2", defauts)
         # tasks/inference.yml consomme la variable, jamais l'URL amont codée en dur.
         inference = _lire(ROLE / "tasks/inference.yml")
         self.assertIn('url: "{{ bc250_llama_url }}"', inference)
@@ -214,11 +223,12 @@ class PatchVulkanMoEArchive(unittest.TestCase):
     Les patches sont archivés dans `roles/bc250_node/files/patches/`,
     avec leur SHA256, leur taille et le commit amont de base annoncé par le
     ticket (`ca717f3`). Le workflow CI `build-llama-patched.yml` les applique
-    hors carte pour produire la release `patched-ca717f3-v2` (v2 + fa-fix +
-    `loyal-puli-hadamard.patch`, ticket #231) ; le quatrième,
-    `rms-norm-wg1024.patch` (ticket #226, archivé par #284), est appliqué
-    après les trois autres (défaut d'input `patched-ca717f3-v3`, non encore
-    construit). Aucune tâche Ansible ne les copie ni ne les applique. Le
+    hors carte pour produire la release `patched-ca717f3-v3` (les quatre
+    patches : v2 + fa-fix + `loyal-puli-hadamard.patch`, ticket #231, puis
+    `rms-norm-wg1024.patch`, ticket #226 archivé par #284 ; run 51963427851),
+    désormais construite, vérifiée et épinglée dans `00_core.yml`. Historique :
+    `patched-ca717f3-v1` (v2 + fa-fix) puis `patched-ca717f3-v2` (trois
+    premiers patches). Aucune tâche Ansible ne les copie ni ne les applique. Le
     déploiement et la validation sur la carte restent à faire (BLOQUÉ carte).
     """
 
@@ -359,8 +369,7 @@ class PatchVulkanMoEArchive(unittest.TestCase):
             "15 546 332",
             "7c48912b8ca86a2804d80fc8d3f525abb34d79522f20c6c47005f0b9e79a05df",
             "loyal-puli-hadamard.patch",
-            # Ticket #284 : quatrième patch archivé (ticket #226), défaut v3 non
-            # encore construit, pin v2 conservé.
+            # Ticket #284 : quatrième patch archivé (ticket #226).
             "rms-norm-wg1024.patch",
             "935b9a006292c58a368b411497a3597b5e8cb1f0ca5b28cbcb719097436c7ba8",
             "3 568",
@@ -368,9 +377,29 @@ class PatchVulkanMoEArchive(unittest.TestCase):
             "c49d7b65eddf35ce249ebddc618cd2760e6602348bd7245da9886cab820bbf73",
             "2 537",
             "pipeline_rms_norm_mul_rope_*",
+            # Release v3 (ticket #284, phase 2) : run, asset, taille, SHA256 et
+            # URL vérifiés puis épinglés.
             "patched-ca717f3-v3",
+            "51963427851",
+            "15 547 999",
+            "a2d51e71a7e310cfb3d8deda2f79dcbea5c7651585329750a1c8ddf8449232ff",
+            "llama-patched-ca717f3-v3-bin-ubuntu-vulkan-x64.tar.gz",
+            (
+                "https://github.com/atostivint/bc250-ansible/releases/download/"
+                "patched-ca717f3-v3/llama-patched-ca717f3-v3-bin-ubuntu-vulkan-x64.tar.gz"
+            ),
         ):
             self.assertIn(fragment, readme, msg=fragment)
+        # La phase 2 v3 est faite : le README ne doit plus présenter la v3 comme
+        # non construite ni le pin v2 comme courant.
+        for obsolete in (
+            "PAS ENCORE FAITE",
+            "n'est pas encore construite",
+            "reste volontairement sur `patched-ca717f3-v2`",
+            "La v3 reste à dispatcher",
+            "Release v3 (workflow prêt, PAS encore construite)",
+        ):
+            self.assertNotIn(obsolete, readme, msg=obsolete)
         # Aucun patch n'est copié/appliqué par le rôle : le build CI le fait
         # hors carte, et le rôle consomme l'asset publié via ses pins réels.
         taches = "\n".join(_fichiers_taches().values())
@@ -380,11 +409,11 @@ class PatchVulkanMoEArchive(unittest.TestCase):
         self.assertNotIn("rms-norm-wg1024", taches)
         defauts = _lire_defauts()
         # Les patches restent hors des defaults Ansible aussi (seul le README
-        # et le workflow les nomment) : le pin v2 n'est pas touché ici.
+        # et le workflow les nomment) : le pin courant est v3.
         self.assertNotIn("rms-norm-wg1024", defauts)
-        self.assertIn('bc250_llama_version: "patched-ca717f3-v2"', defauts)
+        self.assertIn('bc250_llama_version: "patched-ca717f3-v3"', defauts)
         self.assertIn(
-            'bc250_llama_sha256: "7c48912b8ca86a2804d80fc8d3f525abb34d79522f20c6c47005f0b9e79a05df"',
+            'bc250_llama_sha256: "a2d51e71a7e310cfb3d8deda2f79dcbea5c7651585329750a1c8ddf8449232ff"',
             defauts,
         )
         self.assertIn("bc250_llama_url:", defauts)
