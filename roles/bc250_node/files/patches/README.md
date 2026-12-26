@@ -3,9 +3,14 @@
 Patches **archivés** dans le rôle, tels quels, et **consommés par le workflow
 CI de build** `.github/workflows/build-llama-patched.yml` (hors carte). Ils ne
 sont **ni copiés ni appliqués par Ansible** : aucune tâche ne référence ce
-dossier. Le binaire du chat est désormais la release `patched-ca717f3-v2`
-construite depuis ces patches (v2 + fa-fix + loyal-puli-hadamard) et épinglée
-dans `defaults/main/00_core.yml` (voir « État du déploiement » plus bas).
+dossier. Le binaire du chat reste la release `patched-ca717f3-v2`
+construite depuis les trois premiers patches (v2 + fa-fix +
+loyal-puli-hadamard) et épinglée dans `defaults/main/00_core.yml` (voir « État
+du déploiement » plus bas). Le quatrième patch, `rms-norm-wg1024.patch`
+(ticket #226, archivé par le ticket #284), est appliqué par le workflow CI
+**après** les trois autres : son défaut d'input devient
+`patched-ca717f3-v3`, mais la release v3 n'est pas encore construite ni
+épinglée (phase 2 après un run réel vérifié).
 
 ## Fichiers archivés
 
@@ -14,12 +19,17 @@ dans `defaults/main/00_core.yml` (voir « État du déploiement » plus bas).
 | `bc250-vulkan-opt-v2.patch` | 28 620 octets (509 lignes) | `883b0c9d5d7b3955074534bd50b5e03a2e10b6ecab7df67faa674ed97e3cdf08` | 3 fichiers : `ggml/src/ggml-vulkan/ggml-vulkan.cpp`, `…/vulkan-shaders/mul_mat_vec_moe.comp`, `…/vulkan-shaders/mul_mat_vec_moe_dot.glsl` |
 | `fa-fix.patch` | 751 octets | `12c8818f133dcd690db054bcac826dcbc83264684264552575c2ded3d5429a2a` | 1 fichier : `ggml/src/ggml-vulkan/ggml-vulkan.cpp` (hunk `@@ -11121,7 +11121,7 @@`, `ggml_vk_flash_attn`) |
 | `loyal-puli-hadamard.patch` | 7 294 octets (148 lignes) | `15337db6b043f87925231c4b539d940f4a4f47f518d44eebad07daf8226afd58` | 5 fichiers : `src/llama-graph.cpp`, `src/llama-graph.h`, `src/llama-model.cpp`, `src/llama-model.h`, `src/models/muse-glimmer.cpp` (patch Hadamard `per_weight`, ticket #231) |
+| `rms-norm-wg1024.patch` | 2 537 octets (35 lignes) | `c49d7b65eddf35ce249ebddc618cd2760e6602348bd7245da9886cab820bbf73` | 1 fichier : `ggml/src/ggml-vulkan/ggml-vulkan.cpp` (+12/−4, 2 hunks ; workgroup `rms_norm` 1024, ticket #226) |
 
 Les deux premiers condensats sont ceux des artefacts fournis pour le ticket
 #204 (bench du 21/12/2026) ; ils sont vérifiés octet pour octet par
-`tests/test_atomic_and_pins.py` (classe `PatchVulkanMoEArchive`). Le
-troisième est le patch `loyal-puli-hadamard.patch` (ticket #231), archivé tel
-quel et appliqué par le workflow CI en troisième position.
+`tests/test_atomic_and_pins.py` (classe `PatchVulkanMoEArchive`), comme le
+troisième `loyal-puli-hadamard.patch` (ticket #231) et le quatrième
+`rms-norm-wg1024.patch` (ticket #226), récupéré tel quel sur la carte
+(`/var/tmp/bench-kernels-226/rms-norm-wg1024.patch`) et archivé sans CR par le
+ticket #284. Ordre d'application dans le workflow CI :
+`bc250-vulkan-opt-v2.patch` → `fa-fix.patch` → `loyal-puli-hadamard.patch` →
+`rms-norm-wg1024.patch`.
 
 ## Origine et commit de base
 
@@ -104,6 +114,35 @@ Ce patch `per_weight` n'était pas dans la release v1. La conversion du GGUF
 Loyal-Puli et le benchmark sur carte **n'ont pas été faits** (préflight non
 vert, carte occupée) : aucun gain n'est annoncé.
 
+## `rms-norm-wg1024.patch` — workgroup `rms_norm` 1024 sur AMD (ticket #226, archivé #284)
+
+Quatrième patch, appliqué **après** les trois précédents (son blob pré-image
+`ggml-vulkan.cpp` est `0f226e2`, la sortie de `bc250-vulkan-opt-v2.patch` ;
+`fa-fix.patch` et `loyal-puli-hadamard.patch` touchent des hunks disjoints).
+Une seule cible, `ggml/src/ggml-vulkan/ggml-vulkan.cpp`, deux hunks
+disjoints (+12/−4) :
+
+- `ggml_vk_load_shaders` (`@@ -4402,9 +4402,14 @@`) : les trois tailles de
+  workgroup `rms_norm` ne sont plus `128 << i` (128/256/512) mais
+  `rms_block_sizes[i]` = `{128, 256, 1024 ou 512}`. Le troisième cran vaut
+  **1024** (`rms_wide_block_1024`) uniquement si le vendeur est AMD
+  (`VK_VENDOR_ID_AMD`), le subgroup fait 32 ou 64, **et**
+  `maxComputeWorkGroupInvocations >= 1024` ; sinon il reste à 512. Le même
+  `suffix` (`_1024` ou `_512`) nomme le pipeline et règle son workgroup.
+- `ggml_vk_can_fuse_rms_norm_mul_rope` (`@@ -18170,8 +18175,11 @@`) : la borne
+  de fusion `RMS_NORM_MUL_ROPE` passe de `mul->ne[0] > 1024` (soit
+  `2 * 512`) à `mul->ne[0] > 2 * (rms_wide_block_1024 ? 1024 : 512)`, avec la
+  même condition AMD/subgroup/limite : les lignes jusqu'à 2048 colonnes
+  restent fusibles quand le pipeline 1024 est disponible, la borne historique
+  1024 est conservée sinon.
+
+Origine : fichier réel récupéré sur la carte
+`/var/tmp/bench-kernels-226/rms-norm-wg1024.patch` (2 537 octets, SHA256
+`c49d7b65eddf35ce249ebddc618cd2760e6602348bd7245da9886cab820bbf73`, LF sans
+CR), archivé tel quel. Aucun gain n'est ré-annoncé ici : la validation carte
+et le build v3 restent hors de cette phase (voir « État du déploiement » et
+« Build CI and release »).
+
 ## État du déploiement : binaire v2 publié, validation carte BLOQUÉE (tickets #215, #231)
 
 Le rôle ne construit pas llama.cpp : sur Bazzite, il n'y a ni `cmake` ni
@@ -115,6 +154,12 @@ le workflow CI ci-dessous : le run GitHub Actions **51163015822** (22/12/2026,
 puis le run **51315571395** (23/12/2026, `main` au commit 5760aea, 8 min 44 s)
 a réussi et publié la release `patched-ca717f3-v2` (v2 + fa-fix +
 loyal-puli-hadamard).
+- **Release v3 (workflow prêt, PAS encore construite)** : depuis le ticket
+  #284, l'input `version` du workflow a pour défaut `patched-ca717f3-v3` et
+  applique le quatrième patch `rms-norm-wg1024.patch`. Aucun run v3 n'a été
+  dispatché dans cette phase : pas d'asset, pas de SHA256 v3, et le pin de
+  `00_core.yml` reste volontairement sur `patched-ca717f3-v2` (phase 2 après
+  build réel vérifié — ne jamais inventer le condensat).
 
 - **Asset réel (v2, pin courant)** :
   `llama-patched-ca717f3-v2-bin-ubuntu-vulkan-x64.tar.gz`,
@@ -156,14 +201,16 @@ le binaire patché **hors de la carte** sur un runner GitHub-hosted
 `GH_TOKEN` est alimenté par `github.token` avec `permissions: contents: write`.
 
 - **Déclenchement** : manuel (`workflow_dispatch`), input `version` (string,
-  défaut `patched-ca717f3-v1` pour les runs ; la release v2 a été produite en
-  passant `version: patched-ca717f3-v2`). Cette valeur sert à la fois de
-  **tag de release** et de nom du répertoire de premier niveau de l'archive.
+  défaut `patched-ca717f3-v3` depuis le ticket #284 ; les releases v1
+  (run 51163015822) et v2 (run 51315571395) avaient été produites avec
+  `version: patched-ca717f3-v1` puis `patched-ca717f3-v2`). Cette valeur sert
+  à la fois de **tag de release** et de nom du répertoire de premier niveau
+  de l'archive. La v3 reste à dispatcher en phase 2.
 - **Source** : `ggml-org/llama.cpp` épinglé au commit complet
   `ca717f3052fc52acb9c0849df901ced6dab34150` (`ca717f3`), puis application
-  séquentielle de `bc250-vulkan-opt-v2.patch`, `fa-fix.patch` **puis**
-  `loyal-puli-hadamard.patch` via `git -C llama.cpp apply` ; le job échoue
-  si l'un des trois échoue.
+  séquentielle de `bc250-vulkan-opt-v2.patch`, `fa-fix.patch`,
+  `loyal-puli-hadamard.patch` **puis** `rms-norm-wg1024.patch` (ticket #226)
+  via `git -C llama.cpp apply` ; le job échoue si l'un des quatre échoue.
 - **Options critiques** : `-DGGML_VULKAN=ON`, **`-DGGML_NATIVE=OFF`** (sinon le
   runner compilerait pour son propre CPU AVX-512, incompatible avec le BC-250),
   **`-DCMAKE_INSTALL_RPATH='$ORIGIN'`** et **`-DCMAKE_BUILD_WITH_INSTALL_RPATH=ON`**
@@ -196,10 +243,12 @@ le SHA256 réel et l'URL de l'asset ont été relevés puis renseignés dans
 `bc250_llama_url`, `bc250_llama_sha256`), et `tasks/inference.yml` consomme
 `bc250_llama_url` à la place de l'ancienne URL amont codée en dur. Les tests
 d'épinglage (`tests/test_atomic_and_pins.py`) vérifient ces valeurs (le pin
-courant est v2 ; voir « État du déploiement »). Pour une version ultérieure : relancer le
-workflow avec un nouveau `version`, relever le SHA256 du nouvel asset, puis
-mettre à jour les trois variables ensemble. La validation sur la carte reste
-à faire (voir « État du déploiement »).
+courant est v2 ; voir « État du déploiement »). **Phase 2 de la v3 : PAS
+ENCORE FAITE** — dispatcher le workflow (défaut `patched-ca717f3-v3`), lire
+les logs du run, relever le SHA256 réel de l'asset publié, puis seulement
+mettre à jour les trois variables ensemble (`bc250_llama_version`,
+`bc250_llama_url`, `bc250_llama_sha256`) et les tests d'épinglage. La
+validation sur la carte reste à faire (voir « État du déploiement »).
 
 ## Comment les appliquer (recette de build, hors rôle)
 
@@ -209,11 +258,13 @@ Côté build, sur une copie de llama.cpp au commit `ca717f3` :
 git apply roles/bc250_node/files/patches/bc250-vulkan-opt-v2.patch
 git apply roles/bc250_node/files/patches/fa-fix.patch
 git apply roles/bc250_node/files/patches/loyal-puli-hadamard.patch
+git apply roles/bc250_node/files/patches/rms-norm-wg1024.patch
 ```
 
 puis compiler avec `-DGGML_VULKAN=ON` (les shaders SPIR-V sont générés par
 `glslc`). Cette recette est celle appliquée par le workflow CI pour produire
-`patched-ca717f3-v2` ; `bc250_llama_version` et `bc250_llama_sha256` ne
+`patched-ca717f3-v2` (trois premiers patches) puis `patched-ca717f3-v3`
+(quatre patches) ; `bc250_llama_version` et `bc250_llama_sha256` ne
 doivent être changés qu'à partir d'un artefact réellement publié et vérifié.
 La conversion Loyal-Puli (`convert_loyal_puli_to_gguf.py`) et le benchmark
 sur carte restent à faire.

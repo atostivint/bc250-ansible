@@ -211,13 +211,15 @@ class LeconsDeLaCarte(unittest.TestCase):
 class PatchVulkanMoEArchive(unittest.TestCase):
     """Ticket #204 — correctifs Vulkan MoE v2 archivés, octet pour octet.
 
-    Les deux patches sont archivés dans `roles/bc250_node/files/patches/`,
+    Les patches sont archivés dans `roles/bc250_node/files/patches/`,
     avec leur SHA256, leur taille et le commit amont de base annoncé par le
     ticket (`ca717f3`). Le workflow CI `build-llama-patched.yml` les applique
-    hors carte pour produire la release `patched-ca717f3-v2` (qui ajoute le
-    troisième patch `loyal-puli-hadamard.patch`, ticket #231) ; aucune tâche
-    Ansible ne les copie ni ne les applique. Le déploiement et la validation
-    sur la carte restent à faire (BLOQUÉ carte).
+    hors carte pour produire la release `patched-ca717f3-v2` (v2 + fa-fix +
+    `loyal-puli-hadamard.patch`, ticket #231) ; le quatrième,
+    `rms-norm-wg1024.patch` (ticket #226, archivé par #284), est appliqué
+    après les trois autres (défaut d'input `patched-ca717f3-v3`, non encore
+    construit). Aucune tâche Ansible ne les copie ni ne les applique. Le
+    déploiement et la validation sur la carte restent à faire (BLOQUÉ carte).
     """
 
     PATCHES = ROLE / "files/patches"
@@ -234,6 +236,12 @@ class PatchVulkanMoEArchive(unittest.TestCase):
         "loyal-puli-hadamard.patch": (
             7294,
             "15337db6b043f87925231c4b539d940f4a4f47f518d44eebad07daf8226afd58",
+        ),
+        # Ticket #284 : fichier réel de la carte (/var/tmp/bench-kernels-226/
+        # rms-norm-wg1024.patch), 2 537 octets, +12/−4, LF sans CR.
+        "rms-norm-wg1024.patch": (
+            2537,
+            "c49d7b65eddf35ce249ebddc618cd2760e6602348bd7245da9886cab820bbf73",
         ),
     }
 
@@ -270,6 +278,41 @@ class PatchVulkanMoEArchive(unittest.TestCase):
             self.assertIn(f"diff --git a/{fichier} b/{fichier}", v2)
         self.assertIn("diff --git a/ggml/src/ggml-vulkan/ggml-vulkan.cpp b/ggml/src/ggml-vulkan/ggml-vulkan.cpp", fa)
 
+    def test_rms_norm_wg1024_un_seul_fichier_hunks_et_garde_amd(self):
+        # Ticket #226, archivé par #284 : workgroup rms_norm 1024 pour les lignes
+        # larges, conditionné AMD + subgroup 32/64 + limite >= 1024, et borne de
+        # fusion RMS_NORM_MUL_ROPE alignée sur 2 * block_size.
+        rms = (self.PATCHES / "rms-norm-wg1024.patch").read_text(encoding="utf-8")
+        lignes = rms.splitlines()
+        hunks_fichiers = [l for l in lignes if l.startswith("diff --git ")]
+        self.assertEqual(
+            hunks_fichiers,
+            ["diff --git a/ggml/src/ggml-vulkan/ggml-vulkan.cpp b/ggml/src/ggml-vulkan/ggml-vulkan.cpp"],
+        )
+        ajouts = sum(1 for l in lignes if l.startswith("+") and not l.startswith("+++"))
+        retraits = sum(1 for l in lignes if l.startswith("-") and not l.startswith("---"))
+        self.assertEqual((ajouts, retraits), (12, 4))
+        for fragment in (
+            "@@ -4402,9 +4402,14 @@",
+            "@@ -18170,8 +18175,11 @@",
+            "void ggml_vk_load_shaders(",
+            "ggml_vk_can_fuse_rms_norm_mul_rope(",
+            "device->vendor_id == VK_VENDOR_ID_AMD",
+            "device->subgroup_size == 32 || device->subgroup_size == 64",
+            "maxComputeWorkGroupInvocations >= 1024",
+            "rms_wide_block_1024 ? 1024u : 512u",
+            "mul->ne[0] > 2 * (rms_wide_block_1024 ? 1024 : 512)",
+        ):
+            self.assertIn(fragment, rms, msg=fragment)
+        # Le blob pré-image est 0f226e2 (sortie de bc250-vulkan-opt-v2.patch) :
+        # rms-norm-wg1024 s'applique donc APRÈS v2, et en dernier dans le workflow.
+        self.assertIn("index 0f226e2..31458d3 100644", rms)
+        rms_patch = _lire(self.PATCHES / "README.md")
+        self.assertIn(
+            "`bc250-vulkan-opt-v2.patch` → `fa-fix.patch` → `loyal-puli-hadamard.patch` →\n`rms-norm-wg1024.patch`",
+            rms_patch,
+        )
+
     def test_origine_documentee_et_patch_non_deploye(self):
         readme = (self.PATCHES / "README.md").read_text(encoding="utf-8")
         for fragment in (
@@ -289,6 +332,12 @@ class PatchVulkanMoEArchive(unittest.TestCase):
             "15 546 332",
             "7c48912b8ca86a2804d80fc8d3f525abb34d79522f20c6c47005f0b9e79a05df",
             "loyal-puli-hadamard.patch",
+            # Ticket #284 : quatrième patch archivé (ticket #226), défaut v3 non
+            # encore construit, pin v2 conservé.
+            "rms-norm-wg1024.patch",
+            "c49d7b65eddf35ce249ebddc618cd2760e6602348bd7245da9886cab820bbf73",
+            "2 537",
+            "patched-ca717f3-v3",
         ):
             self.assertIn(fragment, readme, msg=fragment)
         # Aucun patch n'est copié/appliqué par le rôle : le build CI le fait
@@ -297,7 +346,11 @@ class PatchVulkanMoEArchive(unittest.TestCase):
         self.assertNotIn("files/patches", taches)
         self.assertNotIn("bc250-vulkan-opt-v2", taches)
         self.assertNotIn("fa-fix.patch", taches)
+        self.assertNotIn("rms-norm-wg1024", taches)
         defauts = _lire_defauts()
+        # Les patches restent hors des defaults Ansible aussi (seul le README
+        # et le workflow les nomment) : le pin v2 n'est pas touché ici.
+        self.assertNotIn("rms-norm-wg1024", defauts)
         self.assertIn('bc250_llama_version: "patched-ca717f3-v2"', defauts)
         self.assertIn(
             'bc250_llama_sha256: "7c48912b8ca86a2804d80fc8d3f525abb34d79522f20c6c47005f0b9e79a05df"',

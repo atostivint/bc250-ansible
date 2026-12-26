@@ -12,7 +12,9 @@ on:
         description: "Version du binaire patché (tag de release et nom du top-level du tarball)"
         required: true
         type: string
-        default: "patched-ca717f3-v1"
+        # v3 = v2 + rms-norm-wg1024.patch (ticket #284). La release v3 n'est
+        # publiée et épinglée qu'après un run réel vérifié (phase 2).
+        default: "patched-ca717f3-v3"
 
 permissions:
   contents: write # création / mise à jour de la Release portant l'asset
@@ -37,7 +39,8 @@ jobs:
             exit 1
           fi
 
-      # 1. Le dépôt fournit les deux patches archivés du rôle (ticket #204).
+      # 1. Le dépôt fournit les patches archivés du rôle (tickets #204, #231,
+      #    #226/#284).
       - name: Checkout du dépôt bc250-ansible (patches)
         uses: actions/checkout@v4
 
@@ -53,15 +56,18 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
 
-      # 3. Ordre impératif : v2 d'abord, fa-fix ensuite (hunks disjoints sur le
-      #    même blob de ggml-vulkan.cpp ; git apply ajuste le décalage de ligne).
-      #    set -e fait échouer le job si l'un des deux patches ne s'applique pas.
-      - name: Application des patches Vulkan (v2, fa-fix puis loyal-puli-hadamard)
+      # 3. Ordre impératif : v2, fa-fix, loyal-puli-hadamard puis
+      #    rms-norm-wg1024 (ticket #226). v2, fa-fix et rms-norm touchent
+      #    ggml-vulkan.cpp sur des hunks disjoints (le blob pré-image de
+      #    rms-norm est 0f226e2, sortie de v2) ; git apply ajuste le décalage.
+      #    set -e fait échouer le job si l'un des quatre patches ne s'applique pas.
+      - name: Application des patches Vulkan (v2, fa-fix, loyal-puli-hadamard puis rms-norm-wg1024)
         run: |
           set -euo pipefail
           git -C llama.cpp apply "$GITHUB_WORKSPACE/roles/bc250_node/files/patches/bc250-vulkan-opt-v2.patch"
           git -C llama.cpp apply "$GITHUB_WORKSPACE/roles/bc250_node/files/patches/fa-fix.patch"
           git -C llama.cpp apply "$GITHUB_WORKSPACE/roles/bc250_node/files/patches/loyal-puli-hadamard.patch"
+          git -C llama.cpp apply "$GITHUB_WORKSPACE/roles/bc250_node/files/patches/rms-norm-wg1024.patch"
 
       # 4. Recette validée sur la carte (cf. roles/bc250_node/files/patches/README.md
       #    et docs/bc250/model-catalogue.md) : glslc/shaderc pour les shaders
@@ -157,7 +163,7 @@ jobs:
         run: |
           set -euo pipefail
           ARCHIVE="llama-${VERSION}-bin-ubuntu-vulkan-x64.tar.gz"
-          NOTES="llama.cpp ca717f3052fc52acb9c0849df901ced6dab34150 + bc250-vulkan-opt-v2.patch + fa-fix.patch, GGML_VULKAN=ON, GGML_NATIVE=OFF (ubuntu-24.04)."
+          NOTES="llama.cpp ca717f3052fc52acb9c0849df901ced6dab34150 + bc250-vulkan-opt-v2.patch + fa-fix.patch + loyal-puli-hadamard.patch + rms-norm-wg1024.patch, GGML_VULKAN=ON, GGML_NATIVE=OFF (ubuntu-24.04)."
           if gh release view "$VERSION" >/dev/null 2>&1; then
             gh release upload "$VERSION" "$ARCHIVE" SHA256SUMS.txt --clobber
           elif gh api --silent "repos/${GITHUB_REPOSITORY}/git/ref/tags/${VERSION}" >/dev/null 2>&1; then

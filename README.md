@@ -29,7 +29,7 @@ scheduling. It then runs the playbook, reboots, and verifies `/v1/models`,
   - Optional opt-in CPU boost (`bc250_cpu_oc_enabled`).
 - **Inference Stack (`llama-swap` + `llama.cpp` Vulkan/RADV)**:
   - **41 published model IDs** (pinned by SHA256), backed by **45 catalogued GGUF files** (207.1 GiB): MoEs (`GLM-4.7-Flash`, `Mellum2.1-12B-A2.5B`, `gpt-oss-20b-MXFP4`, `Qwen3.6-35B-A3B`, `LFM2.5-24B-A2B`), code/FR (`Devstral-Small-2-24B`), looped models (`Inkling-2-Mini`, `SenseNova-Loop-9B`, `Nanbeige4.3-3B`), Vision/OCR (`LightOnOCR-3-4B`, `MiniCPM-V-4.7-1B`, `Qwen3VL-8B-Instruct`), Text Embeddings (`Qwen3-Embedding-4B`, `bge-m3`), Multimodal Embeddings (`Qwen3-VL-Embedding-2B`, `EmbeddingGemma 2`, `Mistral-Multimodal-Embed-1B` / Clipstral on CPU), STT/TTS (`whisper-server` + `kokoro` + audio.cpp pack), image (`Z-Image-Turbo`), and the latest `Muse-Glimmer-1.5-30B` DMix IQ3_M.
-  - Tuned `--ubatch-size` (`512` on roomy presets, `128` on tight 131k presets), `--cache-reuse 256`, `--spec-type ngram-mod`, `--ctx-checkpoints 0`, `--cache-ram 0`.
+  - Tuned `--ubatch-size` (`512` on roomy presets, `128` on tight 131k presets), `--cache-reuse 256`, `--spec-type ngram-mod` (Muse-Glimmer 1.5 only, 16/4, written proof #204 — audit #284), `--slot-save-path /var/lib/bc250/slot-cache` (purged after 7 days by systemd-tmpfiles, #284), `--ctx-checkpoints 0`, `--cache-ram 0`.
   - Runs as a lingering user unit (`bc250-llm`) for clean SELinux isolation.
 - **Headless Hygiene**:
   - Opt-out `bc250_headless_cleanup` masks, disables and stops only the **system** units present from the audited list (21/12/2026), preserving remote access, firewall, storage, thermal and `llama-swap.service` services. The audit's ~54 MiB PSS saving is an un-remeasured estimate, not a gain guaranteed by the role; `gvfs-daemon` and `mpris-proxy` are systemd user units and remain out of scope of this task (to be handled separately).
@@ -182,10 +182,16 @@ générés / temps mur du lot) et `concurrent.chunks_per_min` — pas le tok/s
 d'une requête isolée, qui ne voit pas le continuous batching.
 
 **Cache de préfixe** : le banc utilise un préfixe commun pour exercer
-`--cache-reuse 256`, déjà actif sur le preset. `--slot-save-path` reste
-globalement désactivé (`bc250_slot_save_path: ""`) : le banc du 21/12/2026 ne
-l'a mesuré que sur Qwen3.6 et Muse-Glimmer, pas sur Nemotron. Ne l'activer
-qu'après un banc dédié — c'est un changement coordonné (répertoire + arrêt et
+`--cache-reuse 256`, déjà actif sur le preset. Depuis le ticket #284,
+`--slot-save-path` est **actif par défaut** sur `/var/lib/bc250/slot-cache`
+(`bc250_slot_save_path: "{{ bc250_slot_cache_dir }}"`), répertoire `0750`
+possédé par `bc250-llm` créé par `tasks/dirs.yml`, et purgé au-delà de 7 jours
+par systemd-tmpfiles (`/etc/tmpfiles.d/bc250-slot-cache.conf`,
+`bc250_slot_cache_max_age: "7d"`, via `systemd-tmpfiles-clean.timer`). Le banc
+du 21/12/2026 n'a mesuré la sauvegarde/restauration de slot que sur Qwen3.6 et
+Muse-Glimmer, pas sur Nemotron : ce changement active le mécanisme pour tous
+les modèles qui ne le désactivent pas (`slot_save: false` sur les embeddings et
+l'audio temps réel). Pour le désactiver : `bc250_slot_save_path: ""` (et
 redémarrage du routeur).
 
 **Non fait / bloqué** : le backup `LFM3-1.7B-Q4_K_M` n'a PAS été évalué sur

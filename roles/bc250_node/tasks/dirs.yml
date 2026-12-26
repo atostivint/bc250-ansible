@@ -22,8 +22,9 @@
     - "{{ bc250_base_dir }}/vendor"
 
 # ── Cache des slots KV (`--slot-save-path`) ────────────────────────────────
-# Dormant par défaut : la tâche ne s'exécute que si `bc250_slot_save_path` est
-# renseigné (une ligne : `bc250_slot_save_path: "{{ bc250_slot_cache_dir }}"`).
+# ACTIF depuis le ticket #284 : `bc250_slot_save_path` pointe par défaut sur
+# `bc250_slot_cache_dir` (/var/lib/bc250/slot-cache). Les tâches restent
+# conditionnées au chemin non vide (désactivation : `bc250_slot_save_path: ""`).
 #
 # Le répertoire appartient au COMPTE DU SERVICE, pas à root : les fichiers de
 # slot sont écrits par les llama-server enfants, lancés par llama-swap en unité
@@ -56,3 +57,36 @@
   when:
     - bc250_slot_save_path | length > 0
     - not (bc250_slot_cache_owner.failed | default(true))
+
+# Purge simple et idempotente (ticket #284) : règle systemd-tmpfiles de type `d`
+# avec un âge de `bc250_slot_cache_max_age` (7 jours). Le timer système
+# `systemd-tmpfiles-clean.timer` (quotidien, livré par systemd/Bazzite) lance
+# `systemd-tmpfiles --clean` et supprime les fichiers de slot plus vieux que
+# 7 jours ; aucun cron ni tâche applicative n'est nécessaire.
+- name: Règle systemd-tmpfiles de purge du cache de slots
+  ansible.builtin.template:
+    src: bc250-slot-cache.conf.j2
+    dest: /etc/tmpfiles.d/bc250-slot-cache.conf
+    owner: root
+    group: root
+    mode: "0644"
+  register: bc250_slot_tmpfiles_rule
+  when:
+    - bc250_slot_save_path | length > 0
+    - not (bc250_slot_cache_owner.failed | default(true))
+
+# `--create` applique la règle dès l'écriture du fichier (droits du répertoire
+# vérifiés, règle lisible) ; sauté en --check (aucune écriture) et rejoué
+# uniquement quand la règle change : idempotent.
+- name: Règle tmpfiles du cache de slots appliquée
+  ansible.builtin.command:
+    argv:
+      - systemd-tmpfiles
+      - --create
+      - /etc/tmpfiles.d/bc250-slot-cache.conf
+  changed_when: false
+  when:
+    - bc250_slot_save_path | length > 0
+    - not (bc250_slot_cache_owner.failed | default(true))
+    - bc250_slot_tmpfiles_rule is changed
+    - not ansible_check_mode

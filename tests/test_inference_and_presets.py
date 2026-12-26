@@ -603,7 +603,10 @@ class GardeVulkanQwen3Vl(unittest.TestCase):
         )
         # Preset mesuré au banc du 21/12/2026 : 64k (58,2/58,5 tok/s, prefill
         # 505 tok/s, OCR/vision parfait en 4,0 s, MemAvailable min 3 790 Mio),
-        # KV asymétrique K=q8_0 / V=q4_0, ubatch 384, batch 4096, ngram.
+        # KV asymétrique K=q8_0 / V=q4_0, ubatch 384, batch 4096. Le banc
+        # tournait avec `ngram-mod,ngram-simple`, mais SANS A/B contre l'absence
+        # de ngram : audit #284 (Qwen3VL cité non validé) → spec_type retiré,
+        # spec_ngram désactivé, aucune preuve écrite de gain.
         self.assertEqual(str(entree["ctx"]), "65536")
         self.assertEqual(str(entree["parallel"]), "1")
         self.assertEqual(entree["kv_type_k"], "q8_0")
@@ -611,8 +614,8 @@ class GardeVulkanQwen3Vl(unittest.TestCase):
         self.assertNotIn("kv_type", entree)
         self.assertEqual(str(entree["ubatch"]), "384")
         self.assertEqual(str(entree["batch"]), "4096")
-        self.assertEqual(entree["spec_type"], "ngram-mod,ngram-simple")
-        self.assertTrue(_actif(entree, "spec_ngram", defaut=False))
+        self.assertNotIn("spec_type", entree)
+        self.assertFalse(_actif(entree, "spec_ngram", defaut=False))
         # Le gabarit doit rendre ce env en préfixe de la commande du modèle.
         self.assertIn("{% if m.env is defined %}env", self.swap)
         self.assertIn("{% for kv in m.env | dict2items %}", self.swap)
@@ -848,8 +851,10 @@ class TASK028Qwen4BenchUb512(unittest.TestCase):
     b13000 et b13077 (testés live, sha256 vérifié) : aucun gain significatif,
     `bc250_llama_version` était resté à b12977 à l'époque de ce banc (le pin
     courant est `patched-ca717f3-v2`). `--slot-save-path` : sauvegarde OK
-    (162 Mo en 70 ms) mais pas de restauration mesurée au cold start →
-    `bc250_slot_save_path` reste vide.
+    (162 Mo en 70 ms) mais pas de restauration mesurée au cold start à
+    l'époque ; le ticket #284 l'active tout de même par défaut
+    (`bc250_slot_save_path: "{{ bc250_slot_cache_dir }}"`), avec un cache
+    purgé après 7 jours par systemd-tmpfiles.
     """
 
     QWEN4 = ("Qwen4-35B-A3B-UD-IQ1_S", "Qwen4-35B-A3B-Cyber-LoRA",
@@ -885,8 +890,15 @@ class TASK028Qwen4BenchUb512(unittest.TestCase):
         self.assertNotIn("draft-mtp", self.defauts)
         self.assertNotIn("draft-mtp", self.swap)
 
-    def test_slot_save_path_reste_desactive(self):
-        self.assertRegex(self.defauts, r'bc250_slot_save_path:\s*""')
+    def test_slot_save_path_actif_avec_purge_7_jours(self):
+        # Ticket #284 : le slot-save n'est plus vide, il pointe sur le cache
+        # du rôle (/var/lib/bc250/slot-cache) purgé par tmpfiles.
+        self.assertRegex(
+            self.defauts,
+            r'bc250_slot_save_path:\s*"\{\{\s*bc250_slot_cache_dir\s*\}\}"',
+        )
+        self.assertNotRegex(self.defauts, r'(?m)^bc250_slot_save_path:\s*""')
+        self.assertRegex(self.defauts, r'bc250_slot_cache_max_age:\s*"7d"')
 
     def test_fix_task031_qwen3_vl_preserve(self):
         entrees = {e["id"]: e for e in _entrees_swap()}
@@ -1159,16 +1171,10 @@ class ChampsSwapAvances(unittest.TestCase):
         "Devstral-Small-2-24B-Instruct-2512-UD-IQ3_XXS",
     )
     #: Ticket #216 : GLM, gemma et les deux Qwen3.6 n'ont plus aucun spec_type
-    #: ni spec_ngram actif ; seuls Muse, Qwen3VL et Devstral en portent un.
-    AVEC_SPEC_TYPE = (
-        ID,
-        "Qwen3VL-8B-Instruct-Q4_K_M",
-        "Devstral-Small-2-24B-Instruct-2512-UD-IQ3_XXS",
-    )
-    AVEC_NGRAM_MOD_SIMPLE = (
-        "Qwen3VL-8B-Instruct-Q4_K_M",
-        "Devstral-Small-2-24B-Instruct-2512-UD-IQ3_XXS",
-    )
+    #: ni spec_ngram actif. Audit #284 : Qwen3VL et Devstral perdent aussi leur
+    #: spec_type (banc mesuré avec ngram mais sans A/B) ; Muse, preuve #204,
+    #: est la seule entrée à porter un spec_type / spec_ngram actif.
+    AVEC_SPEC_TYPE = (ID,)
 
     def setUp(self) -> None:
         self.boucle = _boucle_swap()
@@ -1227,14 +1233,22 @@ class ChampsSwapAvances(unittest.TestCase):
         self.assertEqual(avec_spec_type, list(self.AVEC_SPEC_TYPE))
         # Ticket #204 : Muse passe de ngram-simple à ngram-mod (16/4 en extra_args).
         self.assertEqual(self.entrees[self.ID]["spec_type"], "ngram-mod")
-        for ident in self.AVEC_NGRAM_MOD_SIMPLE:
-            self.assertEqual(
-                self.entrees[ident]["spec_type"], "ngram-mod,ngram-simple", msg=ident
-            )
-        # `spec_ngram` reste actif sur les entrées à spec_type : la variante
-        # prime sur la valeur historique, une seule ligne `--spec-type` est rendue.
+        # Audit #284 : plus aucune entrée en `ngram-mod,ngram-simple` (Qwen3VL
+        # et Devstral l'ont perdu, faute d'A/B ngram écrit).
+        self.assertEqual(
+            [i for i, e in self.entrees.items()
+             if e.get("spec_type") == "ngram-mod,ngram-simple"],
+            [],
+        )
+        # `spec_ngram` n'est actif que sur les entrées à spec_type (Muse) : la
+        # variante prime sur la valeur historique, une seule ligne `--spec-type`.
         for ident in self.AVEC_SPEC_TYPE:
             self.assertTrue(_actif(self.entrees[ident], "spec_ngram", defaut=False), msg=ident)
+        for ident, entree in self.entrees.items():
+            if ident not in self.AVEC_SPEC_TYPE:
+                self.assertFalse(
+                    _actif(entree, "spec_ngram", defaut=False), msg=ident
+                )
 
 
 class EnvironnementHeriteParLlamaSwap(unittest.TestCase):
@@ -1338,44 +1352,19 @@ SERVEURS_NON_LLAMA_SERVER = {
 }
 
 
-#: Exceptions assumées de l'harmonisation n-gram, avec leur raison : les
-#: serveurs d'embeddings ne décodent pas, une transcription d'image ne recopie
-#: pas son prompt.
-SANS_NGRAM = frozenset(
-    {
-        "Qwen3-Embedding-4B-Q4_K_M",
-        "bge-m3-q8_0",
-        "Qwen3-VL-Embedding-2B-Q4_K_M",
-        "EmbeddingGemma-2-Q8_0",
-        "LightOnOCR-3-4B-Q4_K_M",
-        # 09/12/2026 : avec --cache-reuse 256 + ngram, une génération de 2048
-        # jetons a OOM-killé llama-server sur le split 8 Gio de la carte.
-        "Nanbeige4.3-3B-Q6_K",
-        # 11/12/2026 : Nemotron-Cascade est un raisonneur exclusif, bancé à 32k
-        # sans drafter ; le n-gram n'a pas été mesuré sur ce GGUF, ne pas le
-        # promouvoir par harmonisation (cf. règle A/B du skill BC-250).
-        "nvidia_Nemotron-Cascade-14B-Thinking-IQ4_XS",
-        # 11/12/2026 : ZAYA1.5-8B-Diffusion, bancé en mode AR sans drafter ;
-        # les GGUF officiels ne portent même pas les têtes de diffusion.
-        "Zaya1.5-8B-Diffusion-Q4_K_M",
-        # 12/12/2026 : Luciole-8B-Instruct-1.1, banc jetable en mode simple
-        # (prompt non reutilise, pas de drafter) : le n-gram n'a pas ete mesure.
-        "Luciole-8B-Instruct-1.1-Q4_K_M",
-        # 14/12/2026 : LFM3-Audio-2B bancé sans drafter ; le n-gram n'a pas
-        # été mesuré sur ce GGUF audio temps réel.
-        "LFM3-Audio-2B-Q4_K_M",
-        # 16/12/2026 : Loyal 6GB, acceptation ngram ~0,11-0,18 ; la 2e passe
-        # est tombée à 7,0 tok/s contre 11,35 stables sans drafter.
-        "Loyal-6GB",
-        # 21/12/2026, ticket #216 (Chantier 2) : `--spec-type ngram-mod` (16/4)
-        # est négatif sur ces quatre entrées (-0,7 % à -6,1 % selon le modèle),
-        # alors qu'il apporte +61,5 % en code sur Muse : désactivation ciblée.
-        "Qwen3.6-35B-A3B-UD-IQ2_XXS",
-        "Qwen3.6-35B-A3B-Distill-LoRA",
-        "gemma-4-26B-A4B-it-UD-Q3_K_XL",
-        "GLM-4.7-Flash-UD-IQ3_XXS",
-    }
-)
+#: Audit #284 : `spec_ngram`/`spec_type` sont désormais OPT-IN et réservés aux
+#: entrées qui ont une PREUVE ÉCRITE de gain n-gram dans le dépôt. Une seule :
+#: Muse-Glimmer-1.5 (ticket #204, `spec_type: ngram-mod` 16/4 en extra_args,
+#: +61,5 % en code, 20,8 → 33,6 t/s, 0 Mo RAM). Toutes les autres entrées —
+#: y compris les six citées par l'audit (Nemotron-3.5-Bolt, Mellum2.1,
+#: LFM2.5-24B, gpt-oss-20b, Qwen3VL, MiniCPM-V) et Qwen3.6/GLM/gemma désactivés
+#: par #216, Loyal, ZAYA, Luciole, LFM3-Audio, Nanbeige, Nemotron-Cascade —
+#: faute d'A/B écrit pour n-gram, l'harmonisation TASK-006 est retirée.
+#: Qwen3VL et Devstral : le banc du 21/12/2026 a mesuré leur preset AVEC
+#: `ngram-mod,ngram-simple` mais sans comparaison sans ngram (et #216 a mesuré
+#: ngram-mod 16/4 négatif sur les modèles voisins) → pas de preuve de gain,
+#: désactivés eux aussi en attendant un banc dédié.
+AVEC_NGRAM_PREUVE = frozenset({"Muse-Glimmer-1.5-30B-12.4G-DMix-IQ3_M"})
 
 #: Modèles passés à deux slots : petits poids ou serveurs d'embeddings, donc
 #: assez de marge VRAM pour deux fenêtres simultanées.
@@ -1450,19 +1439,24 @@ class PresetsSwapOptimises(unittest.TestCase):
         self.assertEqual(chat["ubatch"], "{{ bc250_audio_chat_ubatch }}")
         self.assertNotIn("ubatch: 1024", self.donnees)
 
-    def test_spec_ngram_harmonise_sur_les_modeles_eligibles(self):
+    def test_spec_ngram_actif_uniquement_sur_preuve_ecrite(self):
+        # Audit #284 : l'harmonisation TASK-006 activait `ngram-mod` sur tout
+        # modèle texte sans mesure. Désormais seul Muse-Glimmer-1.5 (preuve
+        # écrite #204 : +61,5 % en code, ngram-mod 16/4) garde ngram actif ;
+        # toutes les autres entrées restent à `spec_ngram: false` et sans
+        # `spec_type`.
+        actifs = set()
         for ident, entree in self.entrees.items():
-            if ident in SANS_NGRAM or ident.startswith("rwkv7-"):
-                self.assertFalse(
-                    _actif(entree, "spec_ngram", defaut=False),
-                    msg=f"{ident} ne peut pas decoder en n-gram",
+            if _actif(entree, "spec_ngram", defaut=False):
+                actifs.add(ident)
+            else:
+                self.assertNotIn(
+                    "spec_type", entree,
+                    msg=f"{ident} : spec_type actif sans preuve n-gram (#284)",
                 )
-                continue
-            self.assertTrue(
-                _actif(entree, "spec_ngram", defaut=False),
-                msg=f"{ident} : --spec-type ngram-mod manquant",
-            )
-        # Le flag reste dans la boucle et sous la garde globale.
+        self.assertEqual(actifs, set(AVEC_NGRAM_PREUVE))
+        # Le flag reste dans la boucle et sous la garde globale : réactiver un
+        # modèle après un A/B dédié ne demande qu'une ligne dans les données.
         self.assertIn(
             "{% if m.spec_ngram | default(false) | bool and bc250_spec_ngram_enabled | bool %}"
             " --spec-type ngram-mod{% endif %}",
@@ -1479,23 +1473,45 @@ class PresetsSwapOptimises(unittest.TestCase):
             self.assertGreaterEqual(int(str(entree["ctx"])) // 2, 4096, msg=ident)
         self.assertIn("--ctx-size {{ m.ctx }} --parallel {{ m.parallel }}", self.swap)
 
-    def test_slot_save_path_facilement_activable(self):
-        # Une ligne suffit à activer `--slot-save-path` : pointer la variable
-        # sur le répertoire de cache du rôle, créé par `tasks/dirs.yml`.
+    def test_slot_save_path_actif_et_purge_tmpfiles(self):
+        # Ticket #284 : `--slot-save-path` est ACTIF par défaut sur le cache du
+        # rôle (/var/lib/bc250/slot-cache), créé par `tasks/dirs.yml`.
         self.assertIn('bc250_slot_cache_dir: "{{ bc250_base_dir }}/slot-cache"', self.defauts)
-        self.assertRegex(self.defauts, r'bc250_slot_save_path:\s*""')
+        self.assertRegex(
+            self.defauts,
+            r'bc250_slot_save_path:\s*"\{\{\s*bc250_slot_cache_dir\s*\}\}"',
+        )
+        self.assertRegex(self.defauts, r'bc250_slot_cache_max_age:\s*"7d"')
         self.assertIn('path: "{{ bc250_slot_save_path }}"', self.dirs)
         self.assertIn("bc250_slot_save_path | length > 0", self.dirs)
         bloc = self.dirs.split("Cache des slots KV")[1]
         # Écrit par les llama-server enfants, donc propriété du compte du
         # service — pas de root:root qui rendrait la sauvegarde inopérante.
         self.assertIn('owner: "{{ bc250_llama_user }}"', bloc)
+        self.assertIn('group: "{{ bc250_llama_user }}"', bloc)
         self.assertIn('mode: "0750"', bloc)
         # Ce compte n'existe qu'après `inference.yml` : la tâche vérifie sa
         # présence au lieu d'échouer le premier run.
         self.assertIn("ansible.builtin.getent", bloc)
         self.assertIn("bc250_slot_cache_owner.failed | default(true)", bloc)
-        # La garde du gabarit reste : sans chemin, aucun `--slot-save-path`.
+        # Purge simple : règle systemd-tmpfiles type `d` avec âge 7d, déposée
+        # par le rôle et appliquée par `systemd-tmpfiles --create` seulement au
+        # changement, jamais en --check.
+        self.assertIn("src: bc250-slot-cache.conf.j2", bloc)
+        self.assertIn("dest: /etc/tmpfiles.d/bc250-slot-cache.conf", bloc)
+        self.assertIn('mode: "0644"', bloc)
+        self.assertIn("- systemd-tmpfiles", bloc)
+        self.assertIn("- --create", bloc)
+        self.assertIn("bc250_slot_tmpfiles_rule is changed", bloc)
+        self.assertIn("not ansible_check_mode", bloc)
+        regle = _lire(ROLE / "templates/bc250-slot-cache.conf.j2")
+        self.assertIn(
+            "d {{ bc250_slot_save_path }} 0750 {{ bc250_llama_user }} "
+            "{{ bc250_llama_user }} {{ bc250_slot_cache_max_age }} -",
+            regle,
+        )
+        # La garde du gabarit reste : sans chemin, aucun `--slot-save-path`
+        # (et les tâches dirs.yml sont conditionnées au chemin non vide).
         self.assertIn(
             "{% if m.slot_save | default(true) | bool and "
             "bc250_slot_save_path | length > 0 %}",
@@ -1838,12 +1854,11 @@ class Lot3GlmQwen3VlDevstral(unittest.TestCase):
         "Qwen3VL-8B-Instruct-Q4_K_M": ("65536", "mmproj-Qwen3VL-8B-Instruct-Q8_0.gguf", "q8_0_q4_0"),
         "Devstral-Small-2-24B-Instruct-2512-UD-IQ3_XXS": ("32768", None, "q8_0_q4_0"),
     }
-    #: Ticket #216 : GLM n-gram désactivé sur mesure Chantier 2 ; Qwen3VL et
-    #: Devstral conservent `ngram-mod,ngram-simple`.
-    AVEC_NGRAM = (
-        "Qwen3VL-8B-Instruct-Q4_K_M",
-        "Devstral-Small-2-24B-Instruct-2512-UD-IQ3_XXS",
-    )
+    #: Ticket #216 : GLM n-gram désactivé sur mesure Chantier 2. Audit #284 :
+    #: Qwen3VL (cité non validé) et Devstral perdaient leur
+    #: `ngram-mod,ngram-simple` — banc du 21/12 avec ngram mais sans A/B, donc
+    #: aucune preuve écrite de gain → ngram désactivé sur les trois modèles.
+    AVEC_NGRAM = ()
 
     def setUp(self) -> None:
         self.defauts = _lire_defauts()
@@ -2120,7 +2135,9 @@ class ReglagesTicket206(unittest.TestCase):
         self.assertEqual(entree["kv_type_k"], "q8_0")
         self.assertEqual(entree["kv_type_v"], "q4_0")
         self.assertNotIn("kv_type", entree)
-        self.assertTrue(_actif(entree, "spec_ngram", defaut=False))
+        # Audit #284 : le banc de référence #206 tournait SANS ngram ni
+        # cache-reuse ; aucune preuve écrite de gain → ngram désactivé.
+        self.assertFalse(_actif(entree, "spec_ngram", defaut=False))
         # Le banc n'a PAS mesuré le batching, ni de sweep -ub, ni le slot-save :
         # ces valeurs restent celles du déploiement (aucune invention).
         self.assertEqual(str(entree["ctx"]), "65536")
@@ -2157,8 +2174,8 @@ class ReglagesTicket216NgramOff(unittest.TestCase):
     Banc du 21/12/2026 avec `--spec-type ngram-mod` (16/4) : +61,5 % en code
     sur Muse-Glimmer-1.5 (conservé), mais -0,7 % à -1,7 % sur gemma-4-26B,
     -0,6 % à -0,9 % sur Qwen3.6-35B-A3B et -0,7 % à -6,1 % sur GLM-4.7-Flash.
-    La désactivation est PAR MODÈLE : la garde globale et les autres modèles
-    n-gram restent inchangés.
+    La désactivation est PAR MODÈLE ; l'audit #284 l'a généralisée à toutes
+    les entrées sans preuve écrite de gain : Muse reste la seule active.
     """
 
     MUSE = "Muse-Glimmer-1.5-30B-12.4G-DMix-IQ3_M"
@@ -2199,8 +2216,9 @@ class ReglagesTicket216NgramOff(unittest.TestCase):
             muse["extra_args"],
             ["--spec-ngram-mod-n-max 16", "--spec-ngram-mod-n-min 4"],
         )
-        # La garde globale reste activée : seules les 4 entrées ci-dessus sont
-        # désactivées, pas le décodage spéculatif du reste du catalogue.
+        # La garde globale reste activée pour Muse (preuve #204) ; l'audit #284
+        # a désactivé `spec_ngram` sur tout le reste du catalogue (données),
+        # sans toucher au commutateur global.
         self.assertRegex(self.defauts, r"bc250_spec_ngram_enabled:\s*true\b")
 
     def test_gabarit_ne_rend_aucun_flag_si_spec_ngram_absent_ou_faux(self):

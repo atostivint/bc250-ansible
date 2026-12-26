@@ -1,0 +1,8 @@
+# Purge du cache de slots KV de llama-server (--slot-save-path), ticket #284.
+# Règle lue par `systemd-tmpfiles --clean` (systemd-tmpfiles-clean.timer,
+# quotidien) : les fichiers du répertoire âgés de plus de
+# {{ bc250_slot_cache_max_age }} sont supprimés. La création et la possession
+# du répertoire ({{ bc250_llama_user }}, mode 0750) restent à tasks/dirs.yml.
+# Type d : crée le répertoire s'il manque (mêmes droits) et nettoie son
+# contenu selon l'âge ; le répertoire lui-même est conservé.
+d {{ bc250_slot_save_path }} 0750 {{ bc250_llama_user }} {{ bc250_llama_user }} {{ bc250_slot_cache_max_age }} -
