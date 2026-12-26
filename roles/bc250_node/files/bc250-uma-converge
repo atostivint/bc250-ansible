@@ -10,12 +10,13 @@
 # Échoue fermé : en cas de doute, il ne redémarre pas et la carte reste sur le
 # split que le BIOS a chargé.
 #
-# Horloge : la RTC de la carte n'a pas de pile et repart au 16/10/2026 à froid ;
-# le service tourne avant le réseau, donc avant NTP. Des horodatages d'essais
-# peuvent donc être dans le futur par rapport à `now`, ou identiques à chaque
-# boot. On ne compte les tentatives dans la fenêtre glissante que si l'horloge
-# est plausible ; sinon on autorise UNE tentative par boot (boot_id), pour ne
-# jamais bloquer la convergence sur une horloge fausse.
+# Horloge : la RTC de la carte n'a pas de pile et repart au 16/10/2026
+# (~1792108800) à froid ; le service tourne avant le réseau, donc avant NTP.
+# Des horodatages d'essais peuvent donc être dans le futur par rapport à `now`,
+# ou identiques à chaque boot. On ne compte les tentatives dans la fenêtre
+# glissante que si l'horloge est plausible ; sinon on autorise UNE tentative par
+# boot (boot_id) avec un plafond global de MAX_ATTEMPTS, pour ne jamais bloquer
+# la convergence sur une horloge fausse ni enchaîner les reboots.
 set -uo pipefail
 
 readonly DESIRED_FILE=/etc/bc250/uma-size
@@ -24,7 +25,7 @@ readonly ATTEMPTS=/var/lib/bc250/uma-converge.attempts
 readonly TOOL=/usr/local/sbin/bc250memcfg
 readonly WINDOW=1800          # 30 min
 readonly MAX_ATTEMPTS=3
-readonly MIN_EPOCH=1767225600 # 2026-01-01 : en dessous, horloge non initialisée
+readonly MIN_EPOCH=1796083200 # 2026-12-01 : au-dessus de la RTC fictive 16/10/2026 (~1792108800)
 readonly MIN_REBOOT_GAP=10    # s : un vrai reboot prend plus que ça
 readonly BOOT_ID_FILE=/proc/sys/kernel/random/boot_id
 
@@ -52,6 +53,9 @@ if [ -z "$current" ]; then
 fi
 
 if [ "$current" = "$desired" ]; then
+    # Convergence réussie : on efface le compteur pour que les réveils
+    # suivants repartent à zéro (l'horloge peut avoir été fausse au boot).
+    rm -f "$ATTEMPTS" 2>/dev/null || true
     log "déjà à ${current}M"
     exit 0
 fi
@@ -64,33 +68,38 @@ boot_id=$(cat "$BOOT_ID_FILE" 2>/dev/null | tr -d '[:space:]' || true)
 
 # Chaque ligne du fichier : "<epoch> <boot_id>".
 # Analyse sans modifier le fichier :
-#   fenetre     entrées dans [now-WINDOW, now]
+#   tentatives  entrées dans [now-WINDOW, now] (compteur global, tous boots)
 #   futur       au moins une entrée >= now (horloge revenue en arrière ou figée)
-#   meme_boot   une entrée porte déjà le boot_id courant
+#   meme_boot   une entrée porte déjà le boot_id courant (seulement si boot_id
+#               réel : le repli "inconnu" ne doit pas bloquer tous les boots)
 #   trop_recent entrée d'un autre boot à moins de MIN_REBOOT_GAP (horloge figée)
 analyse=$(awk -v now="$now" -v win="$WINDOW" -v boot="$boot_id" -v gap="$MIN_REBOOT_GAP" '
     $1 ~ /^[0-9]+$/ {
         ts = $1 + 0
         bid = (NF >= 2 ? $2 : "inconnu")
         if (ts >= now) futur = 1
-        if (bid == boot) meme_boot = 1
+        if (boot != "inconnu" && bid == boot) meme_boot = 1
         if (bid != boot && ts < now && now - ts < gap) trop_recent = 1
-        if (ts >= now - win && ts <= now) fenetre++
+        if (ts >= now - win && ts <= now) tentatives++
     }
-    END { printf "%d %d %d %d\n", fenetre + 0, futur + 0, meme_boot + 0, trop_recent + 0 }
+    END { printf "%d %d %d %d\n", tentatives + 0, futur + 0, meme_boot + 0, trop_recent + 0 }
 ' "$ATTEMPTS" 2>/dev/null)
-read -r fenetre futur meme_boot trop_recent <<< "${analyse:-0 0 0 0}"
+read -r tentatives futur meme_boot trop_recent <<< "${analyse:-0 0 0 0}"
 
 if [ "$now" -lt "$MIN_EPOCH" ] || [ "$futur" -eq 1 ] || [ "$trop_recent" -eq 1 ]; then
     # Horloge non fiable : les horodatages ne veulent rien dire. Une seule
-    # tentative par boot, repérée par boot_id, pour ne pas boucler dans le
-    # même boot ; les entrées ne sont pas purgées tant qu'on ne peut pas les
-    # dater (elles redeviendront exploitables quand l'horloge sera juste).
+    # tentative par boot (boot_id), et un plafond global de MAX_ATTEMPTS
+    # tentatives dans la fenêtre pour ne pas enchaîner les reboots. Les
+    # entrées ne sont pas purgées tant qu'on ne peut pas les dater.
     if [ "$meme_boot" -eq 1 ]; then
         log "horloge non fiable et tentative déjà faite dans ce boot : abandon temporaire, la carte reste à ${current}M"
         exit 1
     fi
-    log "horloge non fiable (now=${now}) : une seule tentative pour ce boot"
+    if [ "$tentatives" -ge "$MAX_ATTEMPTS" ]; then
+        log "horloge non fiable : $tentatives tentatives : abandon temporaire, la carte reste à ${current}M ; réessai quand l'horloge sera juste"
+        exit 1
+    fi
+    log "horloge non fiable (now=${now}) : une tentative pour ce boot"
 else
     # Horloge plausible : anti-boucle glissant. On ne garde que les entrées
     # dans [now-WINDOW, now] ; les entrées futures (horloge revenue en
