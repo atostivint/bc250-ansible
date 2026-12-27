@@ -23,12 +23,12 @@ max = {{ bc250_governor_max_mhz }}
 
 # MHz/ms
 [timing.ramp-rates]
-normal = 1
-burst = 50
+normal = {{ bc250_governor_ramp_normal }}
+burst = {{ bc250_governor_ramp_burst }}
 
 # number of samples
 [timing]
-burst-samples = 60
+burst-samples = {{ bc250_governor_burst_samples }}
 down-events = 5
 
 # MHz
