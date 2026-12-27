@@ -547,3 +547,243 @@ class ReactiviteDeLaCourbeSousChargeSoutenue(unittest.TestCase):
         self.assertIn("write_int(PWM_EN, AUTO_ENABLE)", self.courbe)
         for signal in ("SIGTERM", "SIGINT"):
             self.assertIn(f"signal.signal(signal.{signal}, restore_auto)", self.courbe)
+
+
+class CorrectifAcpiCstatesPstates(unittest.TestCase):
+    """#367 : candidat ACPI C-states/P-states (e-tho/bc250-acpi-fix) désactivé.
+
+    Le correctif tiers est épinglé (release v1.1.1 + SHA256), ne s'exécute
+    jamais sans opt-in explicite (bc250_acpi_fix_enabled: false), sauvegarde
+    grub.cfg/grubenv avant de régénérer la configuration, et ne redémarre ni
+    ne touche au SMU/PCI. Aucun test matériel n'a été fait : le rapport porte
+    le plan Phase 1/Phase 2, les garde-fous et le rollback.
+    """
+
+    ATTENDUS_DEFAUTS = {  # noqa: RUF012
+        "bc250_acpi_fix_version": "v1.1.1",
+        "bc250_acpi_fix_cpio_sha256": (
+            "b2f5cd6279ef5992f6482a1702e1dd5c0ebeeaf950fde487d7556ef7a291956b"
+        ),
+        "bc250_acpi_fix_cpio_path": "/boot/acpi_override.cpio",
+        "bc250_acpi_fix_grub_value": "../../acpi_override.cpio",
+    }
+
+    # Tailles et SHA256 des assets de la release v1.1.1 (API GitHub), cités
+    # dans le rapport d'audit avec les trois tables SSDT.
+    ASSETS_RELEASE = (
+        "3 584 o",
+        "1 019 o",
+        "1 339 o",
+        "60 o",
+        "9cfc1a254ea8814988d5a700e2dba8ebbe4f290a3895435512ea8afa3ba6a46f",
+        "cb3c96c622d2d653777020283c434f92c26bf2c83502a27d9a398f98424a771f",
+        "c219ce775476725d49739024e149556228436a1c3faf0768a7c3eff9d85f66c2",
+    )
+
+    def setUp(self) -> None:
+        self.defauts = _lire_defauts()
+        self.taches = _lire(ROLE / "tasks/acpi.yml")
+        self.principal = _lire(ROLE / "tasks/main.yml")
+        self.rapport = _lire(RACINE / "docs/bc250/issue-367-acpi-undervolt.md")
+        self.blocs = self.taches.split("\n- name:")[1:]
+        # Lignes de code hors commentaires : les commentaires expliquent le
+        # rollback (« puis redémarrer ») sans qu'aucune tâche ne redémarre.
+        self.code = "\n".join(
+            ligne
+            for ligne in self.taches.splitlines()
+            if not ligne.lstrip().startswith("#")
+        )
+
+    def test_desactive_par_defaut_et_epingle(self):
+        self.assertRegex(self.defauts, r"(?m)^bc250_acpi_fix_enabled: false$")
+        for variable, valeur in self.ATTENDUS_DEFAUTS.items():
+            self.assertRegex(
+                self.defauts,
+                rf'(?m)^{variable}: "?{re.escape(valeur)}"?$',
+                f"{variable} doit valoir {valeur}",
+            )
+        self.assertIn(
+            'bc250_acpi_fix_cpio_url: "https://github.com/e-tho/bc250-acpi-fix/'
+            'releases/download/{{ bc250_acpi_fix_version }}/acpi_override.cpio"',
+            self.defauts,
+        )
+        # Jamais de pointeur mouvant sur la release.
+        self.assertNotIn("releases/latest", self.defauts)
+
+    def test_toutes_les_taches_sont_conditionnees(self):
+        self.assertGreaterEqual(len(self.blocs), 6)
+        for bloc in self.blocs:
+            nom = bloc.splitlines()[0].strip()
+            self.assertIn("when:", bloc, f"tâche sans condition : {nom}")
+            self.assertIn(
+                "bc250_acpi_fix_enabled | bool",
+                bloc,
+                f"tâche non conditionnée au booléen d'opt-in : {nom}",
+            )
+
+    def test_aucun_redemarrage_ni_smu_ni_pci(self):
+        self.assertNotIn("ansible.builtin.systemd", self.code)
+        self.assertNotIn("ansible.builtin.reboot", self.code)
+        self.assertNotIn("ansible.builtin.service", self.code)
+        for interdit in (
+            "reboot",
+            "shutdown",
+            "poweroff",
+            "systemctl",
+            "bc250_smu",
+            "bc250-detect",
+            "bc250-apply",
+            "modprobe",
+            "insmod",
+            "rmmod",
+            "/dev/cpu",
+            "0xb8",
+            "0x50",
+            "0x8f",
+        ):
+            self.assertNotIn(
+                interdit,
+                self.code.lower(),
+                f"le candidat ne doit pas contenir {interdit!r}",
+            )
+        # Les deux seules commandes sont la lecture de grubenv et la
+        # régénération GRUB de Bazzite.
+        commandes = re.findall(r"ansible\.builtin\.command:", self.code)
+        self.assertEqual(len(commandes), 2)
+        self.assertIn("cmd: grub2-editenv /boot/grub2/grubenv list", self.code)
+        self.assertIn("cmd: /usr/bin/ujust regenerate-grub", self.code)
+
+    def test_telechargement_epingle_sha256_dans_boot(self):
+        bloc = _bloc_de_tache(self.taches, "ansible.builtin.get_url")
+        self.assertIn('checksum: "sha256:{{ bc250_acpi_fix_cpio_sha256 }}"', bloc)
+        self.assertIn('dest: "{{ bc250_acpi_fix_cpio_path }}"', bloc)
+        self.assertIn("owner: root", bloc)
+        self.assertIn('mode: "0644"', bloc)
+        self.assertIn("bc250_acpi_fix_enabled | bool", bloc)
+        # Valeur GRUB relative à /boot/grub2 → /boot/acpi_override.cpio.
+        self.assertEqual(
+            self.ATTENDUS_DEFAUTS["bc250_acpi_fix_grub_value"],
+            "../../"
+            + self.ATTENDUS_DEFAUTS["bc250_acpi_fix_cpio_path"].rsplit("/", 1)[1],
+        )
+
+    def test_sauvegarde_grub_cfg_et_grubenv(self):
+        repertoire = _bloc_de_tache(self.taches, "path: /var/backups/bc250-acpi")
+        self.assertIn("state: directory", repertoire)
+        # Les attributs d'origine sont relevés avant copie : aucun mode en dur,
+        # pour que `cp -a` du .orig restaure exactement le fichier d'origine.
+        releve = _bloc_de_tache(self.taches, "ansible.builtin.stat")
+        self.assertIn("register: bc250_acpi_grub_files", releve)
+        for chemin in ("/boot/grub2/grub.cfg", "/boot/grub2/grubenv"):
+            self.assertIn(chemin, releve)
+        copie = _bloc_de_tache(self.taches, "ansible.builtin.copy")
+        self.assertIn("remote_src: true", copie)
+        self.assertIn("force: false", copie)
+        self.assertIn('src: "{{ item.item }}"', copie)
+        self.assertIn('owner: "{{ item.stat.pw_name }}"', copie)
+        self.assertIn('group: "{{ item.stat.gr_name }}"', copie)
+        self.assertIn('mode: "{{ item.stat.mode }}"', copie)
+        self.assertIn("bc250_acpi_grub_files.results | default([])", copie)
+        self.assertNotIn("0600", self.taches)
+        # Le rollback du rapport restaure ces sauvegardes avec `cp -a`
+        # (propriétaire, groupe et mode d'origine préservés, pas de 0600 forcé).
+        self.assertIn("/var/backups/bc250-acpi/grub.cfg.orig", self.rapport)
+        self.assertIn("/var/backups/bc250-acpi/grubenv.orig", self.rapport)
+        self.assertIn(
+            "sudo cp -a /var/backups/bc250-acpi/grub.cfg.orig /boot/grub2/grub.cfg",
+            self.rapport,
+        )
+        self.assertIn(
+            "sudo cp -a /var/backups/bc250-acpi/grubenv.orig /boot/grub2/grubenv",
+            self.rapport,
+        )
+        self.assertNotIn("install -m 0600", self.rapport)
+        self.assertIn("modes-avant.txt", self.rapport)
+
+    def test_variable_grub_et_regeneration_sur_changement(self):
+        variable = _bloc_de_tache(self.taches, "ansible.builtin.lineinfile")
+        self.assertIn("path: /etc/default/grub", variable)
+        self.assertIn("create: true", variable)
+        self.assertIn("regexp: '^GRUB_EARLY_INITRD_LINUX_CUSTOM='", variable)
+        self.assertIn(
+            "line: 'GRUB_EARLY_INITRD_LINUX_CUSTOM=\"{{ bc250_acpi_fix_grub_value }}\"'",
+            variable,
+        )
+        lecture = _bloc_de_tache(self.taches, "grub2-editenv /boot/grub2/grubenv list")
+        self.assertIn("changed_when: false", lecture)
+        regeneration = _bloc_de_tache(self.taches, "/usr/bin/ujust regenerate-grub")
+        self.assertIn("changed_when:", regeneration)
+        # Pas de régénération à chaque apply : seulement si le cpio ou la
+        # variable a changé, ou si early_initrd manque dans grubenv.
+        self.assertIn("bc250_acpi_cpio is changed", regeneration)
+        self.assertIn("bc250_acpi_grub_var is changed", regeneration)
+        self.assertIn("early_initrd=", regeneration)
+        self.assertIn("bc250_acpi_grubenv.stdout", regeneration)
+        self.assertIn("bc250_acpi_fix_enabled | bool", regeneration)
+
+    def test_import_tague_dans_tasks_main(self):
+        self.assertRegex(
+            self.principal,
+            r"import_tasks: acpi\.yml\n\s+tags: \[acpi\]",
+        )
+        self.assertLess(
+            self.principal.index("import_tasks: power.yml"),
+            self.principal.index("import_tasks: acpi.yml"),
+        )
+
+    def test_yaml_valide_si_pyyaml_disponible(self):
+        # La CI n'installe ni Ansible ni PyYAML (décision 4) : la validation
+        # YAML complète est faite hors tests quand PyYAML est présent.
+        import importlib.util
+
+        if importlib.util.find_spec("yaml") is None:
+            self.skipTest("PyYAML absent : validation YAML faite hors tests")
+        import yaml
+
+        attendus = {
+            ROLE / "defaults/main/40_cooling_and_power.yml": dict,
+            ROLE / "tasks/acpi.yml": list,
+            ROLE / "tasks/main.yml": list,
+        }
+        for chemin, type_attendu in attendus.items():
+            with self.subTest(fichier=chemin.name):
+                self.assertIsInstance(yaml.safe_load(_lire(chemin)), type_attendu)
+
+    def test_rapport_audit_plan_et_limites(self):
+        for fragment in (
+            "Phase 1",
+            "Phase 2",
+            "Garde-fous absolus",
+            "Rollback exact",
+            "Limites et éléments non vérifiés",
+            "bc250_acpi_fix_enabled: false",
+            "e-tho/bc250-acpi-fix",
+            "v1.1.1",
+            "0x414",
+            "25b4153",  # revert C3 (freezes)
+            "ujust regenerate-grub",
+            "GRUB_EARLY_INITRD_LINUX_CUSTOM",
+            "bc250_smu_oc",
+            "1300 mV",
+            "3500",
+            "1120",
+            "1080",
+            "1040",
+            "flock",
+            "cyan-skillfish-governor-smu",
+            "non testé",
+        ):
+            self.assertIn(
+                fragment, self.rapport, f"le rapport doit documenter {fragment!r}"
+            )
+        for fragment in self.ASSETS_RELEASE:
+            self.assertIn(fragment, self.rapport)
+        self.assertIn(self.ATTENDUS_DEFAUTS["bc250_acpi_fix_cpio_sha256"], self.rapport)
+        # Revue appariée : le dépôt e-tho/bc250-acpi-fix compte 5 commits
+        # (8a49762, 25b4153, 5fafc82, 3246a3e, 4364b3a), pas 6.
+        self.assertIn("5 commits", self.rapport)
+        self.assertNotIn("6 commits", self.rapport)
+        # Rollback : `cp -a` préserve les attributs d'origine, jamais install -m.
+        self.assertIn("sudo cp -a /var/backups/bc250-acpi/grub.cfg.orig", self.rapport)
+        self.assertIn("sudo cp -a /var/backups/bc250-acpi/grubenv.orig", self.rapport)
+        self.assertNotIn("install -m 0600", self.rapport)
