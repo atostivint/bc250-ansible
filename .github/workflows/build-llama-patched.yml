@@ -13,9 +13,10 @@ on:
         required: true
         type: string
         # v4 (ticket #368) = les quatre patches v3 rebasés sur llama.cpp
-        # a08d6ab7 + les 7 optimisations ggml-vulkan amont. La release v4 n'est
-        # publiée et épinglée qu'après revue/merge, dispatch réel vérifié puis
-        # mise à jour des pins en phase 2 (00_core.yml reste sur v3 en attendant).
+        # a08d6ab7 + les 7 optimisations ggml-vulkan amont. Construite par le
+        # run CI 52114222397 (succès, main 12b6660), publiée sous
+        # patched-a08d6ab7-v4 et épinglée dans 00_core.yml : le défaut du
+        # workflow est le pin courant.
         default: "patched-a08d6ab7-v4"
 
 permissions:

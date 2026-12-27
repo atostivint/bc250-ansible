@@ -220,5 +220,8 @@ redémarré. Quand elle sera réveillée par trafic réel (ou par l'opérateur) 
   uniquement ; le pin courant est v4, l'historique v3 est conservé.
 - Les validations hors carte sont reproductibles : `git apply --check` +
   application réelle sur `a08d6ab7`, arbre identique aux patches v3, gates
-  `python -m unittest discover -s tests`, `ruff check`, YAML safe_load,
+  `python -m unittest discover -s tests`, `ruff check tests` (passe ;
+  l'ensemble du dépôt garde 2 erreurs préexistantes hors diff,
+  `RUF046 convert_loyal_puli_to_gguf.py:70` et
+  `SIM115 selfforge_lora_build.py:204`), YAML safe_load,
   `git diff --check` et EOL LF.
