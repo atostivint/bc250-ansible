@@ -447,6 +447,19 @@ class GenerationImagesZImageTurbo(unittest.TestCase):
         self.assertIn("{{ bc250_olala_runtime_dir }}/llama-server", self.swap)
         self.assertIn("{{ bc250_clipstral_root }}/clipstral_server.py", self.swap)
 
+    def test_zimage_vae_tiling_obligatoire_pour_1024(self):
+        # #286 : sur UMA 512, 1024x1024 sans --vae-tiling tue sd-server par OOM
+        # (GTT >= 13,26 Go, MemAvailable 66 Mo, OOM killer noyau) et 768 sans
+        # tiling monte a 11,98 Go de GTT et 92 C edge ; avec tiling : 6,60 Go
+        # de pic en 1024 (~101 s) et 6,49 Go en 768. Le tiling est donc requis.
+        bloc = re.search(
+            r"  Z-Image-Turbo:\n(.*?)    checkEndpoint: /v1/models",
+            self.swap,
+            re.DOTALL,
+        )
+        self.assertIsNotNone(bloc)
+        self.assertIn("--vae-tiling", bloc.group(1))
+
 
 class InklingEtArchitecturesExotiques(unittest.TestCase):
     """Inkling 2 Mini et architectures exotiques, binaire patché ca717f3 (Qwen4 inclus)."""

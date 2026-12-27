@@ -176,6 +176,7 @@ models:
       --vae {{ bc250_sd_models_dir }}/{{ bc250_zimage_vae_file }}
       --llm {{ bc250_sd_models_dir }}/{{ bc250_zimage_llm_file }}
       --diffusion-fa
+      --vae-tiling
       --cfg-scale 1 --steps 9 --sampling-method euler
     checkEndpoint: /v1/models
     ttl: {{ bc250_sd_ttl_seconds }}
