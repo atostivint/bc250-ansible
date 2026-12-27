@@ -1,0 +1,121 @@
+---JOURNAL_BOOT_UMA---
+[   10.826226] bazzite systemd[1]: Starting bc250-uma-converge.service - BC-250 VRAM split convergence (CMOS UMA_SIZE)...
+[   11.000476] bazzite bc250-uma-converge[897]: uma-converge: d├®j├á ├á 512M
+[   10.946915] bazzite systemd[1]: bc250-uma-converge.service: Deactivated successfully.
+[   10.947564] bazzite systemd[1]: Finished bc250-uma-converge.service - BC-250 VRAM split convergence (CMOS UMA_SIZE).
+---JOURNAL_BOOT_ALL_UMA---
+-- Boot 40998abc26b9467ba9bd23601823a035 --
+[   11.686714] bazzite bc250-uma-converge[920]: uma-converge: d├®j├á ├á 512M
+-- Boot a0071f890a9e4c4596a0c00cd85e817c --
+[   10.923088] bazzite bc250-uma-converge[978]: setting UMA_SIZE to 512
+[   10.923668] bazzite bc250-uma-converge[906]: uma-converge: VRAM 8192M -> 512M : red├®marrage pour appliquer
+-- Boot 952172afaeec41a8b652511c108c2b4a --
+[   11.000801] bazzite bc250-uma-converge[887]: uma-converge: d├®j├á ├á 512M
+-- Boot f9a5ecb496344e44a80ba4ba6b82e9d1 --
+[   10.981866] bazzite bc250-uma-converge[903]: uma-converge: 3 tentatives en 30 min : abandon temporaire, la carte reste ├á 8192M ; r├®essai au r├®veil suivant
+[ 7399.206086] a8a159b53783 bc250-uma-converge[238748]: setting UMA_SIZE to 512
+[ 7399.206581] a8a159b53783 bc250-uma-converge[238727]: uma-converge: VRAM 8192M -> 512M : red├®marrage pour appliquer
+-- Boot 0975fb3ba56b410d99ac6e73e3d840cd --
+[   11.691423] bazzite bc250-uma-converge[929]: uma-converge: d├®j├á ├á 512M
+-- Boot ea15425725ab4b6fbbe32c444fb332df --
+[   11.810204] bazzite bc250-uma-converge[1006]: setting UMA_SIZE to 512
+[   11.810690] bazzite bc250-uma-converge[928]: uma-converge: VRAM 8192M -> 512M : red├®marrage pour appliquer
+-- Boot f3f4e1a0843f431caa7d2151d64c32cc --
+[   11.145105] bazzite bc250-uma-converge[889]: uma-converge: d├®j├á ├á 512M
+-- Boot 3102ae7fdcb34bd2bdd9bca8f55f9bca --
+[   11.901753] bazzite bc250-uma-converge[915]: uma-converge: horloge non fiable (now=1792195210) : une tentative pour ce boot
+[   11.902354] bazzite bc250-uma-converge[971]: setting UMA_SIZE to 512
+[   11.906914] bazzite bc250-uma-converge[915]: uma-converge: VRAM 8192M -> 512M : red├®marrage pour appliquer
+-- Boot 2eb79e003bd24aeab21731549ed3eba5 --
+[   11.669108] bazzite bc250-uma-converge[942]: uma-converge: d├®j├á ├á 512M
+-- Boot 0ae88f648f38410d8ae2b2f500420cfd --
+[   11.725731] bazzite bc250-uma-converge[998]: setting UMA_SIZE to 512
+[   11.726185] bazzite bc250-uma-converge[929]: uma-converge: VRAM 8192M -> 512M : red├®marrage pour appliquer
+-- Boot 5cbe0f765dc04969999bb00e777b71b9 --
+[   10.960940] bazzite bc250-uma-converge[885]: uma-converge: d├®j├á ├á 512M
+-- Boot 64e52cb02e694d79bdbb467e85de7fc0 --
+[   11.403715] bazzite bc250-uma-converge[892]: uma-converge: horloge non fiable (now=1792195209) : une tentative pour ce boot
+[   11.404170] bazzite bc250-uma-converge[944]: setting UMA_SIZE to 512
+[   11.408922] bazzite bc250-uma-converge[892]: uma-converge: VRAM 8192M -> 512M : red├®marrage pour appliquer
+-- Boot 5b7058c6faec4654b729cc17d9cc5747 --
+[   11.011758] bazzite bc250-uma-converge[888]: uma-converge: d├®j├á ├á 512M
+-- Boot edc6c088bbd44d2dbee9a709f7b78f33 --
+[   10.972325] bazzite bc250-uma-converge[960]: setting UMA_SIZE to 512
+[   10.972827] bazzite bc250-uma-converge[890]: uma-converge: VRAM 8192M -> 512M : red├®marrage pour appliquer
+-- Boot 2a4711766c794afb8e72685be6c6ed2a --
+[   11.722166] bazzite bc250-uma-converge[925]: uma-converge: d├®j├á ├á 512M
+-- Boot a6a941a2467a4437ac1e84459e06f85b --
+[   11.764124] bazzite bc250-uma-converge[994]: setting UMA_SIZE to 512
+[   11.764566] bazzite bc250-uma-converge[925]: uma-converge: VRAM 8192M -> 512M : red├®marrage pour appliquer
+-- Boot 337ce12fcf5f46119d417d7c4f793ef9 --
+[   10.908772] bazzite bc250-uma-converge[899]: uma-converge: d├®j├á ├á 512M
+-- Boot 5646c6fee6c74278b20a3d62641b342b --
+[   11.028037] bazzite bc250-uma-converge[997]: setting UMA_SIZE to 512
+[   11.028754] bazzite bc250-uma-converge[905]: uma-converge: VRAM 8192M -> 512M : red├®marrage pour appliquer
+-- Boot 20b8265988b64d419cb24780f0c5c010 --
+[   11.650790] bazzite bc250-uma-converge[936]: uma-converge: d├®j├á ├á 512M
+-- Boot ccb2752f0cac46ca9dacdd97d405ecaf --
+[   11.693532] bazzite bc250-uma-converge[996]: setting UMA_SIZE to 512
+[   11.693961] bazzite bc250-uma-converge[920]: uma-converge: VRAM 8192M -> 512M : red├®marrage pour appliquer
+-- Boot 26c37efe224446c58c735431be39f27c --
+[   11.665682] bazzite bc250-uma-converge[922]: uma-converge: d├®j├á ├á 512M
+-- Boot 5b73b32cc7144adbb9280eda4ce879e8 --
+[   11.756159] bazzite bc250-uma-converge[1012]: setting UMA_SIZE to 512
+[   11.756653] bazzite bc250-uma-converge[944]: uma-converge: VRAM 8192M -> 512M : red├®marrage pour appliquer
+-- Boot 789e3b016cf54d819f4c3da36b182eac --
+[   11.000476] bazzite bc250-uma-converge[897]: uma-converge: d├®j├á ├á 512M
+---JOURNAL_CUR_UMA_GREP---
+[    7.243329] bazzite kernel: amdgpu 0000:01:00.0: [drm] Detected VRAM RAM=512M, BAR=512M
+[   10.826226] bazzite systemd[1]: Starting bc250-uma-converge.service - BC-250 VRAM split convergence (CMOS UMA_SIZE)...
+[   10.945987] bazzite audit[1]: SERVICE_START pid=1 uid=0 auid=4294967295 ses=4294967295 subj=system_u:system_r:init_t:s0 msg='unit=bc250-uma-converge comm="systemd" exe="/usr/lib/systemd/systemd" hostname=? addr=? terminal=? res=success'
+[   10.945987] bazzite audit[1]: SERVICE_STOP pid=1 uid=0 auid=4294967295 ses=4294967295 subj=system_u:system_r:init_t:s0 msg='unit=bc250-uma-converge comm="systemd" exe="/usr/lib/systemd/systemd" hostname=? addr=? terminal=? res=success'
+[   11.000476] bazzite bc250-uma-converge[897]: uma-converge: d├®j├á ├á 512M
+[   10.946915] bazzite systemd[1]: bc250-uma-converge.service: Deactivated successfully.
+[   10.947564] bazzite systemd[1]: Finished bc250-uma-converge.service - BC-250 VRAM split convergence (CMOS UMA_SIZE).
+---BOOT_CMDLINE---
+BOOT_IMAGE=(hd0,gpt2)/ostree/default-f49807711acbe4b37689fd30163bb6303c0929222672565efe8f84686e90239f/vmlinuz-7.2.15-ogc1.1.fc45.x86_64 ostree=/ostree/boot.1/default/f49807711acbe4b37689fd30163bb6303c0929222672565efe8f84686e90239f/0 rhgb quiet root=UUID=07251ee7-99e9-400b-82ec-07d2b6248671 vconsole.keymap=fr-azerty rootflags=subvol=root rw bluetooth.disable_ertm=1 ttm.pages_limit=4194304 ttm.page_pool_size=4194304
+---FIRMWARE---
+[    1.617631] bazzite kernel: Linux version 7.2.15-ogc1.1.fc45.x86_64 (root@729762b5b776) (gcc (GCC) 16.2.1 20261029 (Red Hat 16.2.1-3), GNU ld version 2.47.20260726) #1 SMP PREEMPT_DYNAMIC Mon Nov  2 08:33:37 UTC 2026
+[    1.617694] bazzite kernel: Command line: BOOT_IMAGE=(hd0,gpt2)/ostree/default-f49807711acbe4b37689fd30163bb6303c0929222672565efe8f84686e90239f/vmlinuz-7.2.15-ogc1.1.fc45.x86_64 ostree=/ostree/boot.1/default/f49807711acbe4b37689fd30163bb6303c0929222672565efe8f84686e90239f/0 rhgb quiet root=UUID=07251ee7-99e9-400b-82ec-07d2b6248671 vconsole.keymap=fr-azerty rootflags=subvol=root rw bluetooth.disable_ertm=1 ttm.pages_limit=4194304 ttm.page_pool_size=4194304
+[    1.617708] bazzite kernel: x86 CPU feature dependency check failure: CPU0 has '13*32+ 3' enabled but 'pcid' disabled. Kernel might be fine, but no guarantees.
+[    1.617721] bazzite kernel: BIOS-provided physical RAM map:
+[    1.617730] bazzite kernel: BIOS-e820: [mem 0x0000000000000000-0x000000000009ffff]  System RAM
+[    1.617738] bazzite kernel: BIOS-e820: [mem 0x00000000000a0000-0x00000000000fffff]  device reserved
+[    1.617748] bazzite kernel: BIOS-e820: [mem 0x0000000000100000-0x0000000003ffffff]  System RAM
+[    1.617756] bazzite kernel: BIOS-e820: [mem 0x0000000004000000-0x0000000004000fff]  ACPI NVS
+[    1.617765] bazzite kernel: BIOS-e820: [mem 0x0000000004001000-0x0000000009e01fff]  System RAM
+[    1.617773] bazzite kernel: BIOS-e820: [mem 0x0000000009e02000-0x0000000009ffffff]  device reserved
+[    1.617781] bazzite kernel: BIOS-e820: [mem 0x000000000a000000-0x000000007dcd1fff]  System RAM
+[    1.617790] bazzite kernel: BIOS-e820: [mem 0x000000007dcd2000-0x000000007dde7fff]  device reserved
+[    1.617798] bazzite kernel: BIOS-e820: [mem 0x000000007dde8000-0x000000007ddf7fff]  ACPI data
+[    1.617807] bazzite kernel: BIOS-e820: [mem 0x000000007ddf8000-0x000000007dee9fff]  ACPI NVS
+[    1.617818] bazzite kernel: BIOS-e820: [mem 0x000000007deea000-0x000000007e23ffff]  device reserved
+[    1.617830] bazzite kernel: BIOS-e820: [mem 0x000000007e240000-0x000000007effffff]  System RAM
+[    1.617839] bazzite kernel: BIOS-e820: [mem 0x000000007f000000-0x000000007fffffff]  device reserved
+[    1.617847] bazzite kernel: BIOS-e820: [gap 0x0000000080000000-0x00000000dfffffff]
+[    1.617856] bazzite kernel: BIOS-e820: [mem 0x00000000e0000000-0x00000000efffffff]  device reserved
+[    1.617867] bazzite kernel: BIOS-e820: [gap 0x00000000f0000000-0x00000000fdcfffff]
+[    1.617877] bazzite kernel: BIOS-e820: [mem 0x00000000fdd00000-0x00000000fddfffff]  device reserved
+[    1.617886] bazzite kernel: BIOS-e820: [gap 0x00000000fde00000-0x00000000feb7ffff]
+[    1.617899] bazzite kernel: BIOS-e820: [mem 0x00000000feb80000-0x00000000fec01fff]  device reserved
+[    1.617905] bazzite kernel: BIOS-e820: [gap 0x00000000fec02000-0x00000000fec0ffff]
+[    1.617914] bazzite kernel: BIOS-e820: [mem 0x00000000fec10000-0x00000000fec10fff]  device reserved
+---INITRD---
+[    1.671644] bazzite kernel: Freeing initrd memory: 255232K
+[    1.671695] bazzite kernel: Run /init as init process
+[    1.671785] bazzite systemd[1]: Running in initrd.
+[    1.671859] bazzite systemd[1]: Queued start job for default target initrd.target.
+[    1.671878] bazzite systemd[1]: Reached target initrd-usr-fs.target - Initrd /usr File System.
+[    1.671886] bazzite systemd[1]: Reached target slices.target - Slice Units.
+[    1.671894] bazzite systemd[1]: Reached target swap.target - Swaps.
+[    1.671904] bazzite systemd[1]: Reached target timers.target - Timer Units.
+[    1.671952] bazzite systemd[1]: Reached target sockets.target - Socket Units.
+[    1.671960] bazzite systemd[1]: Starting kmod-static-nodes.service - Create List of Static Device Nodes...
+[    1.671978] bazzite systemd[1]: Starting systemd-journald.service - Journal Service...
+[    1.671986] bazzite systemd[1]: Starting systemd-modules-load.service - Load Kernel Modules...
+[    1.671994] bazzite systemd[1]: systemd-pcrphase-initrd.service - TPM PCR Barrier (initrd) skipped, unmet condition check ConditionSecurity=measured-os
+[    1.672007] bazzite systemd[1]: Starting systemd-vconsole-setup.service - Virtual Console Setup...
+[    1.672023] bazzite systemd[1]: Starting systemd-tmpfiles-setup-dev-early.service - Create Static Device Nodes in /dev gracefully...
+---SHUTDOWN---
+-- No entries --
+bash: line 15: $'\r': command not found

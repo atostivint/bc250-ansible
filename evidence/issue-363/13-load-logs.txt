@@ -1,0 +1,71 @@
+---CONTEXT_QWEN_LOAD---
+2026-12-27T01:40:17.394438-05:00 a8a159b53783 llama-swap[74545]: [INFO] <Qwen3.6-35B-A3B-UD-IQ2_XXS> Health check passed on http://127.0.0.1:18123/health
+---CONTEXT_MUSE_LOAD---
+2026-12-27T01:40:53.709563-05:00 a8a159b53783 llama-swap[74545]: [INFO] <NVIDIA-Nemotron-3.5-Bolt-E4B-UD-Q4_K_XL> Health check passed on http://127.0.0.1:18115/health
+2026-12-27T01:41:25.183057-05:00 a8a159b53783 sudo[82478]:    infra : PWD=/var/home/infra ; USER=bc250-llm ; COMMAND=/usr/sbin/env XDG_RUNTIME_DIR=/run/user/1002 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1002/bus systemctl --user stop llama-swap.service
+2026-12-27T01:41:25.196925-05:00 a8a159b53783 llama-swap[74545]: [INFO] received signal terminated, shutting down
+2026-12-27T01:41:25.197567-05:00 a8a159b53783 systemd[24227]: Stopping llama-swap.service - llama-swap - BC-250 chat + audio router...
+2026-12-27T01:41:25.280509-05:00 a8a159b53783 llama-swap[74545]: [INFO] shutdown complete
+2026-12-27T01:41:25.292958-05:00 a8a159b53783 systemd[24227]: Stopped llama-swap.service - llama-swap - BC-250 chat + audio router.
+2026-12-27T01:41:25.293172-05:00 a8a159b53783 systemd[24227]: llama-swap.service: Consumed 19min 2.002s CPU time over 44min 23.477s wall clock time, 7G memory peak, 4.4M memory swap peak.
+---BENCH_LOGS_LIST---
+total 20
+drwxr-xr-x. 1 infra infra  134 Dec 27 09:23 .
+drwxr-xr-x. 1 infra infra  292 Dec 27 09:16 ..
+-rw-r--r--. 1 infra infra  926 Dec 27 09:30 monitor.log
+-rw-r--r--. 1 infra infra 1127 Dec 27 09:31 v3-muse-ab.log
+-rw-r--r--. 1 infra infra 1025 Dec 27 09:22 v3-qwen-ab.log
+-rw-r--r--. 1 infra infra 1127 Dec 27 09:24 v4-muse-ab.log
+-rw-r--r--. 1 infra infra 1025 Dec 27 09:22 v4-qwen-ab.log
+---BENCH_LOGS_GREP---
+shader
+shader
+shader
+shader
+---BENCH_ONE_HEAD---
+== /var/tmp/bench-v4-368/logs/v3-qwen-ab.log
+ggml_vulkan: Found 1 Vulkan devices:
+ggml_vulkan: 0 = AMD BC-250 (RADV GFX1013) (radv) | uma: 1 | rebar: 1 | fp16: 1 | bf16: 0 | fp8: 0 | fp4: 0 | warp size: 32 | shared memory: 65536 | int dot: 0 | matrix cores: none
+ggml_vulkan: codegen: on (shaderc)
+| model                          |       size |     params | backend    | ngl | type_k | type_v |  fa |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | -----: | -----: | --: | --------------: | -------------------: |
+| qwen35moe 35B.A3B IQ2_XXS - 2.0625 bpw |  10.01 GiB |    34.66 B | Vulkan     | 999 |   q8_0 |   q4_0 |   1 |           pp512 |       773.65 ┬▒ 13.69 |
+| qwen35moe 35B.A3B IQ2_XXS - 2.0625 bpw |  10.01 GiB |    34.66 B | Vulkan     | 999 |   q8_0 |   q4_0 |   1 |            pp64 |        258.97 ┬▒ 2.75 |
+| qwen35moe 35B.A3B IQ2_XXS - 2.0625 bpw |  10.01 GiB |    34.66 B | Vulkan     | 999 |   q8_0 |   q4_0 |   1 |           tg128 |        109.48 ┬▒ 0.46 |
+
+build: ca717f3 (1)
+---ANY_LOAD_LOGS---
+total 5548528
+drwxrwxrwt. 1 root      root            6140 Dec 27 10:35 .
+drwx------. 1 bc250-llm bc250-llm          6 Dec 27 09:36 systemd-private-789e3b016cf54d819f4c3da36b182eac-llama-swap.service-h0tn0A
+drwx------. 1 root      root               6 Dec 27 09:36 systemd-private-789e3b016cf54d819f4c3da36b182eac-polkit.service-FE7Sdc
+drwx------. 1 root      root               6 Dec 27 09:36 systemd-private-789e3b016cf54d819f4c3da36b182eac-NetworkManager.service-lckx65
+drwx------. 1 root      root               6 Dec 27 09:36 systemd-private-789e3b016cf54d819f4c3da36b182eac-systemd-logind.service-A40DIs
+drwx------. 1 root      root               6 Dec 27 09:36 systemd-private-789e3b016cf54d819f4c3da36b182eac-chronyd.service-N09kjl
+drwx------. 1 root      root               6 Dec 27 09:36 systemd-private-789e3b016cf54d819f4c3da36b182eac-dbus-broker.service-zRYcG2
+drwxr-xr-x. 1 infra     infra            292 Dec 27 09:16 bench-v4-368
+drwxr-xr-x. 1 infra     infra             66 Dec 27 00:54 bench-s2s-357
+drwxrwxr-x. 1 infra     infra            314 Dec 27 00:30 bench-prefill-iq
+drwxr-xr-x. 1 infra     infra            968 Dec 26 22:53 bench-lmhead-228
+drwxr-xr-x. 1 infra     infra             86 Dec 26 22:14 bench-radv-287
+drwxr-xr-x. 1 infra     infra            118 Dec 26 20:53 bench-sd-286
+drwxr-xr-x. 1 infra     infra            288 Dec 26 19:57 bench-vision-285
+---LLAMASWAP_YAML_LOGGING---
+4:healthCheckTimeout: 300
+---JOURNAL_CHILD_ALL_BOOTS---
+[   18.836127] a8a159b53783 llama-server[3358]: 0.00.190.171 I srv  llama_server: initializing ...
+[   18.836127] a8a159b53783 llama-server[3358]: 0.00.190.194 I cmn  common_param: common_params_print_info: verbosity = 3 (adjust with the `-lv N` CLI arg)
+[   18.836127] a8a159b53783 llama-server[3358]: 0.00.190.196 I srv  server_run_r: starting server in router mode. models will be automatically loaded on-demand
+[   19.032397] a8a159b53783 llama-server[3358]: 0.00.386.323 I srv    operator(): Available models (2):
+[   19.032397] a8a159b53783 llama-server[3358]: 0.00.386.333 I srv    operator():   [models_dir] OpenAI-20B-NEOPlus-Uncensored-IQ4_NL
+[   19.032397] a8a159b53783 llama-server[3358]: 0.00.386.333 I srv    operator():   [models_dir] gpt-oss-20b-MXFP4
+[   19.032650] a8a159b53783 llama-server[3358]: 0.00.386.734 I srv  measure_next: measuring memory for model name=OpenAI-20B-NEOPlus-Uncensored-IQ4_NL
+[   19.032961] a8a159b53783 llama-server[3358]: 0.00.387.058 W srv  server_setup: security: no API key is set and CORS allows all origins (see https://github.com/ggml-org/llama.cpp/pull/25655)
+---JOURNAL_UNIT_BY_PID---
+-- No entries --
+---CURRENT_LOGS_AFTER_SWAP---
+2026-12-27T09:36:03.726762-05:00 bazzite llama-swap[2328]: [INFO] using rocm-smi for GPU monitoring
+2026-12-27T09:36:03.742254-05:00 bazzite llama-swap[2328]: [INFO] llama-swap is reachable by all hosts on the network, use -listen localhost:8080 to restrict to loopback only
+2026-12-27T09:36:03.742254-05:00 bazzite llama-swap[2328]: [INFO] llama-swap listening on http://:8080
+2026-12-27T09:36:18.726405-05:00 a8a159b53783 llama-swap[2328]: [INFO] <NVIDIA-Nemotron-3.5-Bolt-E4B-UD-Q4_K_XL> Health check passed on http://127.0.0.1:18115/health
+bash: line 21: $'\r': command not found

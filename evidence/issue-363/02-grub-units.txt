@@ -1,0 +1,99 @@
+---GRUB---
+cat: /etc/default/grub: No such file or directory
+ls: cannot access '/etc/default/grub.d': No such file or directory
+---LOADER---
+cat: /boot/loader/loader.conf: No such file or directory
+ostree-1.conf
+ostree-2.conf
+---WAITONLINE---
+enabled
+ÔùÅ NetworkManager-wait-online.service - Network Manager Wait Online
+     Loaded: loaded (/usr/lib/systemd/system/NetworkManager-wait-online.service; enabled; preset: enabled)
+    Drop-In: /usr/lib/systemd/system/service.d
+             ÔööÔöÇ10-timeout-abort.conf
+     Active: active (exited) since Sun 2026-12-27 09:36:06 EST; 58min ago
+ Invocation: e73e282ed50141a8afbc2e9afbce88c7
+       Docs: man:NetworkManager-wait-online.service(8)
+    Process: 2039 ExecStart=/usr/bin/nm-online -s -q (code=exited, status=0/SUCCESS)
+   Main PID: 2039 (code=exited, status=0/SUCCESS)
+   Mem peak: 2.8M
+        CPU: 33ms
+
+---PLYMOUTH---
+static
+static
+static
+---NM---
+enabled
+---UMA---
+# /etc/systemd/system/bc250-uma-converge.service
+# G├®r├® par Ansible (r├┤le bc250_node) ÔÇö ne pas ├®diter ├á la main sur la carte.
+#
+# Le split UMA_SIZE ne survit pas ├á une coupure de secteur : la carte dort par
+# coupure de prise, donc chaque r├®veil repart sur la valeur du BIOS (8 Gio).
+# Ce service converge au d├®marrage, avant que le r├®seau et llama-server ne
+# montent, pour que le boot ┬½ perdu ┬╗ co├╗te le moins possible.
+[Unit]
+Description=BC-250 VRAM split convergence (CMOS UMA_SIZE)
+DefaultDependencies=no
+After=local-fs.target systemd-remount-fs.service
+Before=network-pre.target multi-user.target
+ConditionPathExists=/etc/bc250/uma-size
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/bc250-uma-converge
+TimeoutStartSec=90
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
+
+# /usr/lib/systemd/system/service.d/10-timeout-abort.conf
+# This file is part of the systemd package.
+# See https://fedoraproject.org/wiki/Changes/Shorter_Shutdown_Timer.
+#
+# To facilitate debugging when a service fails to stop cleanly,
+# TimeoutStopFailureMode=abort is set to "crash" services that fail to stop in
+# the time allotted. This will cause the service to be terminated with SIGABRT
+# and a coredump to be generated.
+#
+# To undo this configuration change, create a mask file:
+#   sudo mkdir -p /etc/systemd/system/service.d
+#   sudo ln -sv /dev/null /etc/systemd/system/service.d/10-timeout-abort.conf
+
+[Service]
+TimeoutStopFailureMode=abort
+---UMASTAT---
+Ôùï bc250-uma-converge.service - BC-250 VRAM split convergence (CMOS UMA_SIZE)
+     Loaded: loaded (/etc/systemd/system/bc250-uma-converge.service; enabled; preset: disabled)
+    Drop-In: /usr/lib/systemd/system/service.d
+             ÔööÔöÇ10-timeout-abort.conf
+     Active: inactive (dead) since Sun 2026-12-27 09:35:59 EST; 58min ago
+ Invocation: a9a64adc19fa4826ac46737af650cb05
+   Main PID: 897 (code=exited, status=0/SUCCESS)
+   Mem peak: 3M
+        CPU: 33ms
+
+Dec 27 09:35:59 bazzite systemd[1]: Starting bc250-uma-converge.service - BC-250 VRAM split convergence (CMOS UMA_SIZE)...
+Dec 27 09:35:59 bazzite bc250-uma-converge[897]: uma-converge: d├®j├á ├á 512M
+Dec 27 09:35:59 bazzite systemd[1]: bc250-uma-converge.service: Deactivated successfully.
+Dec 27 09:35:59 bazzite systemd[1]: Finished bc250-uma-converge.service - BC-250 VRAM split convergence (CMOS UMA_SIZE).
+---PROCS---
+   2328 bc250-l+    3508 /opt/bc250-audio/llama-swap -config /var/lib/bc250/audio/llama-swap.yaml
+   2442 bc250-l+    3505 /usr/local/lib/bc250/llama.cpp/llama-patched-ca717f3-v3/llama-server --host 127.0.0.1 --port 18115 --alias NVIDIA-Nemotron-3.5-Bolt-E4B-UD-Q4_K_XL --model /var/lib/bc250/models/NVIDIA-Nemotron-3.5-Bolt-E4B-UD-Q4_K_XL.gguf --ctx-size 65536 --parallel 2 --cache-ram 0 --metrics --ubatch-size 512 --ctx-checkpoints 0 --cache-type-k q8_0 --cache-type-v q4_0 --flash-attn on --n-gpu-layers 999 --jinja --cache-reuse 256 --slot-save-path /var/lib/bc250/slot-cache
+---BOOTS---
+ -11 64e52cb02e694d79bdbb467e85de7fc0 Fri 2026-10-16 20:00:00 EDT Fri 2026-10-16 20:00:10 EDT
+ -10 5b7058c6faec4654b729cc17d9cc5747 Fri 2026-10-16 20:00:00 EDT Sun 2026-12-27 09:01:20 EST
+  -9 edc6c088bbd44d2dbee9a709f7b78f33 Sun 2026-12-27 09:02:32 EST Sun 2026-12-27 09:02:41 EST
+  -8 2a4711766c794afb8e72685be6c6ed2a Sun 2026-12-27 09:03:00 EST Sun 2026-12-27 09:09:13 EST
+  -7 a6a941a2467a4437ac1e84459e06f85b Sun 2026-12-27 09:09:57 EST Sun 2026-12-27 09:10:07 EST
+  -6 337ce12fcf5f46119d417d7c4f793ef9 Sun 2026-12-27 09:10:25 EST Sun 2026-12-27 09:17:06 EST
+  -5 5646c6fee6c74278b20a3d62641b342b Sun 2026-12-27 09:18:13 EST Sun 2026-12-27 09:18:22 EST
+  -4 20b8265988b64d419cb24780f0c5c010 Sun 2026-12-27 09:18:41 EST Sun 2026-12-27 09:26:04 EST
+  -3 ccb2752f0cac46ca9dacdd97d405ecaf Sun 2026-12-27 09:27:14 EST Sun 2026-12-27 09:27:24 EST
+  -2 26c37efe224446c58c735431be39f27c Sun 2026-12-27 09:27:41 EST Sun 2026-12-27 09:34:01 EST
+bash: line 22: $'\r': command not found
+  -1 5b73b32cc7144adbb9280eda4ce879e8 Sun 2026-12-27 09:35:22 EST Sun 2026-12-27 09:35:32 EST
+   0 789e3b016cf54d819f4c3da36b182eac Sun 2026-12-27 09:35:50 EST Sun 2026-12-27 10:34:32 EST

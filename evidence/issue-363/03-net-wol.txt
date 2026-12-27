@@ -1,0 +1,88 @@
+---NETWORK---
+lo               UNKNOWN        00:00:00:00:00:00 <LOOPBACK,UP,LOWER_UP> 
+enp4s0           UP             a8:a1:59:b5:37:83 <BROADCAST,MULTICAST,UP,LOWER_UP> 
+tailscale0       UNKNOWN        <POINTOPOINT,MULTICAST,NOARP,UP,LOWER_UP> 
+lo               UNKNOWN        127.0.0.1/8 ::1/128 
+enp4s0           UP             192.168.59.240/16 fdea:edba:c927:1:4c53:f4bd:8899:43d5/64 fdea:edba:c927:1:48e2:be7f:c2e2:c152/64 2a01:cb08:953a:dd9:c8aa:f077:efb7:e5ec/64 2a01:cb08:953a:dd9:eb04:c29:6ece:f7e3/64 fdd4:4f05:d283:18d6:4ecc:897:2857:d4f8/64 fdd4:4f05:d283:18d6:e6d7:5ac6:a95f:bc40/64 fe80::e94f:dc16:e8d9:7771/64 
+tailscale0       UNKNOWN        100.117.29.118/32 fd7a:115c:a1e0::e031:1d77/128 fe80::67e7:cdf4:d8a6:36b7/64 
+---NICS---
+enp4s0
+lo
+tailscale0
+== /sys/class/net/enp4s0
+/sys/devices/pci0000:00/0000:00:15.1/0000:04:00.0
+a8:a1:59:b5:37:83
+up
+== /sys/class/net/lo
+/sys/devices/virtual/net/lo/device
+00:00:00:00:00:00
+unknown
+== /sys/class/net/tailscale0
+/sys/devices/virtual/net/tailscale0/device
+
+unknown
+---WOL---
+== enp4s0
+---LSPCI_NET---
+04:00.0 Ethernet controller [0200]: Realtek Semiconductor Co., Ltd. RTL8111/8168/8211/8411 PCI Express Gigabit Ethernet Controller [10ec:8168] (rev 15)
+	Subsystem: ASRock Incorporation Motherboard (one of many) [1849:8168]
+	Kernel driver in use: r8169
+	Kernel modules: r8169
+---ETHTTEOL---
+== enp4s0
+	Speed: 1000Mb/s
+	Duplex: Full
+	Supports Wake-on: pumbg
+	Wake-on: d
+	Link detected: yes
+== tailscale0
+	Speed: Unknown!
+	Duplex: Full
+	Link detected: yes
+---POWERWAKE---
+Device	S-state	  Status   Sysfs node
+GPP0	  S4	*disabled
+GPP1	  S4	*disabled
+GPP2	  S4	*disabled
+GPP3	  S4	*disabled
+GPP4	  S4	*disabled
+GPP5	  S4	*disabled
+GPP6	  S4	*disabled
+GP18	  S4	*disabled
+SBAZ	  S4	*disabled
+SIO1	  S3	*disabled
+OHC1	  S4	*enabled   pci:0000:00:12.0
+EHC1	  S4	*enabled   pci:0000:00:12.2
+OHC2	  S4	*enabled   pci:0000:00:13.0
+EHC2	  S4	*enabled   pci:0000:00:13.2
+OHC3	  S4	*disabled
+EHC3	  S4	*disabled
+OHC4	  S4	*enabled   pci:0000:00:14.5
+XHC0	  S4	*enabled   pci:0000:00:10.0
+XHC1	  S4	*disabled
+PE20	  S4	*enabled   pci:0000:00:15.0
+PE21	  S4	*enabled   pci:0000:00:15.1
+PE22	  S4	*disabled
+PE23	  S4	*disabled
+GP17	  S4	*enabled   pci:0000:00:08.1
+---S5---
+freeze mem disk
+---RTCPOWER---
+/sys/class/rtc/rtc0/since_epoch=1798385672
+/sys/class/rtc/rtc0/date=2026-12-27
+/sys/class/rtc/rtc0/time=15:34:32
+/sys/class/rtc/rtc0/power/wakealarm=cat: /sys/class/rtc/rtc0/power/wakealarm: No such file or directory
+/sys/class/rtc/rtc0/device/power/wakeup=enabled
+---MISC---
+               Local time: Sun 2026-12-27 10:34:32 EST
+           Universal time: Sun 2026-12-27 15:34:32 UTC
+                 RTC time: Sun 2026-12-27 15:34:32
+                Time zone: America/New_York (EST, -0500)
+System clock synchronized: yes
+              NTP service: active
+          RTC in local TZ: no
+  Transient hostname: a8a159b53783
+     Static hostname: (unset)
+           Icon name: computer-desktop
+             Chassis: desktop ­ƒûÑ´©Å
+bash: line 22: $'\r': command not found

@@ -1,0 +1,135 @@
+---USER_UNITS---
+lrwxrwxrwx. 1 root root 8 Dec 31  1969 /home -> var/home
+bc250-llm:x:1002:1002::/home/bc250-llm:/usr/sbin/nologin
+total 0
+drwxr-xr-x. 1 infra infra 0 Dec 21 06:25 .
+drwxr-xr-x. 1 infra infra 8 Dec 21 06:25 ..
+---LLAMASWAP_UNIT---
+---JOURNAL_USER_UNIT---
+[   15.142749] bazzite llama-swap[2328]: [INFO] using rocm-smi for GPU monitoring
+[   15.158242] bazzite llama-swap[2328]: [INFO] llama-swap is reachable by all hosts on the network, use -listen localhost:8080 to restrict to loopback only
+[   15.158242] bazzite llama-swap[2328]: [INFO] llama-swap listening on http://:8080
+[   30.142392] a8a159b53783 llama-swap[2328]: [INFO] <NVIDIA-Nemotron-3.5-Bolt-E4B-UD-Q4_K_XL> Health check passed on http://127.0.0.1:18115/health
+---JOURNAL_USER_UNIT_ALL---
+[19157.891537] a8a159b53783 llama-swap[74545]: [WARN] metrics: invalid JSON in response body, path=/v1/audio/speech, recording minimal metrics
+[19158.471639] a8a159b53783 llama-swap[74545]: [WARN] metrics: invalid JSON in response body, path=/v1/audio/speech, recording minimal metrics
+[19159.041691] a8a159b53783 llama-swap[74545]: [WARN] metrics: invalid JSON in response body, path=/v1/audio/speech, recording minimal metrics
+[19159.628801] a8a159b53783 llama-swap[74545]: [INFO] <tts-fr> Health check passed on http://127.0.0.1:18081/health
+[19201.952055] a8a159b53783 llama-swap[74545]: [INFO] <NVIDIA-Nemotron-3.5-Bolt-E4B-UD-Q4_K_XL> Health check passed on http://127.0.0.1:18115/health
+[21735.770167] a8a159b53783 llama-swap[74545]: [INFO] <Qwen3.6-35B-A3B-UD-IQ2_XXS> Health check passed on http://127.0.0.1:18123/health
+[21772.085246] a8a159b53783 llama-swap[74545]: [INFO] <NVIDIA-Nemotron-3.5-Bolt-E4B-UD-Q4_K_XL> Health check passed on http://127.0.0.1:18115/health
+[21803.572607] a8a159b53783 llama-swap[74545]: [INFO] received signal terminated, shutting down
+[21803.656192] a8a159b53783 llama-swap[74545]: [INFO] shutdown complete
+[22294.953481] a8a159b53783 llama-swap[84310]: [INFO] using rocm-smi for GPU monitoring
+[22294.964611] a8a159b53783 llama-swap[84310]: [INFO] llama-swap is reachable by all hosts on the network, use -listen localhost:8080 to restrict to loopback only
+[22294.964611] a8a159b53783 llama-swap[84310]: [INFO] llama-swap listening on http://:8080
+[22304.038851] a8a159b53783 llama-swap[84310]: [INFO] <NVIDIA-Nemotron-3.5-Bolt-E4B-UD-Q4_K_XL> Health check passed on http://127.0.0.1:18115/health
+[22710.292497] a8a159b53783 llama-swap[84310]: [INFO] received signal terminated, shutting down
+[22710.387416] a8a159b53783 llama-swap[84310]: [INFO] shutdown complete
+-- Boot 5b7058c6faec4654b729cc17d9cc5747 --
+[   15.117744] bazzite llama-swap[2250]: [INFO] using rocm-smi for GPU monitoring
+[   15.131176] bazzite llama-swap[2250]: [INFO] llama-swap is reachable by all hosts on the network, use -listen localhost:8080 to restrict to loopback only
+[   15.131176] bazzite llama-swap[2250]: [INFO] llama-swap listening on http://:8080
+[   30.094272] a8a159b53783 llama-swap[2250]: [INFO] <NVIDIA-Nemotron-3.5-Bolt-E4B-UD-Q4_K_XL> Health check passed on http://127.0.0.1:18115/health
+[ 1239.179288] a8a159b53783 llama-swap[2250]: [INFO] received signal terminated, shutting down
+[ 1239.186123] a8a159b53783 llama-swap[2250]: [WARN] non-200 response, recording partial metrics: status=503, path=/v1/chat/completions
+[ 1239.278707] a8a159b53783 llama-swap[2250]: [INFO] shutdown complete
+-- Boot 2a4711766c794afb8e72685be6c6ed2a --
+[   15.295978] bazzite llama-swap[2385]: [INFO] using rocm-smi for GPU monitoring
+[   15.310409] bazzite llama-swap[2385]: [INFO] llama-swap is reachable by all hosts on the network, use -listen localhost:8080 to restrict to loopback only
+[   15.310409] bazzite llama-swap[2385]: [INFO] llama-swap listening on http://:8080
+[   32.980884] a8a159b53783 llama-swap[2385]: [INFO] <NVIDIA-Nemotron-3.5-Bolt-E4B-UD-Q4_K_XL> Health check passed on http://127.0.0.1:18115/health
+[   61.827202] a8a159b53783 llama-swap[2385]: [INFO] received signal terminated, shutting down
+[   61.828574] a8a159b53783 llama-swap[2385]: [WARN] non-200 response, recording partial metrics: status=503, path=/v1/chat/completions
+[   61.926263] a8a159b53783 llama-swap[2385]: [INFO] shutdown complete
+-- Boot 337ce12fcf5f46119d417d7c4f793ef9 --
+[   14.984528] bazzite llama-swap[2277]: [INFO] using rocm-smi for GPU monitoring
+[   14.998900] bazzite llama-swap[2277]: [INFO] llama-swap is reachable by all hosts on the network, use -listen localhost:8080 to restrict to loopback only
+[   14.998900] bazzite llama-swap[2277]: [INFO] llama-swap listening on http://:8080
+[   31.003309] a8a159b53783 llama-swap[2277]: [INFO] <NVIDIA-Nemotron-3.5-Bolt-E4B-UD-Q4_K_XL> Health check passed on http://127.0.0.1:18115/health
+[  112.650413] a8a159b53783 llama-swap[2277]: [INFO] received signal terminated, shutting down
+[  112.651956] a8a159b53783 llama-swap[2277]: [WARN] non-200 response, recording partial metrics: status=503, path=/v1/chat/completions
+[  112.748813] a8a159b53783 llama-swap[2277]: [INFO] shutdown complete
+-- Boot 20b8265988b64d419cb24780f0c5c010 --
+[   15.090171] bazzite llama-swap[2326]: [INFO] using rocm-smi for GPU monitoring
+[   15.104090] bazzite llama-swap[2326]: [INFO] llama-swap is reachable by all hosts on the network, use -listen localhost:8080 to restrict to loopback only
+[   15.104252] bazzite llama-swap[2326]: [INFO] llama-swap listening on http://:8080
+[   31.978823] a8a159b53783 llama-swap[2326]: [INFO] <NVIDIA-Nemotron-3.5-Bolt-E4B-UD-Q4_K_XL> Health check passed on http://127.0.0.1:18115/health
+[  157.200395] a8a159b53783 llama-swap[2326]: [INFO] received signal terminated, shutting down
+[  157.202063] a8a159b53783 llama-swap[2326]: [WARN] non-200 response, recording partial metrics: status=503, path=/v1/chat/completions
+[  157.293403] a8a159b53783 llama-swap[2326]: [INFO] shutdown complete
+-- Boot 26c37efe224446c58c735431be39f27c --
+[   15.142688] bazzite llama-swap[2242]: [INFO] using rocm-smi for GPU monitoring
+[   15.156434] bazzite llama-swap[2242]: [INFO] llama-swap is reachable by all hosts on the network, use -listen localhost:8080 to restrict to loopback only
+[   15.156434] bazzite llama-swap[2242]: [INFO] llama-swap listening on http://:8080
+[   32.498552] a8a159b53783 llama-swap[2242]: [INFO] <NVIDIA-Nemotron-3.5-Bolt-E4B-UD-Q4_K_XL> Health check passed on http://127.0.0.1:18115/health
+[  105.517330] a8a159b53783 llama-swap[2242]: [INFO] received signal terminated, shutting down
+[  105.518908] a8a159b53783 llama-swap[2242]: [WARN] non-200 response, recording partial metrics: status=503, path=/v1/chat/completions
+[  105.613962] a8a159b53783 llama-swap[2242]: [INFO] shutdown complete
+-- Boot 789e3b016cf54d819f4c3da36b182eac --
+[   15.142749] bazzite llama-swap[2328]: [INFO] using rocm-smi for GPU monitoring
+[   15.158242] bazzite llama-swap[2328]: [INFO] llama-swap is reachable by all hosts on the network, use -listen localhost:8080 to restrict to loopback only
+[   15.158242] bazzite llama-swap[2328]: [INFO] llama-swap listening on http://:8080
+[   30.142392] a8a159b53783 llama-swap[2328]: [INFO] <NVIDIA-Nemotron-3.5-Bolt-E4B-UD-Q4_K_XL> Health check passed on http://127.0.0.1:18115/health
+---JOURNAL_LLAMA---
+[    1.671912] bazzite systemd[1]: Listening on pcscd.socket - PC/SC Smart Card Daemon Activation Socket (Dracut).
+[    1.671920] bazzite systemd[1]: Listening on systemd-journald-dev-log.socket - Journal Socket (/dev/log).
+[    1.671928] bazzite systemd[1]: Listening on systemd-journald.socket - Journal Sockets.
+[    1.671936] bazzite systemd[1]: Listening on systemd-udevd-kernel.socket - udev Kernel Socket.
+[    1.671944] bazzite systemd[1]: Listening on systemd-udevd-varlink.socket - udev Varlink Socket.
+[    9.689185] bazzite systemd[1]: Listening on dm-event.socket - Device-mapper event daemon FIFOs.
+[    9.689200] bazzite systemd[1]: Listening on lvm2-lvmpolld.socket - LVM2 poll daemon socket.
+[    9.689217] bazzite systemd[1]: Listening on systemd-ask-password.socket - Query the User Interactively for a Password.
+[    9.689230] bazzite systemd[1]: Listening on systemd-coredump.socket - Process Core Dump Socket.
+[    9.689247] bazzite systemd[1]: Listening on systemd-creds.socket - Credential Encryption/Decryption.
+[    9.689258] bazzite systemd[1]: Listening on systemd-cryptenroll.socket - Disk Encryption Enrollment Service Socket.
+[    9.689273] bazzite systemd[1]: Listening on systemd-factory-reset.socket - Factory Reset Management.
+[    9.689288] bazzite systemd[1]: Listening on systemd-hostnamed.socket - Hostname Service Socket.
+[    9.689301] bazzite systemd[1]: Listening on systemd-journald-audit.socket - Journal Audit Socket.
+[    9.689314] bazzite systemd[1]: Listening on systemd-mountfsd.socket - DDI File System Mounter Socket.
+[    9.689327] bazzite systemd[1]: Listening on systemd-mute-console.socket - Console Output Muting Service Socket.
+[    9.689343] bazzite systemd[1]: Listening on systemd-nsresourced.socket - Namespace Resource Manager Socket.
+[    9.689358] bazzite systemd[1]: Listening on systemd-oomd.socket - Userspace Out-Of-Memory (OOM) Killer Socket.
+[    9.689398] bazzite systemd[1]: Listening on systemd-repart.socket - Disk Repartitioning Service Socket.
+[    9.689413] bazzite systemd[1]: Listening on systemd-report-basic.socket - Report System Basic Metrics Socket.
+[    9.689426] bazzite systemd[1]: Listening on systemd-report-cgroup.socket - CGroup Report Varlink Socket.
+[    9.689441] bazzite systemd[1]: Listening on systemd-report-files.socket - Report Files Metrics Socket.
+[    9.689471] bazzite systemd[1]: Listening on systemd-report.socket - System Report Socket.
+[    9.689487] bazzite systemd[1]: Listening on systemd-resolved-monitor.socket - Resolve Monitor Varlink Socket.
+[    9.689497] bazzite systemd[1]: Listening on systemd-resolved-varlink.socket - Resolve Service Varlink Socket.
+[    9.689513] bazzite systemd[1]: Listening on systemd-storage-block.socket - Simple Block Device Backed Storage Provider.
+[    9.689526] bazzite systemd[1]: Listening on systemd-sysinstall.socket - System Install Tool.
+[    9.689550] bazzite systemd[1]: Listening on systemd-sysupdate.socket - System Updates.
+[    9.689567] bazzite systemd[1]: Listening on systemd-udevd-varlink.socket - udev Varlink Socket.
+[    9.689582] bazzite systemd[1]: Listening on systemd-userdbd.socket - User Database Manager Socket.
+[    9.806512] bazzite systemd[1]: Listening on systemd-journalctl-metrics.socket - Journal Metrics Report Socket.
+[    9.806643] bazzite systemd[1]: Listening on systemd-journalctl.socket - Journal Log Access Socket.
+[   10.767498] bazzite systemd[1]: Listening on systemd-report-sign-plain.socket - Report Signing Socket (Local Software Key).
+[   10.769093] bazzite systemd[1]: Listening on systemd-storage-fs.socket - Simple File System Backed Storage Provider.
+[   10.787780] bazzite systemd[1]: Listening on systemd-importd.socket - Disk Image Download Service Socket.
+[   10.818419] bazzite systemd[1]: Listening on systemd-bootctl.socket - Boot Loader Control Service Socket.
+[   10.820072] bazzite systemd[1]: Listening on systemd-sysext.socket - System Extension Image Management.
+[   10.821666] bazzite systemd[1]: Listening on systemd-sysupdate-notify-bootctl.socket - Boot Loader UKI Auto-Link on Completed System Update.
+[   10.823310] bazzite systemd[1]: Listening on systemd-sysupdate-notify-sysext.socket - System Extension and Configuration Refresh on Completed System Update.
+[   11.190764] bazzite auditd[932]: Init complete, auditd 4.2.1 listening for events (startup state enable)
+[   13.447475] bazzite systemd[1]: Listening on dbus.socket - D-Bus System Message Bus Socket.
+[   13.454209] bazzite systemd[1]: Listening on sshd-unix-local.socket - OpenSSH Server Socket (systemd-ssh-generator, AF_UNIX Local).
+[   13.455061] bazzite systemd[1]: Listening on sssd-kcm.socket - SSSD Kerberos Cache Manager responder socket.
+[   13.455629] bazzite systemd[1]: Listening on systemd-logind-varlink.socket - User Login Management Varlink Socket.
+[   13.456311] bazzite systemd[1]: Listening on systemd-machined.socket - Virtual Machine and Container Registration Service Socket.
+[   13.461732] bazzite systemd[1]: Listening on pcscd.socket - PC/SC Smart Card Daemon Activation Socket.
+[   13.593280] bazzite cyan-skillfish-governor-smu[1745]: [2026-12-27T14:36:02.177Z INFO  cyan_skillfish_governor_smu] D-Bus service listening enabled
+[   14.254668] bazzite systemd[1]: Listening on systemd-rfkill.socket - Load/Save RF Kill Switch Status /dev/rfkill Watch.
+[   14.487815] bazzite sshd[2046]: Server listening on 0.0.0.0 port 22.
+[   14.487860] bazzite sshd[2046]: Server listening on :: port 22.
+[   14.818456] bazzite systemd[2115]: Listening on pipewire-pulse.socket - PipeWire PulseAudio.
+[   14.818458] bazzite systemd[2113]: Listening on pipewire-pulse.socket - PipeWire PulseAudio.
+[   14.818864] bazzite systemd[2113]: Listening on pipewire.socket - PipeWire Multimedia System Sockets.
+[   14.818893] bazzite systemd[2115]: Listening on pipewire.socket - PipeWire Multimedia System Sockets.
+[   14.820049] bazzite systemd[2113]: Listening on podman.socket - Podman API Socket.
+[   14.820053] bazzite systemd[2115]: Listening on podman.socket - Podman API Socket.
+[   14.822617] bazzite systemd[2113]: Listening on systemd-ask-password.socket - Query the User Interactively for a Password.
+[   14.822619] bazzite systemd[2115]: Listening on systemd-ask-password.socket - Query the User Interactively for a Password.
+[   14.823149] bazzite systemd[2115]: Listening on systemd-importd.socket - Disk Image Download Service Socket.
+[   14.823149] bazzite systemd[2113]: Listening on systemd-importd.socket - Disk Image Download Service Socket.
+bash: line 13: $'\r': command not found

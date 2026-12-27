@@ -1,0 +1,31 @@
+---BOOT0_PROC_TAGS---
+[   14.858618] bazzite systemd[2115]: Started llama-swap.service - llama-swap - BC-250 chat + audio router.
+[  216.939918] a8a159b53783 sudo[3138]:    infra : PWD=/var/home/infra ; USER=bc250-llm ; ENV=XDG_RUNTIME_DIR=/run/user/1002 DBUS_SESSION_BUS_ADDRESS=unix:path=
+[ 3585.603800] a8a159b53783 sudo[22679]:    infra : PWD=/var/home/infra ; USER=bc250-llm ; COMMAND=/usr/sbin/env XDG_RUNTIME_DIR=/run/user/1002 systemctl --user
+[ 3585.635867] a8a159b53783 sudo[22683]:    infra : PWD=/var/home/infra ; USER=bc250-llm ; COMMAND=/usr/sbin/env XDG_RUNTIME_DIR=/run/user/1002 systemctl --user
+[ 3619.896170] a8a159b53783 sudo[22905]:    infra : PWD=/var/home/infra ; USER=bc250-llm ; COMMAND=/usr/sbin/env XDG_RUNTIME_DIR=/run/user/1002 systemctl --user
+[ 3701.351137] a8a159b53783 sudo[23943]:    infra : PWD=/var/home/infra ; USER=root ; COMMAND=/usr/sbin/sh -c 'sed -E "s/=.*/=<redacted>/" /etc/bc250/llama-serv
+---BOOT0_CHILD_FIRST---
+---BOOT0_CHILD_COUNT---
+0
+---BOOT-8_MODEL_LOADS---
+[   15.310409] bazzite llama-swap[2385]: [INFO] llama-swap listening on http://:8080
+[   32.980884] a8a159b53783 llama-swap[2385]: [INFO] <NVIDIA-Nemotron-3.5-Bolt-E4B-UD-Q4_K_XL> Health check passed on http://127.0.0.1:18115/health
+---BOOT-10_LOADS_AROUND_QWEN---
+---BOOT-10_HEALTH---
+[   15.131176] bazzite llama-swap[2250]: [INFO] llama-swap listening on http://:8080
+[   30.094272] a8a159b53783 llama-swap[2250]: [INFO] <NVIDIA-Nemotron-3.5-Bolt-E4B-UD-Q4_K_XL> Health check passed on http://127.0.0.1:18115/health
+---ALLBOOT_BOUNDS---
+boot -10: [   15.131176] bazzite llama-swap[2250]: [INFO] llama-swap listening on http://:8080 [   30.094272] a8a159b53783 llama-swap[2250]: [INFO] <NVIDIA-Nemotron-3.5-Bolt-E4B-UD-Q4_K_XL> Health check passed on http://127.0.0.1:
+
+boot -8: [   15.310409] bazzite llama-swap[2385]: [INFO] llama-swap listening on http://:8080 [   32.980884] a8a159b53783 llama-swap[2385]: [INFO] <NVIDIA-Nemotron-3.5-Bolt-E4B-UD-Q4_K_XL> Health check passed on http://127.0.0.1:
+
+boot -6: [   14.998900] bazzite llama-swap[2277]: [INFO] llama-swap listening on http://:8080 [   31.003309] a8a159b53783 llama-swap[2277]: [INFO] <NVIDIA-Nemotron-3.5-Bolt-E4B-UD-Q4_K_XL> Health check passed on http://127.0.0.1:
+
+boot -4: [   15.104252] bazzite llama-swap[2326]: [INFO] llama-swap listening on http://:8080 [   31.978823] a8a159b53783 llama-swap[2326]: [INFO] <NVIDIA-Nemotron-3.5-Bolt-E4B-UD-Q4_K_XL> Health check passed on http://127.0.0.1:
+
+boot -2: [   15.156434] bazzite llama-swap[2242]: [INFO] llama-swap listening on http://:8080 [   32.498552] a8a159b53783 llama-swap[2242]: [INFO] <NVIDIA-Nemotron-3.5-Bolt-E4B-UD-Q4_K_XL> Health check passed on http://127.0.0.1:
+
+boot 0: [   15.158242] bazzite llama-swap[2328]: [INFO] llama-swap listening on http://:8080 [   30.142392] a8a159b53783 llama-swap[2328]: [INFO] <NVIDIA-Nemotron-3.5-Bolt-E4B-UD-Q4_K_XL> Health check passed on http://127.0.0.1:
+
+bash: line 15: $'\r': command not found
