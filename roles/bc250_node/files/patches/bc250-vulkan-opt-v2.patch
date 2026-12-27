@@ -1,8 +1,8 @@
 diff --git a/ggml/src/ggml-vulkan/ggml-vulkan.cpp b/ggml/src/ggml-vulkan/ggml-vulkan.cpp
-index dee7b34..0f226e2 100644
+index 3db0005f2..b0e690734 100644
 --- a/ggml/src/ggml-vulkan/ggml-vulkan.cpp
 +++ b/ggml/src/ggml-vulkan/ggml-vulkan.cpp
-@@ -2332,11 +2332,33 @@ struct vk_moe_vec_config {
+@@ -2385,11 +2385,33 @@ struct vk_moe_vec_config {
      uint32_t rows, nsg;
  };
  
@@ -39,7 +39,7 @@ index dee7b34..0f226e2 100644
  }
  
  // gate+up for a dense FFN (the shared expert) has too few rows to fill the GPU with one subgroup per row, so 4 subgroups split K, like the regular mat-vec's workgroup.
-@@ -5078,7 +5100,7 @@ void ggml_vk_load_shaders(vk_device& device, vk_pipeline requested) {
+@@ -5243,7 +5265,7 @@ void ggml_vk_load_shaders(vk_device& device, vk_pipeline requested) {
          const char * data = nullptr;
          GGML_ASSERT(ggml_vk_moe_vec_shader(device, type, len, data));
          const uint32_t sg = device->subgroup_size;
@@ -48,7 +48,7 @@ index dee7b34..0f226e2 100644
          const std::string name = std::string("mul_mat_vec_moe_") + ggml_type_name(type) + "_k" + std::to_string(key.K) +
                                   (key.glu >= 0 ? std::string("_") + ggml_glu_op_name((ggml_glu_op)key.glu) : "") +
                                   (key.sum_slots ? "_sum" + std::to_string(key.sum_slots) : "") + (key.bias ? "_bias" : "") +
-@@ -10193,8 +10215,8 @@ static bool ggml_vk_moe_vec_supported(const ggml_backend_vk_context * ctx, const
+@@ -10457,8 +10479,8 @@ static bool ggml_vk_moe_vec_supported(const ggml_backend_vk_context * ctx, const
  
  // Whether the dispatch of a kernel with M rows per expert and n_used expert slots fits the device's limits on the workgroup
  // size and count, sized as ggml_vk_moe_gate_up and ggml_vk_moe_down_sum size it.
@@ -59,7 +59,7 @@ index dee7b34..0f226e2 100644
      const uint64_t size = (uint64_t)device->subgroup_size * c.nsg;
      // gate+up has KSPLIT subgroups for every ROWS gate rows of an expert, and KSPLIT for the up rows. The sum has a workgroup for
      // every ROWS rows.
-@@ -10404,7 +10426,7 @@ static bool ggml_vk_moe_tensors_ok(const ggml_backend_vk_context * ctx, const gg
+@@ -10673,7 +10695,7 @@ static bool ggml_vk_moe_tensors_ok(const ggml_backend_vk_context * ctx, const gg
                 (!sg || ggml_are_same_shape(sg, su)) &&
                 (!bias || ggml_vk_moe_bias_ok(cgraph->nodes[node_idx + 1])) &&
                 (!bias || ggml_vk_moe_bias_ok(cgraph->nodes[node_idx + 3])) &&
@@ -68,7 +68,7 @@ index dee7b34..0f226e2 100644
                                           ggml_vk_moe_gate_up_ksplit(mm->op != GGML_OP_MUL_MAT_ID));
      }
      // MOE_DOWN_SUM
-@@ -10413,7 +10435,7 @@ static bool ggml_vk_moe_tensors_ok(const ggml_backend_vk_context * ctx, const gg
+@@ -10682,7 +10704,7 @@ static bool ggml_vk_moe_tensors_ok(const ggml_backend_vk_context * ctx, const gg
      const int64_t M = mm->ne[0];
      if (ds.n_used != ids->ne[0] ||
          mm->src[1]->ne[1] != ds.n_used ||
@@ -77,7 +77,7 @@ index dee7b34..0f226e2 100644
          (ds.add_id && !ggml_vk_moe_bias_ok(ds.add_id))) {
          return false;
      }
-@@ -10495,7 +10517,7 @@ static void ggml_vk_moe_down_sum(ggml_backend_vk_context * ctx, vk_context & sub
+@@ -10764,7 +10786,7 @@ static void ggml_vk_moe_down_sum(ggml_backend_vk_context * ctx, vk_context & sub
      const ggml_tensor * weight_scale = ggml_vk_moe_vec_scale(mm, pc.scale_stride, pc.scale_row);
  
      const vk_moe_vec_key key = { a->type, (uint32_t)a->ne[0], pc.nei0, -1, add_id != nullptr, 1 };
@@ -86,7 +86,7 @@ index dee7b34..0f226e2 100644
      GGML_ASSERT(pc.M % c.rows == 0);
      const vk_subbuffer b_buf = ggml_vk_tensor_subbuffer(ctx, b);
      const vk_subbuffer a_buf = ggml_vk_moe_subbuffer(ctx, a, pc.a_offset0, b_buf);
-@@ -10544,7 +10566,7 @@ static void ggml_vk_moe_gate_up(ggml_backend_vk_context * ctx, vk_context & subc
+@@ -10813,7 +10835,7 @@ static void ggml_vk_moe_gate_up(ggml_backend_vk_context * ctx, vk_context & subc
  
      const vk_moe_vec_key key = { a->type, (uint32_t)a->ne[0], 0, (int32_t)ggml_get_glu_op(dst), bias_g != nullptr,
                                   ggml_vk_moe_gate_up_ksplit(ids == nullptr) };
@@ -96,7 +96,7 @@ index dee7b34..0f226e2 100644
      // KSPLIT subgroups for every ROWS gate rows of an expert, and KSPLIT for the up rows.
      const uint32_t n_subgroups = 2 * key.ksplit * pc.nei0 * pc.M / c.rows;
 diff --git a/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec_moe.comp b/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec_moe.comp
-index 8857102..92af938 100644
+index 8857102e1..92af938e4 100644
 --- a/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec_moe.comp
 +++ b/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec_moe.comp
 @@ -28,7 +28,7 @@ layout(constant_id = 5) const bool BIAS = false;
@@ -109,7 +109,7 @@ index 8857102..92af938 100644
  
  #include "unary_ops.glsl"
 diff --git a/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec_moe_dot.glsl b/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec_moe_dot.glsl
-index a35391f..605a876 100644
+index a35391f28..605a87655 100644
 --- a/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec_moe_dot.glsl
 +++ b/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec_moe_dot.glsl
 @@ -1,7 +1,7 @@

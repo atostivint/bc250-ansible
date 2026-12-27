@@ -15,7 +15,11 @@ from tests._helpers import RACINE, _lire
 
 WORKFLOW = RACINE / ".github/workflows/build-llama-patched.yml"
 README_PATCHES = RACINE / "roles/bc250_node/files/patches/README.md"
-COMMIT_PINNE = "ca717f3052fc52acb9c0849df901ced6dab34150"
+COMMIT_PINNE = "a08d6ab729313aececdd998b2c803edce9600b87"
+#: Base historique de la v3 (pin déployé tant que la v4 n'est pas construite).
+COMMIT_V3 = "ca717f3052fc52acb9c0849df901ced6dab34150"
+VERSION_V4 = "patched-a08d6ab7-v4"
+VERSION_PINNEE_V3 = "patched-ca717f3-v3"
 PATCH_V2 = "bc250-vulkan-opt-v2.patch"
 PATCH_FA = "fa-fix.patch"
 PATCH_LOYAL_PULI = "loyal-puli-hadamard.patch"
@@ -58,17 +62,20 @@ class WorkflowBuildLlamaPatche(unittest.TestCase):
     def test_declencher_manuel_avec_input_version(self):
         self.assertIn("workflow_dispatch:", self.texte)
         self.assertIn("type: string", self.texte)
-        # Ticket #284 : le défaut passe à v3 (quatre patches) ; la release v3
-        # (run 51963427851) est publiée et 00_core.yml épingle v3 (phase 2).
-        self.assertIn('default: "patched-ca717f3-v3"', self.texte)
+        # Ticket #368 : le défaut du workflow passe à la v4 (quatre patches
+        # rebasés sur a08d6ab7) ; la release v3 (run 51963427851) reste le pin
+        # déployé dans 00_core.yml tant que la v4 n'est pas construite/vérifiée
+        # (phase 2 non faite : le défaut v4 et le pin v3 diffèrent exprès).
+        self.assertIn(f'default: "{VERSION_V4}"', self.texte)
         self.assertNotIn('default: "patched-ca717f3-v1"', self.texte)
-        # Le défaut du workflow et le pin de 00_core.yml doivent rester alignés
-        # (phase 2 v3 faite : release publiée, vérifiée et épinglée).
+        self.assertNotIn('default: "patched-ca717f3-v3"', self.texte)
         defauts = _lire(RACINE / "roles/bc250_node/defaults/main/00_core.yml")
         version = re.search(r'^bc250_llama_version:\s*"([^"]+)"', defauts, re.MULTILINE)
         self.assertIsNotNone(version, "bc250_llama_version absent des defaults")
-        self.assertEqual(version.group(1), "patched-ca717f3-v3")
-        self.assertIn(f'default: "{version.group(1)}"', self.texte)
+        # Les pins v3 restent inchangés par le rebase #368.
+        self.assertEqual(version.group(1), VERSION_PINNEE_V3)
+        self.assertIn('bc250_llama_sha256: "a2d51e71a7e310cfb3d8deda2f79dcbea5c7651585329750a1c8ddf8449232ff"', defauts)
+        self.assertNotIn(f'default: "{version.group(1)}"', self.texte)
         self.assertRegex(self.texte, re.compile(r"^\s+version:\s*$", re.MULTILINE))
         self.assertIn("runs-on: ubuntu-24.04", self.texte)
         self.assertIn("permissions:", self.texte)
@@ -77,6 +84,9 @@ class WorkflowBuildLlamaPatche(unittest.TestCase):
     def test_commit_amont_pinned_et_checkout_dedie(self):
         self.assertIn("repository: ggml-org/llama.cpp", self.texte)
         self.assertIn(f"ref: {COMMIT_PINNE}", self.texte)
+        # La v4 épingle a08d6ab7 exactement, pas l'ancienne base v3 ni master.
+        self.assertNotIn(f"ref: {COMMIT_V3}", self.texte)
+        self.assertNotIn("ref: master", self.texte)
         self.assertIn("path: llama.cpp", self.texte)
         self.assertIn("fetch-depth: 1", self.texte)
         self.assertIn("persist-credentials: false", self.texte)
@@ -160,8 +170,10 @@ class WorkflowBuildLlamaPatche(unittest.TestCase):
         self.assertEqual(publication.count("gh release create"), 2, msg=publication)
         self.assertEqual(publication.count("--verify-tag"), 1, msg=publication)
         self.assertIn("SHA256SUMS.txt", self.texte)
-        # Les notes de release nomment les quatre patches appliqués (dont
-        # rms-norm-wg1024, ticket #226/#284).
+        # Les notes de release nomment le commit amont v4 et les quatre
+        # patches appliqués (dont rms-norm-wg1024, ticket #226/#284).
+        self.assertIn(COMMIT_PINNE, publication)
+        self.assertIn("rebasés v4, ticket #368", publication)
         for patch in (PATCH_V2, PATCH_FA, PATCH_LOYAL_PULI, PATCH_RMS_NORM):
             self.assertIn(patch, publication, msg=patch)
         self.assertNotIn("secrets.", self.texte)
@@ -181,6 +193,8 @@ class DocumentationWorkflow(unittest.TestCase):
             "build-llama-patched.yml",
             "workflow_dispatch",
             COMMIT_PINNE[:7],
+            COMMIT_PINNE,
+            VERSION_V4,
             "llama-<version>-bin-ubuntu-vulkan-x64.tar.gz",
             "SHA256SUMS.txt",
             "-DCMAKE_INSTALL_RPATH='$ORIGIN'",
@@ -201,10 +215,17 @@ class DocumentationWorkflow(unittest.TestCase):
             "15 546 332",
             "7c48912b8ca86a2804d80fc8d3f525abb34d79522f20c6c47005f0b9e79a05df",
             PATCH_LOYAL_PULI,
-            # Ticket #284 : quatrième patch archivé, ordre.
+            # Ticket #284 : quatrième patch archivé, ordre ; rebasé #368 sur
+            # a08d6ab7 (nouveaux SHA/tailles des 4 patches).
             PATCH_RMS_NORM,
-            "935b9a006292c58a368b411497a3597b5e8cb1f0ca5b28cbcb719097436c7ba8",
-            "3 568",
+            "17fe39d4d229bc623d913d79b14fbf9361552c4e7ac178f7918126774a9ce06b",
+            "28 632",
+            "a198d5a9b381fe6c740d6a096eb458a20602d16ba424443089d97e00ca3b2806",
+            "2378b6d10a033ac017e4583896baff18429c1dc7f1f552e1cf0ca8de28f40d05",
+            "7 314",
+            "3e0a600964a39e9d546b0c0fe20e3c6013e5a5afbf11a9a59561a64299c5c0da",
+            "3 572",
+            "docs/bc250/issue-368-rebase-v4.md",
             # Release v3 (run 51963427851) construite, vérifiée et épinglée.
             "patched-ca717f3-v3",
             "51963427851",
@@ -216,10 +237,14 @@ class DocumentationWorkflow(unittest.TestCase):
             self.assertIn(fragment, readme, msg=fragment)
         # Phase 2 v3 faite : plus aucune mention de v3 « à construire » ni de
         # pin v2 présenté comme courant.
+        # La v4 est explicitement non construite (ticket #368, phase 2 à faire) :
+        # seules les formulations présentant la v3 comme non construite ou v2
+        # comme pin courant sont interdites.
         for obsolete in (
             "PAS ENCORE FAITE",
-            "n'est pas encore construite",
+            "patched-ca717f3-v3` n'est pas encore construite",
             "La v3 reste à dispatcher",
             "reste volontairement sur `patched-ca717f3-v2`",
+            "Release v3 (workflow prêt, PAS encore construite)",
         ):
             self.assertNotIn(obsolete, readme, msg=obsolete)
