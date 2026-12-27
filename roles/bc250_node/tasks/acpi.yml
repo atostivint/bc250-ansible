@@ -1,0 +1,103 @@
+---
+# ── Tables ACPI CPU : C-states C1/C2 et P-states 800–3200 MHz (#367) ────────
+# Correctif e-tho/bc250-acpi-fix (MIT), DÉSACTIVÉ PAR DÉFAUT et NON VALIDÉ
+# sur la carte : bc250_acpi_fix_enabled: false dans 40_cooling_and_power.yml.
+# Plan complet, mesures A/B et rollback : docs/bc250/issue-367-acpi-undervolt.md.
+#
+# Surcharge par initrd uniquement (noyau CONFIG_ACPI_TABLE_UPGRADE=y) : aucune
+# écriture BIOS/CMOS, aucun registre PCI, aucune tension. Le noyau applique
+# les tables au PROCHAIN reboot ; aucune tâche ici ne redémarre la carte.
+# C3 n'est pas publié (freezes constatés en amont, revert 25b4153) et le pin
+# v1.1.1 est postérieur à ce revert.
+#
+# Rollback : restaurer /var/backups/bc250-acpi/{grub.cfg,grubenv}.orig avec
+# `cp -a` (la sauvegarde a été copiée avec le propriétaire, le groupe et le
+# mode d'origine relevés par `stat`, sans mode codé en dur), supprimer
+# /boot/acpi_override.cpio, /etc/default/grub et /etc/kernel/cmdline (créé par
+# 10_linux lors de la régénération), puis redémarrer.
+
+- name: Répertoire de sauvegarde du chargeur avant correctif ACPI
+  ansible.builtin.file:
+    path: /var/backups/bc250-acpi
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  when: bc250_acpi_fix_enabled | bool
+
+- name: Propriétaire, groupe et mode d'origine de grub.cfg et grubenv
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop:
+    - /boot/grub2/grub.cfg
+    - /boot/grub2/grubenv
+  register: bc250_acpi_grub_files
+  when: bc250_acpi_fix_enabled | bool
+
+- name: Sauvegarde de grub.cfg et grubenv avant correctif ACPI
+  # Copie avec les attributs d'origine relevés par stat (aucun mode en dur) :
+  # `cp -a` du .orig restaure ainsi exactement propriétaire, groupe et mode.
+  ansible.builtin.copy:
+    src: "{{ item.item }}"
+    dest: "/var/backups/bc250-acpi/{{ item.item | basename }}.orig"
+    remote_src: true
+    force: false
+    owner: "{{ item.stat.pw_name }}"
+    group: "{{ item.stat.gr_name }}"
+    mode: "{{ item.stat.mode }}"
+  loop: "{{ bc250_acpi_grub_files.results | default([]) }}"
+  loop_control:
+    label: "{{ item.item }}"
+  when: bc250_acpi_fix_enabled | bool
+
+- name: Archive ACPI de la release épinglée (SHA256 vérifié)
+  ansible.builtin.get_url:
+    url: "{{ bc250_acpi_fix_cpio_url }}"
+    dest: "{{ bc250_acpi_fix_cpio_path }}"
+    checksum: "sha256:{{ bc250_acpi_fix_cpio_sha256 }}"
+    owner: root
+    group: root
+    mode: "0644"
+  register: bc250_acpi_cpio
+  when: bc250_acpi_fix_enabled | bool
+
+- name: Variable GRUB GRUB_EARLY_INITRD_LINUX_CUSTOM
+  ansible.builtin.lineinfile:
+    path: /etc/default/grub
+    create: true
+    owner: root
+    group: root
+    mode: "0644"
+    regexp: '^GRUB_EARLY_INITRD_LINUX_CUSTOM='
+    line: 'GRUB_EARLY_INITRD_LINUX_CUSTOM="{{ bc250_acpi_fix_grub_value }}"'
+  register: bc250_acpi_grub_var
+  when: bc250_acpi_fix_enabled | bool
+
+- name: Contenu courant de grubenv
+  ansible.builtin.command:
+    cmd: grub2-editenv /boot/grub2/grubenv list
+  register: bc250_acpi_grubenv
+  changed_when: false
+  check_mode: false
+  when: bc250_acpi_fix_enabled | bool
+
+- name: Configuration GRUB régénérée (early_initrd inscrit dans grubenv)
+  ansible.builtin.command:
+    cmd: /usr/bin/ujust regenerate-grub
+  register: bc250_acpi_regenerate
+  changed_when: bc250_acpi_regenerate.rc == 0
+  when:
+    - bc250_acpi_fix_enabled | bool
+    - >-
+      bc250_acpi_cpio is changed
+      or bc250_acpi_grub_var is changed
+      or ('early_initrd=' ~ bc250_acpi_fix_grub_value) not in (bc250_acpi_grubenv.stdout | default(''))
+
+- name: Redémarrage requis pour appliquer les tables ACPI (jamais automatique)
+  ansible.builtin.debug:
+    msg: >-
+      Tables ACPI {{ bc250_acpi_fix_version }} déposées dans {{ bc250_acpi_fix_cpio_path }} ;
+      vérifier /boot/grub2/grubenv (early_initrd) puis redémarrer la carte dans
+      une fenêtre de maintenance (docs/bc250/issue-367-acpi-undervolt.md).
+      Le rôle ne redémarre pas la carte.
+  when: bc250_acpi_fix_enabled | bool

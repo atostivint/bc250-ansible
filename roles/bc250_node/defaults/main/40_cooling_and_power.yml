@@ -78,6 +78,25 @@ bc250_governor_safe_points:
 # explicite requise en raison de la marge thermique partagée CPU+GPU).
 bc250_cpu_oc_enabled: false
 
+# ── Tables ACPI CPU : C-states (C1/C2) et P-states (e-tho/bc250-acpi-fix, #367) ──
+# La carte n'expose ni cpuidle ni cpufreq : le SSDT stock « AMD CPU » cible
+# \_PR.C000..C00B (inexistants ; le DSDT déclare \_PR.P000..P00F) et aucun
+# _PSS n'est publié. Correctif = surcharge de tables par initrd (aucune
+# écriture BIOS/CMOS) : acpi_override.cpio dans /boot + variable GRUB
+# GRUB_EARLY_INITRD_LINUX_CUSTOM. DÉSACTIVÉ PAR DÉFAUT et NON VALIDÉ sur la
+# carte au 27/12/2026 : voir docs/bc250/issue-367-acpi-undervolt.md (plan,
+# mesures A/B, rollback). Ne s'applique qu'au reboot suivant ; le rôle ne
+# redémarre jamais la carte. C3 reste omis (freezes en amont, revert 25b4153).
+bc250_acpi_fix_enabled: false
+# Release GitHub épinglée (e-tho/bc250-acpi-fix v1.1.1, 05/10/2026) : archive
+# 3584 o, SHA256 du digest API et de l'asset. Ne jamais pointer « latest ».
+bc250_acpi_fix_version: "v1.1.1"
+bc250_acpi_fix_cpio_sha256: "b2f5cd6279ef5992f6482a1702e1dd5c0ebeeaf950fde487d7556ef7a291956b"
+bc250_acpi_fix_cpio_url: "https://github.com/e-tho/bc250-acpi-fix/releases/download/{{ bc250_acpi_fix_version }}/acpi_override.cpio"
+bc250_acpi_fix_cpio_path: /boot/acpi_override.cpio
+# Chemin relatif à /boot/grub2 (config_directory de GRUB) : /boot/acpi_override.cpio.
+bc250_acpi_fix_grub_value: "../../acpi_override.cpio"
+
 # ── Convergence du split VRAM au démarrage ────────────────────────────────
 # Une coupure de secteur ramène le CMOS à 8 Gio, et la veille de cette carte EST
 # une coupure de prise : sans cette unité, chaque réveil repartait avec 8 Gio de

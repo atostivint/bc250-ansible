@@ -68,6 +68,12 @@
   ansible.builtin.import_tasks: power.yml
   tags: [power]
 
+# Désactivé par défaut (bc250_acpi_fix_enabled: false) ; tables appliquées au
+# reboot suivant seulement, aucun redémarrage ici (#367).
+- name: Tables ACPI CPU (C-states et P-states, e-tho/bc250-acpi-fix)
+  ansible.builtin.import_tasks: acpi.yml
+  tags: [acpi]
+
 - name: Nettoyage headless (daemons de bureau inutiles au nœud)
   ansible.builtin.import_tasks: headless.yml
   tags: [headless]
