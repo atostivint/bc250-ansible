@@ -12,9 +12,11 @@ on:
         description: "Version du binaire patché (tag de release et nom du top-level du tarball)"
         required: true
         type: string
-        # v3 = v2 + rms-norm-wg1024.patch (ticket #284). La release v3 n'est
-        # publiée et épinglée qu'après un run réel vérifié (phase 2).
-        default: "patched-ca717f3-v3"
+        # v4 (ticket #368) = les quatre patches v3 rebasés sur llama.cpp
+        # a08d6ab7 + les 7 optimisations ggml-vulkan amont. La release v4 n'est
+        # publiée et épinglée qu'après revue/merge, dispatch réel vérifié puis
+        # mise à jour des pins en phase 2 (00_core.yml reste sur v3 en attendant).
+        default: "patched-a08d6ab7-v4"
 
 permissions:
   contents: write # création / mise à jour de la Release portant l'asset
@@ -44,23 +46,28 @@ jobs:
       - name: Checkout du dépôt bc250-ansible (patches)
         uses: actions/checkout@v4
 
-      # 2. Pin exact du commit amont validé sur la carte : pas de « main » qui
-      #    ferait dériver le build d'un run à l'autre. fetch-depth: 1 + pas de
+      # 2. Pin exact du commit amont : pas de « main » qui ferait dériver le
+      #    build d'un run à l'autre (master a déjà 8 commits au-delà de
+      #    a08d6ab7 au 27/12/2026, dont un qui touche ggml-vulkan.cpp).
+      #    a08d6ab7 = base de la v4 (ticket #368), vérifiée par git apply
+      #    des quatre patches rebasés (offset 0). fetch-depth: 1 + pas de
       #    credentials persistés : on ne recolle que l'arbre source.
       - name: Checkout de llama.cpp au commit pinné
         uses: actions/checkout@v4
         with:
           repository: ggml-org/llama.cpp
-          ref: ca717f3052fc52acb9c0849df901ced6dab34150
+          ref: a08d6ab729313aececdd998b2c803edce9600b87
           path: llama.cpp
           fetch-depth: 1
           persist-credentials: false
 
       # 3. Ordre impératif : v2, fa-fix, loyal-puli-hadamard puis
-      #    rms-norm-wg1024 (ticket #226). v2, fa-fix et rms-norm touchent
-      #    ggml-vulkan.cpp sur des hunks disjoints (le blob pré-image de
-      #    rms-norm est 0f226e2, sortie de v2) ; git apply ajuste le décalage.
-      #    set -e fait échouer le job si l'un des quatre patches ne s'applique pas.
+      #    rms-norm-wg1024 (ticket #226). Les quatre patches ont été rebasés
+      #    sur a08d6ab7 (ticket #368) : v2, fa-fix et rms-norm touchent
+      #    ggml-vulkan.cpp sur des hunks disjoints et s'appliquent sans
+      #    décalage dans cet ordre (fa-fix pré-image = ggml-vulkan.cpp après
+      #    v2 ; rms-norm pré-image = après v2 + fa-fix). set -e fait échouer
+      #    le job si l'un des quatre patches ne s'applique pas.
       - name: Application des patches Vulkan (v2, fa-fix, loyal-puli-hadamard puis rms-norm-wg1024)
         run: |
           set -euo pipefail
@@ -93,7 +100,7 @@ jobs:
       #    LLAMA_BUILD_TESTS=ON pour test-backend-ops (validation MUL_MAT_ID),
       #    examples/tools pour llama-server, llama-cli et llama-bench.
       #    (LLAMA_USE_PREBUILT_UI=OFF et LLAMA_BUILD_UI=OFF existent bien au
-      #    commit ca717f3 ; LLAMA_CURL est déprécié mais accepté à OFF.)
+      #    commit a08d6ab7 ; LLAMA_CURL est déprécié mais accepté à OFF.)
       - name: Configuration CMake (Vulkan, sans native)
         run: |
           set -euo pipefail
@@ -163,7 +170,7 @@ jobs:
         run: |
           set -euo pipefail
           ARCHIVE="llama-${VERSION}-bin-ubuntu-vulkan-x64.tar.gz"
-          NOTES="llama.cpp ca717f3052fc52acb9c0849df901ced6dab34150 + bc250-vulkan-opt-v2.patch + fa-fix.patch + loyal-puli-hadamard.patch + rms-norm-wg1024.patch, GGML_VULKAN=ON, GGML_NATIVE=OFF (ubuntu-24.04)."
+          NOTES="llama.cpp a08d6ab729313aececdd998b2c803edce9600b87 + bc250-vulkan-opt-v2.patch + fa-fix.patch + loyal-puli-hadamard.patch + rms-norm-wg1024.patch (rebasés v4, ticket #368), GGML_VULKAN=ON, GGML_NATIVE=OFF (ubuntu-24.04)."
           if gh release view "$VERSION" >/dev/null 2>&1; then
             gh release upload "$VERSION" "$ARCHIVE" SHA256SUMS.txt --clobber
           elif gh api --silent "repos/${GITHUB_REPOSITORY}/git/ref/tags/${VERSION}" >/dev/null 2>&1; then

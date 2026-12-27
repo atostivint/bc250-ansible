@@ -218,42 +218,44 @@ class LeconsDeLaCarte(unittest.TestCase):
         self.assertNotIn('bc250_llama_root: "{{ bc250_base_dir }}/llama.cpp"', defauts)
 
 class PatchVulkanMoEArchive(unittest.TestCase):
-    """Ticket #204 — correctifs Vulkan MoE v2 archivés, octet pour octet.
+    """Tickets #204/#368 — correctifs Vulkan archivés, octet pour octet.
 
     Les patches sont archivés dans `roles/bc250_node/files/patches/`,
-    avec leur SHA256, leur taille et le commit amont de base annoncé par le
-    ticket (`ca717f3`). Le workflow CI `build-llama-patched.yml` les applique
-    hors carte pour produire la release `patched-ca717f3-v3` (les quatre
-    patches : v2 + fa-fix + `loyal-puli-hadamard.patch`, ticket #231, puis
-    `rms-norm-wg1024.patch`, ticket #226 archivé par #284 ; run 51963427851),
-    désormais construite, vérifiée et épinglée dans `00_core.yml`. Historique :
-    `patched-ca717f3-v1` (v2 + fa-fix) puis `patched-ca717f3-v2` (trois
-    premiers patches). Aucune tâche Ansible ne les copie ni ne les applique. Le
-    déploiement et la validation sur la carte restent à faire (BLOQUÉ carte).
+    avec leur SHA256 et leur taille. Depuis le ticket #368 ils sont **rebasés
+    sur `a08d6ab7`** (v4, release `patched-a08d6ab7-v4` à construire en
+    phase 2) : les quatre fichiers portent les blobs `index` et les numéros
+    de ligne `@@` de `a08d6ab7`. Le workflow CI `build-llama-patched.yml`
+    les applique hors carte ; le pin déployé reste `patched-ca717f3-v3`
+    (run 51963427851, base `ca717f3`, tests d'épinglage ci-dessus inchangés).
+    Historique : `patched-ca717f3-v1` (v2 + fa-fix) puis
+    `patched-ca717f3-v2` (trois premiers patches). Aucune tâche Ansible ne
+    les copie ni ne les applique. Le déploiement et la validation sur la carte
+    restent à faire (BLOQUÉ carte, endormie/injoignable le 27/12/2026).
     """
 
     PATCHES = ROLE / "files/patches"
-    #: nom -> (taille en octets, SHA256 du patch archivé)
+    #: nom -> (taille en octets, SHA256 du patch archivé, rebasé #368 sur a08d6ab7)
     ATTENDUS = {  # noqa: RUF012
         "bc250-vulkan-opt-v2.patch": (
-            28620,
-            "883b0c9d5d7b3955074534bd50b5e03a2e10b6ecab7df67faa674ed97e3cdf08",
+            28632,
+            "17fe39d4d229bc623d913d79b14fbf9361552c4e7ac178f7918126774a9ce06b",
         ),
         "fa-fix.patch": (
-            751,
-            "12c8818f133dcd690db054bcac826dcbc83264684264552575c2ded3d5429a2a",
+            755,
+            "a198d5a9b381fe6c740d6a096eb458a20602d16ba424443089d97e00ca3b2806",
         ),
         "loyal-puli-hadamard.patch": (
-            7294,
-            "15337db6b043f87925231c4b539d940f4a4f47f518d44eebad07daf8226afd58",
+            7314,
+            "2378b6d10a033ac017e4583896baff18429c1dc7f1f552e1cf0ca8de28f40d05",
         ),
         # Ticket #284 : patch corrigé en revue depuis l'arbre ca717f3 + 4
         # patches (fichier carte d'origine : 2 537 o, +12/−4, c49d7b65…, qui
-        # oubliait la seconde boucle rms_norm_mul_rope). 3 568 octets, +13/−5,
-        # 44 lignes, LF sans CR (contexte vide sans espace finale).
+        # oubliait la seconde boucle rms_norm_mul_rope). Rebasé #368 sur
+        # a08d6ab7 : 3 572 octets, +13/−5, 44 lignes, LF sans CR (contexte
+        # vide sans espace finale).
         "rms-norm-wg1024.patch": (
-            3568,
-            "935b9a006292c58a368b411497a3597b5e8cb1f0ca5b28cbcb719097436c7ba8",
+            3572,
+            "3e0a600964a39e9d546b0c0fe20e3c6013e5a5afbf11a9a59561a64299c5c0da",
         ),
     }
 
@@ -271,17 +273,17 @@ class PatchVulkanMoEArchive(unittest.TestCase):
     def test_fa_fix_est_un_patch_separe_non_inclus_dans_v2(self):
         v2 = (self.PATCHES / "bc250-vulkan-opt-v2.patch").read_text(encoding="utf-8")
         fa = (self.PATCHES / "fa-fix.patch").read_text(encoding="utf-8")
-        # fa-fix.patch cible ggml_vk_flash_attn (ligne 11121) pour étendre la
-        # branche FA_SCALAR à AMD (VK_VENDOR_ID_AMD) ; v2 s'arrête à la ligne
-        # 10544 et ne contient ni ces symboles ni ce hunk : il faut l'appliquer
-        # EN PLUS de v2.
+        # fa-fix.patch cible ggml_vk_flash_attn (ligne 11560 sur a08d6ab7) pour
+        # étendre la branche FA_SCALAR à AMD (VK_VENDOR_ID_AMD) ; v2 s'arrête à
+        # la ligne 10835 et ne contient ni ces symboles ni ce hunk : il faut
+        # l'appliquer EN PLUS de v2.
         self.assertIn("FA_SCALAR", fa)
         self.assertIn("VK_VENDOR_ID_AMD", fa)
         self.assertIn("ggml_vk_flash_attn", fa)
         self.assertNotIn("FA_SCALAR", v2)
         self.assertNotIn("VK_VENDOR_ID_AMD", v2)
         self.assertNotIn("ggml_vk_flash_attn", v2)
-        self.assertNotIn("@@ -11121,", v2)
+        self.assertNotIn("@@ -11560,", v2)
         for fichier in (
             "ggml/src/ggml-vulkan/ggml-vulkan.cpp",
             "ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_vec_moe.comp",
@@ -305,9 +307,9 @@ class PatchVulkanMoEArchive(unittest.TestCase):
         retraits = sum(1 for l in lignes if l.startswith("-") and not l.startswith("---"))
         self.assertEqual((ajouts, retraits), (13, 5))
         for fragment in (
-            "@@ -4402,9 +4402,14 @@",
-            "@@ -4426,7 +4431,7 @@",
-            "@@ -18170,8 +18175,11 @@",
+            "@@ -4562,9 +4562,14 @@",
+            "@@ -4586,7 +4591,7 @@",
+            "@@ -18647,8 +18652,11 @@",
             "void ggml_vk_load_shaders(",
             "ggml_vk_can_fuse_rms_norm_mul_rope(",
             "device->vendor_id == VK_VENDOR_ID_AMD",
@@ -339,11 +341,11 @@ class PatchVulkanMoEArchive(unittest.TestCase):
             2,
             "première ET seconde boucle doivent utiliser rms_block_sizes[i]",
         )
-        # Le blob pré-image est ebccf5d (ca717f3 après v2 puis fa-fix) : le patch
-        # s'applique APRÈS v2 + fa-fix, et en dernier dans le workflow (loyal ne
-        # touche pas ggml-vulkan.cpp). Vérifié par application réelle des 4
-        # patches dans l'ordre sur ca717f3.
-        self.assertIn("index ebccf5d..340af37 100644", rms)
+        # Le blob pré-image est fdc4ff8a3 (a08d6ab7 après v2 puis fa-fix) :
+        # le patch s'applique APRÈS v2 + fa-fix, et en dernier dans le workflow
+        # (loyal ne touche pas ggml-vulkan.cpp). Vérifié par application réelle
+        # des 4 patches rebasés dans l'ordre sur a08d6ab7 (ticket #368).
+        self.assertIn("index fdc4ff8a3..db85eb892 100644", rms)
         rms_patch = _lire(self.PATCHES / "README.md")
         self.assertIn(
             "`bc250-vulkan-opt-v2.patch` → `fa-fix.patch` → `loyal-puli-hadamard.patch` →\n`rms-norm-wg1024.patch`",
@@ -354,8 +356,12 @@ class PatchVulkanMoEArchive(unittest.TestCase):
         readme = (self.PATCHES / "README.md").read_text(encoding="utf-8")
         for fragment in (
             "ca717f3",
-            "883b0c9d5d7b3955074534bd50b5e03a2e10b6ecab7df67faa674ed97e3cdf08",
-            "12c8818f133dcd690db054bcac826dcbc83264684264552575c2ded3d5429a2a",
+            "a08d6ab7",
+            "17fe39d4d229bc623d913d79b14fbf9361552c4e7ac178f7918126774a9ce06b",
+            "a198d5a9b381fe6c740d6a096eb458a20602d16ba424443089d97e00ca3b2806",
+            "2378b6d10a033ac017e4583896baff18429c1dc7f1f552e1cf0ca8de28f40d05",
+            "28 632",
+            "7 314",
             "EN PLUS",
             "BLOQUÉ",
             "patched-ca717f3-v1",
@@ -369,10 +375,11 @@ class PatchVulkanMoEArchive(unittest.TestCase):
             "15 546 332",
             "7c48912b8ca86a2804d80fc8d3f525abb34d79522f20c6c47005f0b9e79a05df",
             "loyal-puli-hadamard.patch",
-            # Ticket #284 : quatrième patch archivé (ticket #226).
+            # Ticket #284 : quatrième patch archivé (ticket #226), rebasé #368.
             "rms-norm-wg1024.patch",
-            "935b9a006292c58a368b411497a3597b5e8cb1f0ca5b28cbcb719097436c7ba8",
-            "3 568",
+            "3e0a600964a39e9d546b0c0fe20e3c6013e5a5afbf11a9a59561a64299c5c0da",
+            "3 572",
+            "patched-a08d6ab7-v4",
             # Le fichier carte d'origine (incomplet) reste documenté comme origine.
             "c49d7b65eddf35ce249ebddc618cd2760e6602348bd7245da9886cab820bbf73",
             "2 537",
@@ -392,9 +399,12 @@ class PatchVulkanMoEArchive(unittest.TestCase):
             self.assertIn(fragment, readme, msg=fragment)
         # La phase 2 v3 est faite : le README ne doit plus présenter la v3 comme
         # non construite ni le pin v2 comme courant.
+        # La v4 est explicitement non construite (ticket #368, phase 2 à faire) ;
+        # les formulations présentant la v3 comme non construite ou v2 comme pin
+        # courant restent interdites.
         for obsolete in (
             "PAS ENCORE FAITE",
-            "n'est pas encore construite",
+            "patched-ca717f3-v3` n'est pas encore construite",
             "reste volontairement sur `patched-ca717f3-v2`",
             "La v3 reste à dispatcher",
             "Release v3 (workflow prêt, PAS encore construite)",
