@@ -16,6 +16,16 @@
 #   parallel        `--parallel` (nombre de slots ; divise le contexte utile).
 #                   1 pour tout backend agentique, 2 pour les petits modèles et
 #                   les serveurs d'embeddings qui laissent de la marge VRAM
+#   cache_ram       `--cache-ram` en MiB pour CE modèle (cache prompt en RAM
+#                   hôte) ; absent = `bc250_swap_cache_ram` (0 par défaut).
+#                   Ticket #370 : le paramétrage est livré, mais le banc borné
+#                   du 27/12/2026 n'a mesuré AUCUN gain (cache_n=0 sur Qwen3.6
+#                   512/1024 Mio et Qwen3.5-4B 1024 Mio, `cache_reuse is not
+#                   supported by this context`, kv_unified=false) et Qwen3.5-4B
+#                   a atteint edge 88,0 °C. Laisser à 0 tant que la cause de
+#                   cache_n=0 n'est pas élucidée et re-mesurée sur un modèle
+#                   standard à marge mémoire (docs/bc250/issue-370-cache-ram-
+#                   audio-swap.md).
 #   ubatch          `--ubatch-size` ; absent = `bc250_fast_ubatch` (prefill
 #                   accéléré), `false` = pas de `--ubatch-size` du tout
 #   ctx_checkpoints `--ctx-checkpoints` ; absent = `bc250_chat_ctx_checkpoints`,
@@ -50,10 +60,21 @@
 #                   sous `spec_type: ngram-mod`, ticket #204)
 #   ttl             `ttl:` du bloc (défaut : 300 ; 0 = jamais déchargé)
 #
-# `--host 127.0.0.1 --port ${PORT}` et `--cache-ram 0` ne sont pas paramétrables :
-# ils sont identiques pour les modèles de la liste et le cache RAM hôte reste
-# interdit sur 16 Go partagés (OOM après quelques appels). Le reste du bloc
-# (`proxy`, `checkEndpoint: /health`, `unloadTimeout: 60`) est fixe lui aussi.
+# `--host 127.0.0.1 --port ${PORT}` et `--metrics` ne sont pas paramétrables :
+# ils sont identiques pour les modèles de la liste. `--cache-ram` est rendu
+# depuis `m.cache_ram | default(bc250_swap_cache_ram)` (voir #370 ci-dessus).
+# Le reste du bloc (`proxy`, `checkEndpoint: /health`, `unloadTimeout: 60`) est
+# fixe lui aussi.
+#
+# Cache prompt en RAM hôte (`--cache-ram`, MiB) : valeur GLOBALE par défaut des
+# entrées de `bc250_swap_models` qui ne portent pas leur propre `cache_ram`.
+# 0 = désactivé (défaut sûr : le cache vit dans la RAM système partagée avec le
+# GPU, et le banc #370 n'a pas prouvé de reprise de préfixe sur cette carte).
+# Surcharge possible par modèle dans son entrée (`cache_ram: 512`) ou pour les
+# forks hors boucle via `bc250_sensenova_cache_ram` / `bc250_olala_cache_ram`
+# (défaut : cette variable). Le routeur natif garde son propre
+# `bc250_router_preset_global.cache-ram: 0`.
+bc250_swap_cache_ram: 0
 bc250_swap_models:
   # Chat 4B du routeur vocal : membre du groupe `chat`, donc jamais déchargé
   # (ttl 0) tant que llama-swap tourne. Contexte large et un seul slot : ce
@@ -76,7 +97,8 @@ bc250_swap_models:
   # ── Catalogue local des GGUF déjà présents sur la carte ───────────────────
   # Contextes mesurés le 28/11 : 32k à 131k selon le poids ; parallel 1 pour les
   # backends agentiques (la fenêtre utile n'est pas divisée). KV q8_0, cache-ram
-  # 0, un seul modèle texte résident à la fois (groupes swap/exclusive).
+  # 0 par défaut (`bc250_swap_cache_ram`), un seul modèle texte résident à la
+  # fois (groupes swap/exclusive).
   # Banc catalogue du 21/12/2026 : MemAvailable min 28 Mio à 65 536 (gtt_used
   # max 13 903 Mio) → ctx ramené à 32 768 pour repasser au-dessus de 512 Mio.
   # Audit #284 : ngram cité non validé — aucun banc n-gram écrit sur ce GGUF
