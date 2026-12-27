@@ -1,0 +1,16 @@
+---CUR_CHILD_2442---
+---CUR_CHILD_2442_FIRSTLAST---
+---HEAVY_LOAD_LINES_ALL---
+[24309.570982] a8a159b53783 llama-server[50894]: [47761] 0.02.556.077 I srv  server_run_i: model loaded
+[24359.009180] a8a159b53783 llama-server[50894]: [47745] 0.20.343.936 I srv  server_run_i: model loaded
+[27736.426202] a8a159b53783 llama-server[55817]: [41939] 0.02.471.503 I srv  server_run_i: model loaded
+[27754.092905] a8a159b53783 llama-server[55817]: [33117] 0.17.497.911 I srv  server_run_i: model loaded
+[27759.757486] a8a159b53783 llama-server[55817]: [39197] 0.05.428.114 I srv  server_run_i: model loaded
+[27971.222592] a8a159b53783 llama-server[56864]: [54525] 0.01.487.981 I srv  server_run_i: model loaded
+[28946.533451] a8a159b53783 llama-server[59719]: [57379] 0.01.493.861 I srv  server_run_i: model loaded
+[28994.807984] a8a159b53783 llama-server[60115]: [48365] 0.02.037.279 I srv  server_run_i: model loaded
+[29018.254158] a8a159b53783 llama-server[60115]: [58067] 0.17.983.673 I srv  server_run_i: model loaded
+[29025.254854] a8a159b53783 llama-server[60115]: [40565] 0.05.146.737 I srv  server_run_i: model loaded
+[   43.568322] a8a159b53783 llama-server[2468]: [41623] 0.20.140.489 I srv  server_run_i: model loaded
+---BOOT-10-LLAMA-CHILD---
+bash: line 10: $'\r': command not found

@@ -1,0 +1,181 @@
+---MODELS_LIST---
+5614457952 Zaya1.5-8B-Diffusion-Q4_K_M.gguf
+5637767264 SenseNova-Loop-9B-abliterated-Q4_K_M.gguf
+5680522464 Qwen3.5-9B-Q4_K_M.gguf
+5681011008 Cadence-9B-Q4_K_M.gguf
+5990551040 Olala-v1.0-mini-7A1B-q5_k_m.gguf
+6163839520 loyal-6gb.gguf
+6232146720 Falcon-H1-7B-Instruct-Q6_K.gguf
+6240516288 rwkv7-g1h-7.2b-20260710-ctx10240.i1-Q6_K.gguf
+6525629280 nvidia_NVIDIA-Nemotron-Nano-9B-v2-Q4_K_M.gguf
+7121861440 gemma-4-12b-it-Q4_K_M.gguf
+8071295264 Mellum2.1-12B-A2.5B-Thinking-Q4_K_M.gguf
+8110730880 nvidia_Nemotron-Cascade-14B-Thinking-IQ4_XS.gguf
+8366207680 Ministral-3-14B-Instruct-2512-UD-Q4_K_XL.gguf
+8486237632 Inkling-2-Mini-UD-IQ2_XXS.gguf
+9259510912 Qwen3.8-27B-GSQ-RCO-IQ2_S.gguf
+9752076384 Qwen4-35B-A3B-UD-IQ1_S-00001-of-00002.gguf
+10756586464 Qwen3.6-35B-A3B-UD-IQ2_XXS.gguf
+10947100928 LFM2.5-24B-A2B-UD-Q3_K_XL.gguf
+11520258240 Qwen4-35B-A3B-UD-IQ1_S-00002-of-00002.gguf
+11663310784 Inkling-2-Mini-UD-IQ3_XXS.gguf
+11815759456 OpenAI-20B-NEOPlus-Uncensored-IQ4_NL.gguf
+12109566624 gpt-oss-20b-MXFP4.gguf
+12438030432 Muse-Glimmer-1.5-30B-12.4G-DMix-IQ3_M.gguf
+12907280096 gemma-4-26B-A4B-it-UD-Q3_K_XL.gguf
+12907368800 GLM-4.7-Flash-UD-IQ3_XXS.gguf
+---TARGETS---
+-rw-r--r--. 1 root      root      10756586464 Nov 10 16:44 Qwen3.6-35B-A3B-UD-IQ2_XXS.gguf
+-rw-r--r--. 1 root      root      12438030432 Dec 19 09:49 Muse-Glimmer-1.5-30B-12.4G-DMix-IQ3_M.gguf
+-rw-r--r--. 1 root      root      12907368800 Dec 21 06:21 GLM-4.7-Flash-UD-IQ3_XXS.gguf
+-rw-r--r--. 1 root      root       5060482240 Nov  5 18:34 NVIDIA-Nemotron-3.5-Bolt-E4B-UD-Q4_K_XL.gguf
+-rw-r--r--. 1 root      root       3525956768 Nov 10 16:42 Qwen3.5-4B-Q6_K.gguf
+---MOUNTS---
+Filesystem      Size  Used Avail Use% Mounted on
+composefs        39M   39M     0 100% /
+/dev/nvme0n1p3  464G  445G   17G  97% /var
+/dev/nvme0n1p3  464G  445G   17G  97% /var
+/dev/nvme0n1p3  464G  445G   17G  97% /var
+---BTRFS_USAGE---
+Overall:
+    Device size:		 463.17GiB
+    Device allocated:		 463.17GiB
+    Device unallocated:		   1.00MiB
+    Device missing:		     0.00B
+    Device slack:		     0.00B
+    Used:			 444.06GiB
+    Free (estimated):		  16.29GiB	(min: 16.29GiB)
+    Free (statfs, df):		  16.29GiB
+    Data ratio:			      1.00
+    Metadata ratio:		      2.00
+    Global reserve:		 503.52MiB	(used: 0.00B)
+    Multiple profiles:		        no
+
+                  Data      Metadata System                              
+Id Path           single    DUP      DUP      Unallocated Total     Slack
+-- -------------- --------- -------- -------- ----------- --------- -----
+ 1 /dev/nvme0n1p3 457.16GiB  6.00GiB 16.00MiB     1.00MiB 463.17GiB     -
+-- -------------- --------- -------- -------- ----------- --------- -----
+   Total          457.16GiB  3.00GiB  8.00MiB     1.00MiB 463.17GiB 0.00B
+   Used           440.87GiB  1.59GiB 80.00KiB                            
+Data, single: total=457.16GiB, used=440.87GiB
+System, DUP: total=8.00MiB, used=80.00KiB
+Metadata, DUP: total=3.00GiB, used=1.59GiB
+GlobalReserve, single: total=503.52MiB, used=0.00B
+NAME          SIZE FSTYPE MOUNTPOINTS
+zram0         7.4G swap   [SWAP]
+nvme0n1     465.8G        
+Ôö£ÔöÇnvme0n1p1   600M vfat   /boot/efi
+Ôö£ÔöÇnvme0n1p2     2G ext4   /boot
+ÔööÔöÇnvme0n1p3 463.2G btrfs  /var/home
+                          /var
+                          /sysroot/ostree/deploy/default/var
+                          /sysroot
+                          /etc
+---BTRFS_SUBVOL---
+ID 256 gen 65121 top level 5 path root
+ID 257 gen 65125 top level 5 path home
+ID 258 gen 65125 top level 5 path var
+---SHRINK---
+inactive
+inactive
+active
+inactive
+---FRAG_FILEFRAG---
+== /var/lib/bc250/models/Qwen3.6-35B-A3B-UD-IQ2_XXS.gguf
+10756586464 Nov 10 16:44
+Filesystem type is: 9123683e
+File size of /var/lib/bc250/models/Qwen3.6-35B-A3B-UD-IQ2_XXS.gguf is 10756586464 (2626120 blocks of 4096 bytes)
+ ext:     logical_offset:        physical_offset: length:   expected: flags:
+   0:        0..   65535:   42654639..  42720174:  65536:            
+/var/lib/bc250/models/Qwen3.6-35B-A3B-UD-IQ2_XXS.gguf: 2 extents found
+/var/lib/bc250/models/Qwen3.6-35B-A3B-UD-IQ2_XXS.gguf: 2 extents found
+== /var/lib/bc250/models/Muse-Glimmer-1.5-30B-12.4G-DMix-IQ3_M.gguf
+12438030432 Dec 19 09:49
+Filesystem type is: 9123683e
+File size of /var/lib/bc250/models/Muse-Glimmer-1.5-30B-12.4G-DMix-IQ3_M.gguf is 12438030432 (3036629 blocks of 4096 bytes)
+ ext:     logical_offset:        physical_offset: length:   expected: flags:
+   0:        0..  163839:  142198815.. 142362654: 163840:            
+/var/lib/bc250/models/Muse-Glimmer-1.5-30B-12.4G-DMix-IQ3_M.gguf: 32 extents found
+/var/lib/bc250/models/Muse-Glimmer-1.5-30B-12.4G-DMix-IQ3_M.gguf: 32 extents found
+== /var/lib/bc250/models/NVIDIA-Nemotron-3.5-Bolt-E4B-UD-Q4_K_XL.gguf
+5060482240 Nov 5 18:34
+Filesystem type is: 9123683e
+File size of /var/lib/bc250/models/NVIDIA-Nemotron-3.5-Bolt-E4B-UD-Q4_K_XL.gguf is 5060482240 (1235470 blocks of 4096 bytes)
+ ext:     logical_offset:        physical_offset: length:   expected: flags:
+   0:        0..   60011:   33103104..  33163115:  60012:            
+/var/lib/bc250/models/NVIDIA-Nemotron-3.5-Bolt-E4B-UD-Q4_K_XL.gguf: 7 extents found
+/var/lib/bc250/models/NVIDIA-Nemotron-3.5-Bolt-E4B-UD-Q4_K_XL.gguf: 7 extents found
+== /var/lib/bc250/models/Qwen3.5-4B-Q6_K.gguf
+3525956768 Nov 10 16:42
+Filesystem type is: 9123683e
+File size of /var/lib/bc250/models/Qwen3.5-4B-Q6_K.gguf is 3525956768 (860830 blocks of 4096 bytes)
+ ext:     logical_offset:        physical_offset: length:   expected: flags:
+   0:        0..    7727:   41417057..  41424784:   7728:            
+/var/lib/bc250/models/Qwen3.5-4B-Q6_K.gguf: 138 extents found
+/var/lib/bc250/models/Qwen3.5-4B-Q6_K.gguf: 138 extents found
+---GLM_FILES---
+-rw-r--r--. 1 root      root      12907368800 Dec 21 06:21 GLM-4.7-Flash-UD-IQ3_XXS.gguf
+---FILEFRAG_GLM---
+== /var/lib/bc250/models/GLM-4.7-Flash-UD-IQ3_XXS.gguf
+12907368800 Dec 21 06:21
+/var/lib/bc250/models/GLM-4.7-Flash-UD-IQ3_XXS.gguf: 17 extents found
+---COMPRESS_PROP---
+ro=false
+composefs on / type overlay (ro,relatime,seclabel,lowerdir+=/run/ostree/.private/cfsroot-lower,datadir+=/sysroot/ostree/repo/objects,redirect_dir=on,metacopy=on)
+/dev/nvme0n1p3 on /var type btrfs (rw,relatime,seclabel,ssd,discard=async,space_cache=v2,subvolid=258,subvol=/var)
+---SHADER_CACHE---
+24M	/home/bc250-llm/.cache/mesa_shader_cache
+2.4M	/home/bc250-llm/.cache/radv_builtin_shaders
+3807
+102
+total 2052
+-rw-r--r--. 1 bc250-llm bc250-llm       0 Dec 27 09:03 marker
+drwx------. 1 bc250-llm bc250-llm    1612 Dec 27 01:48 27
+drwx------. 1 bc250-llm bc250-llm    2728 Dec 27 01:48 86
+drwx------. 1 bc250-llm bc250-llm    2480 Dec 27 01:48 44
+drwx------. 1 bc250-llm bc250-llm    1860 Dec 27 01:48 62
+-rw-r--r--. 1 bc250-llm bc250-llm 2097160 Dec 27 01:48 index
+drwx------. 1 bc250-llm bc250-llm    2232 Dec 27 01:40 aa
+total 2052
+-rw-r--r--. 1 bc250-llm bc250-llm       0 Dec 27 09:03 marker
+drwx------. 1 bc250-llm bc250-llm     110 Dec  1 06:04 ..
+drwx------. 1 bc250-llm bc250-llm     602 Oct 31 11:35 .
+drwxr-xr-x. 1 bc250-llm bc250-llm      54 Oct 31 11:35 part49
+---ENV_FILE---
+# G├®r├® par Ansible (r├┤le bc250_node) ÔÇö ne pas ├®diter ├á la main.
+#
+# Les .so de llama.cpp vivent ├á c├┤t├® du binaire (archive amont aplatie), donc le
+# loader a besoin de ce chemin ; sans lui, llama-server ne d├®marre pas.
+LD_LIBRARY_PATH=<redacted>
+
+# Ne garder que le GPU physique c├┤t├® Vulkan : sans cela llama.cpp peut choisir
+# llvmpipe (CPU) et rendre des tok/s catastrophiques sans erreur.
+GGML_VK_VISIBLE_DEVICES=<redacted>
+---
+/etc/bc250/llama-server.env:GGML_VK_VISIBLE_DEVICES=0
+---PROC_ENV---
+LD_LIBRARY_PATH=/usr/local/lib/bc250/llama.cpp/llama-patched-ca717f3-v3
+GGML_VK_VISIBLE_DEVICES=0
+---SHADER_IN_JOURNAL---
+[  884.524185] a8a159b53783 a283-whisper-build[12761]: Setting up libshaderc1:amd64 (2023.8-1build1) ...
+[  926.795514] a8a159b53783 a283-whisper-build[16713]:   libsasl2-modules-db libsframe1 libshaderc1 libsqlite3-0 libssh-4 libssl3t64
+[  927.098379] a8a159b53783 a283-whisper-build[16713]:   librhash0 librtmp1 libsasl2-2 libsasl2-modules-db libsframe1 libshaderc1
+[  930.820467] a8a159b53783 a283-whisper-build[16713]: Get:108 http://archive.ubuntu.com/ubuntu noble/universe amd64 libshaderc1 amd64 2023.8-1build1 [2423 kB]
+[  939.816170] a8a159b53783 a283-whisper-build[16713]: Selecting previously unselected package libshaderc1:amd64.
+[  939.821144] a8a159b53783 a283-whisper-build[16713]: Preparing to unpack .../86-libshaderc1_2023.8-1build1_amd64.deb ...
+[  939.821484] a8a159b53783 a283-whisper-build[16713]: Unpacking libshaderc1:amd64 (2023.8-1build1) ...
+[  940.275228] a8a159b53783 a283-whisper-build[16713]: Setting up libshaderc1:amd64 (2023.8-1build1) ...
+[  942.327578] a8a159b53783 a283-whisper-build[16713]: shaderc 2023.8-1build1
+[ 1028.695561] a8a159b53783 a283-whisper-build[24457]:   libsasl2-modules-db libsframe1 libshaderc1 libsqlite3-0 libssh-4 libssl3t64
+[ 1028.999926] a8a159b53783 a283-whisper-build[24457]:   librhash0 librtmp1 libsasl2-2 libsasl2-modules-db libsframe1 libshaderc1
+[ 1032.259465] a8a159b53783 a283-whisper-build[24457]: Get:108 http://archive.ubuntu.com/ubuntu noble/universe amd64 libshaderc1 amd64 2023.8-1build1 [2423 kB]
+[ 1041.368055] a8a159b53783 a283-whisper-build[24457]: Selecting previously unselected package libshaderc1:amd64.
+[ 1041.373132] a8a159b53783 a283-whisper-build[24457]: Preparing to unpack .../86-libshaderc1_2023.8-1build1_amd64.deb ...
+[ 1041.373480] a8a159b53783 a283-whisper-build[24457]: Unpacking libshaderc1:amd64 (2023.8-1build1) ...
+[ 1041.830394] a8a159b53783 a283-whisper-build[24457]: Setting up libshaderc1:amd64 (2023.8-1build1) ...
+[ 1043.899938] a8a159b53783 a283-whisper-build[24457]: shaderc 2023.8-1build1
+[ 3701.211427] a8a159b53783 sudo[23929]:    infra : PWD=/var/home/infra ; USER=root ; COMMAND=/usr/sbin/du -sh /home/bc250-llm/.cache/mesa_shader_cache /home/bc250-llm/.cache/radv_builtin_shaders
+[ 3701.312597] a8a159b53783 sudo[23932]:    infra : PWD=/var/home/infra ; USER=root ; COMMAND=/usr/sbin/sh -c 'find /home/bc250-llm/.cache/mesa_shader_cache -type f | wc -l; find /home/bc250-llm/.cache/radv_builtin_shaders -type f | wc -l; ls -lat /home/bc250-llm/.cache/mesa_shader_cache | head -n 8; ls -lat /home/bc250-llm/.cache/radv_builtin_shaders | head -n 5'
+[ 3701.351137] a8a159b53783 sudo[23943]:    infra : PWD=/var/home/infra ; USER=root ; COMMAND=/usr/sbin/sh -c 'sed -E "s/=.*/=<redacted>/" /etc/bc250/llama-server.env 2>&1 | head -n 30; echo ---; grep -E "MESA|RADV|VK_|MALLOC|SHADER" /etc/bc250/llama-server.env /etc/environment /etc/profile.d/* 2>/dev/null | head -n 20'
+bash: line 33: $'\r': command not found

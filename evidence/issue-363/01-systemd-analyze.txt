@@ -1,0 +1,78 @@
+Startup finished in 50.233s (firmware) + 4.248s (loader) + 1.386s (kernel) + 7.119s (initrd) + 13.100s (userspace) = 1min 16.088s 
+multi-user.target reached after 13.098s in userspace.
+---BLAME---
+8.223s sys-module-fuse.device
+8.129s dev-disk-by\x2did-nvme\x2dnvme.1e4b\x2d3236303430323933363135303030303939\x2d46616e7869616e67205336393051203530304742\x2d00000001\x2dpart3.device
+8.129s dev-disk-by\x2dpath-pci\x2d0000:03:00.0\x2dnvme\x2d1\x2dpart-by\x2dlabel-bazzite.device
+8.129s dev-disk-by\x2duuid-07251ee7\x2d99e9\x2d400b\x2d82ec\x2d07d2b6248671.device
+8.129s dev-disk-by\x2dpath-pci\x2d0000:03:00.0\x2dnvme\x2d1\x2dpart-by\x2dpartuuid-af87a427\x2d82b2\x2d4fdc\x2db43d\x2db074746ac713.device
+8.129s dev-disk-by\x2dpath-pci\x2d0000:03:00.0\x2dnvme\x2d1\x2dpart3.device
+8.129s dev-disk-by\x2did-nvme\x2dFanxiang_S690Q_500GB_26040293615000099\x2dpart3.device
+8.129s dev-disk-by\x2did-nvme\x2dFanxiang_S690Q_500GB_26040293615000099_1\x2dpart3.device
+8.129s dev-disk-by\x2ddiskseq-1\x2dpart3.device
+8.129s dev-nvme0n1p3.device
+8.129s dev-disk-by\x2dlabel-bazzite.device
+8.129s dev-disk-by\x2dpath-pci\x2d0000:03:00.0\x2dnvme\x2d1\x2dpart-by\x2duuid-07251ee7\x2d99e9\x2d400b\x2d82ec\x2d07d2b6248671.device
+8.129s dev-disk-by\x2dpartuuid-af87a427\x2d82b2\x2d4fdc\x2db43d\x2db074746ac713.device
+8.129s dev-disk-by\x2dpath-pci\x2d0000:03:00.0\x2dnvme\x2d1\x2dpart-by\x2dpartnum-3.device
+8.129s sys-devices-pci0000:00-0000:00:15.0-0000:03:00.0-nvme-nvme0-nvme0n1-nvme0n1p3.device
+8.077s dev-disk-by\x2ddesignator-esp.device
+8.077s dev-disk-by\x2ddiskseq-1\x2dpart1.device
+8.077s dev-disk-by\x2dpath-pci\x2d0000:03:00.0\x2dnvme\x2d1\x2dpart-by\x2dpartuuid-7cbfe0d2\x2d0a78\x2d4a56\x2db421\x2d9f0ccd140de0.device
+8.077s dev-disk-by\x2dpartlabel-EFI\x5cx20System\x5cx20Partition.device
+8.077s dev-disk-by\x2did-nvme\x2dFanxiang_S690Q_500GB_26040293615000099\x2dpart1.device
+8.077s dev-disk-by\x2did-nvme\x2dFanxiang_S690Q_500GB_26040293615000099_1\x2dpart1.device
+8.077s dev-disk-by\x2dpath-pci\x2d0000:03:00.0\x2dnvme\x2d1\x2dpart1.device
+8.077s dev-disk-by\x2dpath-pci\x2d0000:03:00.0\x2dnvme\x2d1\x2dpart-by\x2dpartlabel-EFI\x5cx20System\x5cx20Partition.device
+8.077s dev-disk-by\x2dpath-pci\x2d0000:03:00.0\x2dnvme\x2d1\x2dpart-by\x2duuid-9F6E\x2dDB1A.device
+8.077s dev-disk-by\x2did-nvme\x2dnvme.1e4b\x2d3236303430323933363135303030303939\x2d46616e7869616e67205336393051203530304742\x2d00000001\x2dpart1.device
+8.077s dev-nvme0n1p1.device
+8.077s sys-devices-pci0000:00-0000:00:15.0-0000:03:00.0-nvme-nvme0-nvme0n1-nvme0n1p1.device
+8.077s dev-disk-by\x2dpath-pci\x2d0000:03:00.0\x2dnvme\x2d1\x2dpart-by\x2dpartnum-1.device
+8.077s dev-disk-by\x2duuid-9F6E\x2dDB1A.device
+8.077s dev-disk-by\x2dpartuuid-7cbfe0d2\x2d0a78\x2d4a56\x2db421\x2d9f0ccd140de0.device
+8.057s sys-devices-pnp0-00:02-00:02:0-00:02:0.0-tty-ttyS0.device
+8.057s dev-ttyS0.device
+8.052s dev-nvme0n1.device
+8.052s dev-disk-by\x2dpath-pci\x2d0000:03:00.0\x2dnvme\x2d1.device
+8.052s sys-devices-pci0000:00-0000:00:15.0-0000:03:00.0-nvme-nvme0-nvme0n1.device
+8.052s dev-disk-by\x2ddiskseq-1.device
+8.052s dev-disk-by\x2did-nvme\x2dFanxiang_S690Q_500GB_26040293615000099.device
+8.052s dev-disk-by\x2did-nvme\x2dnvme.1e4b\x2d3236303430323933363135303030303939\x2d46616e7869616e67205336393051203530304742\x2d00000001.device
+8.052s dev-disk-by\x2did-nvme\x2dFanxiang_S690Q_500GB_26040293615000099_1.device
+8.035s dev-ttyS3.device
+8.035s sys-devices-platform-serial8250-serial8250:0-serial8250:0.3-tty-ttyS3.device
+8.033s dev-ttyS2.device
+8.033s sys-devices-platform-serial8250-serial8250:0-serial8250:0.2-tty-ttyS2.device
+8.028s dev-disk-by\x2dpath-pci\x2d0000:03:00.0\x2dnvme\x2d1\x2dpart-by\x2dpartuuid-5fd58d31\x2d45c9\x2d4bae\x2daa93\x2dc3dd1d5f0c50.device
+8.028s dev-disk-by\x2dpath-pci\x2d0000:03:00.0\x2dnvme\x2d1\x2dpart-by\x2duuid-5ba17ea0\x2da6a0\x2d4534\x2db6cc\x2d86cc34617dae.device
+---CRIT---
+The time when unit became active or started is printed after the "@" character.
+The time the unit took to start is printed after the "+" character.
+
+multi-user.target @13.098s
+ÔööÔöÇgreenboot-healthcheck.service @9.329s +3.768s
+  ÔööÔöÇnetwork-online.target @9.326s
+    ÔööÔöÇNetworkManager-wait-online.service @5.953s +3.371s
+      ÔööÔöÇNetworkManager.service @5.549s +401ms
+        ÔööÔöÇbazzite-iwd-migration.service @5.049s +496ms
+          ÔööÔöÇbasic.target @5.034s
+            ÔööÔöÇdbus-broker.service @4.954s +79ms
+              ÔööÔöÇdbus.socket @4.939s +1ms
+                ÔööÔöÇsysinit.target @4.938s
+                  ÔööÔöÇsystemd-resolved.service @1.298s +3.639s
+                    ÔööÔöÇsystemd-sysctl.service @1.206s +36ms
+                      ÔööÔöÇsystemd-modules-load.service @1.145s +57ms
+                        ÔööÔöÇsystemd-journald.socket
+                          ÔööÔöÇsystem.slice
+                            ÔööÔöÇ-.slice
+---CRITUSER---
+The time when unit became active or started is printed after the "@" character.
+The time the unit took to start is printed after the "+" character.
+
+default.target @168ms
+ÔööÔöÇmpris-proxy.service @168ms
+  ÔööÔöÇbasic.target @163ms
+    ÔööÔöÇsystemd-tmpfiles-setup.service @152ms +11ms
+      ÔööÔöÇapp.slice @140ms
+        ÔööÔöÇ-.slice @112ms

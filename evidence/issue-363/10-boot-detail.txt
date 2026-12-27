@@ -1,0 +1,223 @@
+---BOOT_ANCHORS---
+boot -11 | first=2026-10-16T20:00:00.230565-04 firstm=1.585356 | last=2026-10-16T20:00:10.057534-04 lastm=11.412326 | uma=horloge non fiable (now=1792195209) : une tentative pour ce boot
+boot -10 | first=2026-10-16T20:00:00.241879-04 firstm=1.629894 | last=2026-12-27T09:01:20.521564-05 lastm=1524.426987 | uma=d├®j├á ├á 512M
+boot -9 | first=2026-12-27T09:02:32.499112-05 firstm=1.583151 | last=2026-12-27T09:02:41.992726-05 lastm=11.076765 | uma=[   10.972325] bazzite bc250-uma-converge[960]: setting UMA_SIZE to 51
+boot -8 | first=2026-12-27T09:03:00.200190-05 firstm=1.615468 | last=2026-12-27T09:09:13.516687-05 lastm=374.931965 | uma=d├®j├á ├á 512M
+boot -7 | first=2026-12-27T09:09:57.194016-05 firstm=1.584353 | last=2026-12-27T09:10:07.586200-05 lastm=11.976537 | uma=[   11.764124] bazzite bc250-uma-converge[994]: setting UMA_SIZE to 51
+boot -6 | first=2026-12-27T09:10:25.206022-05 firstm=1.620920 | last=2026-12-27T09:17:06.567721-05 lastm=402.982619 | uma=d├®j├á ├á 512M
+boot -5 | first=2026-12-27T09:18:13.217947-05 firstm=1.600252 | last=2026-12-27T09:18:22.857205-05 lastm=11.239509 | uma=[   11.028037] bazzite bc250-uma-converge[997]: setting UMA_SIZE to 51
+boot -4 | first=2026-12-27T09:18:41.205149-05 firstm=1.620056 | last=2026-12-27T09:26:04.424898-05 lastm=444.839805 | uma=d├®j├á ├á 512M
+boot -3 | first=2026-12-27T09:27:14.199902-05 firstm=1.590032 | last=2026-12-27T09:27:24.528561-05 lastm=11.918691 | uma=[   11.693532] bazzite bc250-uma-converge[996]: setting UMA_SIZE to 51
+boot -2 | first=2026-12-27T09:27:41.216330-05 firstm=1.631731 | last=2026-12-27T09:34:01.542212-05 lastm=381.957613 | uma=d├®j├á ├á 512M
+boot -1 | first=2026-12-27T09:35:22.206441-05 firstm=1.596236 | last=2026-12-27T09:35:32.602402-05 lastm=11.992197 | uma=[   11.756159] bazzite bc250-uma-converge[1012]: setting UMA_SIZE to 5
+boot 0 | first=2026-12-27T09:35:50.201644-05 firstm=1.617631 | last=2026-12-27T10:36:55.787269-05 lastm=3667.203256 | uma=d├®j├á ├á 512M
+---PLOT_TABLE_KEY_UNITS---
+NAME                                                                                                                                              ACTIVATED ACTIVATING     TIME   DEACTIVATED DEACTIVATING
+initrd-usr-fs.target                                                                                                                              1.588s    1.588s         0      7.329s      7.329s
+plymouth-start.service                                                                                                                            2.257s    2.226s         31ms   21.606s     21.606s
+initrd-root-device.target                                                                                                                         2.259s    2.259s         0      7.329s      7.329s
+initrd-root-fs.target                                                                                                                             7.222s    7.222s         0      9.598s      9.598s
+initrd-parse-etc.service                                                                                                                          7.244s    7.223s         21ms   7.244s      7.244s
+initrd-fs.target                                                                                                                                  7.245s    7.245s         0      9.598s      9.598s
+initrd.target                                                                                                                                     7.245s    7.245s         0      7.329s      7.329s
+initrd-cleanup.service                                                                                                                            7.337s    7.304s         33ms   7.337s      7.337s
+plymouth-switch-root.service                                                                                                                      7.428s    7.332s         95ms   9.645s      9.645s
+initrd-udevadm-cleanup-db.service                                                                                                                 8.367s    8.346s         20ms   8.367s      8.367s
+initrd-switch-root.target                                                                                                                         8.367s    8.367s         0      9.598s      9.598s
+initrd-switch-root.service                                                                                                                        9.592s    8.368s         1.223s 9.592s      9.592s
+local-fs-pre.target                                                                                                                               9.831s    9.831s         0      21.606s     21.606s
+systemd-udev-settle.service                                                                                                                       11.768s   9.922s         1.846s 21.606s     21.606s
+local-fs.target                                                                                                                                   10.816s   10.816s        0      21.606s     21.606s
+bc250-uma-converge.service                                                                                                                        10.946s   10.826s        120ms  10.946s     10.946s
+plymouth-read-write.service                                                                                                                       10.865s   10.842s        22ms   21.606s     21.606s
+sysinit.target                                                                                                                                    13.444s   13.444s        0      21.606s     21.606s
+sshd-unix-local.socket                                                                                                                            13.454s   13.450s        3ms    21.606s     21.606s
+basic.target                                                                                                                                      13.540s   13.540s        0      21.606s     21.606s
+bc250-cu-live-manager.service                                                                                                                     14.981s   13.557s        1.423s 21.606s     21.606s
+chronyd.service                                                                                                                                   13.655s   13.564s        91ms   21.606s     21.606s
+bc250-thermal-guard.service                                                                                                                       13.568s   13.568s        0      21.606s     21.606s
+firewalld.service                                                                                                                                 13.576s   13.576s        0      21.606s     21.606s
+network-pre.target                                                                                                                                13.576s   13.576s        0      21.606s     21.606s
+sshd-keygen.target                                                                                                                                13.586s   13.586s        0      21.606s     21.606s
+NetworkManager.service                                                                                                                            14.456s   14.054s        401ms  21.606s     21.606s
+user-runtime-dir@1000.service                                                                                                                     14.225s   14.166s        59ms   21.606s     21.606s
+user-runtime-dir@1002.service                                                                                                                     14.226s   14.168s        58ms   21.606s     21.606s
+network.target                                                                                                                                    14.457s   14.457s        0      21.606s     21.606s
+NetworkManager-wait-online.service                                                                                                                17.831s   14.459s        3.371s 21.606s     21.606s
+sshd.service                                                                                                                                      14.488s   14.469s        18ms   21.606s     21.606s
+tailscaled.service                                                                                                                                14.643s   14.472s        171ms  21.606s     21.606s
+systemd-user-sessions.service                                                                                                                     14.556s   14.530s        25ms   21.606s     21.606s
+plymouth-quit-wait.service                                                                                                                        14.586s   14.559s        27ms   21.606s     21.606s
+plymouth-quit.service                                                                                                                             14.587s   14.568s        18ms   21.606s     21.606s
+user@1000.service                                                                                                                                 14.854s   14.570s        284ms  21.606s     21.606s
+user@1002.service                                                                                                                                 14.853s   14.571s        281ms  21.606s     21.606s
+network-online.target                                                                                                                             17.832s   17.832s        0      21.606s     21.606s
+greenboot-healthcheck.service                                                                                                                     21.603s   17.834s        3.768s 21.606s     21.606s
+greenboot-success.target                                                                                                                          21.604s   21.604s        0      21.606s     21.606s
+multi-user.target                                                                                                                                 21.604s   21.604s        0      21.606s     21.606s
+bc250-fancurve.service                                                                                                                            21.606s   21.606s        0      21.606s     21.606s
+user-runtime-dir@1003.service                                                                                                                     21.606s   1h 1min 6.780s 21ms   21.606s     21.606s
+user@1003.service                                                                                                                                 21.606s   1h 1min 6.805s 200ms  21.606s     21.606s
+---NM_TIMELINE---
+[   14.116399] bazzite NetworkManager[1914]: <info>  [1798382162.7004] Read config: /etc/NetworkManager/NetworkManager.conf, /usr/lib/NetworkManager/conf.d/{20-connectivity-fedora.conf,22-wifi-mac-addr.conf,24-clat-auto.conf,90-broadcom-wl.conf,99-nvme-nbft-no-ignore-carrier.conf}
+[   14.268298] bazzite NetworkManager[1914]: <info>  [1798382162.8522] dhcp: init: Using DHCP client 'internal'
+[   14.270151] bazzite NetworkManager[1914]: <info>  [1798382162.8541] device (lo): state change: unmanaged -> unavailable (reason 'connection-assumed', managed-type: 'external')
+[   14.270542] bazzite NetworkManager[1914]: <info>  [1798382162.8545] device (lo): state change: unavailable -> disconnected (reason 'connection-assumed', managed-type: 'external')
+[   14.273602] bazzite NetworkManager[1914]: <info>  [1798382162.8576] device (enp4s0): state change: unmanaged -> unavailable (reason 'managed', managed-type: 'external')
+[   14.457606] bazzite NetworkManager[1914]: <info>  [1798382163.0415] device (lo): state change: disconnected -> prepare (reason 'none', managed-type: 'external')
+[   14.457781] bazzite NetworkManager[1914]: <info>  [1798382163.0417] device (lo): state change: prepare -> config (reason 'none', managed-type: 'external')
+[   14.457907] bazzite NetworkManager[1914]: <info>  [1798382163.0419] device (lo): state change: config -> ip-config (reason 'none', managed-type: 'external')
+[   14.458232] bazzite NetworkManager[1914]: <info>  [1798382163.0422] device (lo): state change: ip-config -> ip-check (reason 'none', managed-type: 'external')
+[   14.460543] bazzite NetworkManager[1914]: <info>  [1798382163.0445] device (lo): state change: ip-check -> secondaries (reason 'none', managed-type: 'external')
+[   14.460662] bazzite NetworkManager[1914]: <info>  [1798382163.0446] device (lo): state change: secondaries -> activated (reason 'none', managed-type: 'external')
+[   14.776377] bazzite NetworkManager[1914]: <info>  [1798382163.3601] device (tailscale0): state change: unmanaged -> unavailable (reason 'connection-assumed', managed-type: 'external')
+[   14.778029] bazzite NetworkManager[1914]: <info>  [1798382163.3619] device (tailscale0): state change: unavailable -> disconnected (reason 'connection-assumed', managed-type: 'external')
+[   14.779455] bazzite NetworkManager[1914]: <info>  [1798382163.3634] device (tailscale0): state change: disconnected -> prepare (reason 'none', managed-type: 'external')
+[   14.779633] bazzite NetworkManager[1914]: <info>  [1798382163.3636] device (tailscale0): state change: prepare -> config (reason 'none', managed-type: 'external')
+[   14.779753] bazzite NetworkManager[1914]: <info>  [1798382163.3637] device (tailscale0): state change: config -> ip-config (reason 'none', managed-type: 'external')
+[   14.780901] bazzite NetworkManager[1914]: <info>  [1798382163.3648] device (tailscale0): state change: ip-config -> ip-check (reason 'none', managed-type: 'external')
+[   14.783516] bazzite NetworkManager[1914]: <info>  [1798382163.3674] device (tailscale0): state change: ip-check -> secondaries (reason 'none', managed-type: 'external')
+[   14.783648] bazzite NetworkManager[1914]: <info>  [1798382163.3676] device (tailscale0): state change: secondaries -> activated (reason 'none', managed-type: 'external')
+[   14.783932] bazzite NetworkManager[1914]: <info>  [1798382163.3679] manager: NetworkManager state is now CONNECTED_LOCAL
+[   17.574500] bazzite NetworkManager[1914]: <info>  [1798382166.1581] device (enp4s0): carrier: link connected
+[   17.574961] bazzite NetworkManager[1914]: <info>  [1798382166.1589] device (enp4s0): state change: unavailable -> disconnected (reason 'carrier-changed', managed-type: 'full')
+[   17.576913] bazzite NetworkManager[1914]: <info>  [1798382166.1608] device (enp4s0): Activation: starting connection 'Wired connection 1' (4493520c-9764-3db4-a19b-f3dbe8ac2b99)
+[   17.577046] bazzite NetworkManager[1914]: <info>  [1798382166.1610] device (enp4s0): state change: disconnected -> prepare (reason 'none', managed-type: 'full')
+[   17.577355] bazzite NetworkManager[1914]: <info>  [1798382166.1613] manager: NetworkManager state is now CONNECTING
+---NM_ONLINE_VERBOSE---
+[   14.459785] bazzite systemd[1]: Starting NetworkManager-wait-online.service - Network Manager Wait Online...
+[   17.831387] a8a159b53783 systemd[1]: Finished NetworkManager-wait-online.service - Network Manager Wait Online.
+---GREENBOOT---
+# /usr/lib/systemd/system/greenboot-healthcheck.service
+[Unit]
+Description=Greenboot Health Checks Runner
+Before=boot-complete.target
+Wants=greenboot-success.target
+OnFailureJobMode=fail
+RequiresMountsFor=/boot
+RequiresMountsFor=/etc
+RefuseManualStart=yes
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/greenboot/greenboot health-check
+Restart=no
+PrivateMounts=yes
+
+[Install]
+RequiredBy=greenboot-success.target
+WantedBy=multi-user.target
+Also=greenboot-set-rollback-trigger.service
+
+# /usr/lib/systemd/system/greenboot-healthcheck.service.d/10-network-online.conf
+[Unit]
+After=network-online.target
+Wants=network-online.target
+
+# /usr/lib/systemd/system/service.d/10-timeout-abort.conf
+# This file is part of the systemd package.
+# See https://fedoraproject.org/wiki/Changes/Shorter_Shutdown_Timer.
+#
+# To facilitate debugging when a service fails to stop cleanly,
+# TimeoutStopFailureMode=abort is set to "crash" services that fail to stop in
+# the time allotted. This will cause the service to be terminated with SIGABRT
+# and a coredump to be generated.
+#
+# To undo this configuration change, create a mask file:
+#   sudo mkdir -p /etc/systemd/system/service.d
+#   sudo ln -sv /dev/null /etc/systemd/system/service.d/10-timeout-abort.conf
+
+[Service]
+TimeoutStopFailureMode=abort
+[   17.834926] a8a159b53783 systemd[1]: Starting greenboot-healthcheck.service - Greenboot Health Checks Runner...
+[   17.866765] a8a159b53783 greenboot[2437]: none
+[   20.858403] a8a159b53783 greenboot[2415]:  INFO  greenboot::greenboot > Skipping disabled script: 01_repository_dns_check.sh
+[   20.858403] a8a159b53783 greenboot[2415]:  INFO  greenboot::greenboot > running required check /usr/lib/greenboot/check/required.d/02_watchdog.sh
+[   21.128259] a8a159b53783 greenboot[2415]:  INFO  greenboot::greenboot > required script /usr/lib/greenboot/check/required.d/02_watchdog.sh success!
+[   21.128259] a8a159b53783 greenboot[2415]:  INFO  greenboot::greenboot > Device:        /dev/watchdog0
+[   21.128259] a8a159b53783 greenboot[2415]: Identity:      SP5100 TCO timer [version 0]
+[   21.128259] a8a159b53783 greenboot[2415]: Timeout:       60 seconds
+[   21.128259] a8a159b53783 greenboot[2415]: Timeleft:      16 seconds
+[   21.128259] a8a159b53783 greenboot[2415]: FLAG           DESCRIPTION               STATUS BOOT-STATUS
+[   21.128259] a8a159b53783 greenboot[2415]: KEEPALIVEPING  Keep alive ping reply          0           0
+[   21.128259] a8a159b53783 greenboot[2415]: MAGICCLOSE     Supports magic close char      0           0
+[   21.128259] a8a159b53783 greenboot[2415]: SETTIMEOUT     Set timeout (in seconds)       0           0
+[   21.128649] a8a159b53783 greenboot[2415]:  INFO  greenboot::greenboot > Skipping disabled script: 01_update_platforms_check.sh
+[   21.128702] a8a159b53783 greenboot[2415]:  INFO  greenboot            > greenboot health-check passed.
+[   21.129105] a8a159b53783 greenboot[2415]:  INFO  greenboot            > Initial /boot mount state: rw
+[   21.129105] a8a159b53783 greenboot[2415]:  INFO  greenboot            > /boot is already rw; no remount needed
+[   21.303348] a8a159b53783 greenboot[2415]:  INFO  greenboot::grub      > Set grubenv: boot_success=1
+[   21.497558] a8a159b53783 greenboot[2415]:  INFO  greenboot::grub      > Clear grubenv: boot_counter
+[   21.603718] a8a159b53783 systemd[1]: Finished greenboot-healthcheck.service - Greenboot Health Checks Runner.
+---USER1002---
+Display=
+State=lingering
+Sessions=1
+Linger=yes
+[   14.571658] bazzite systemd[1]: Starting user@1002.service - User Manager for UID 1002...
+[   14.610861] bazzite (systemd)[2115]: pam_unix(systemd-user:session): session opened for user bc250-llm(uid=1002) by bc250-llm(uid=0)
+[   14.800147] bazzite systemd[2115]: Queued start job for default target default.target.
+[   14.811963] bazzite systemd[2115]: Created slice app.slice - User Application Slice.
+[   14.812488] bazzite systemd[2115]: Started grub-boot-success.timer - Mark boot as successful after the user session has run 2 minutes.
+[   14.812509] bazzite systemd[2115]: Started systemd-tmpfiles-clean.timer - Daily Cleanup of User's Temporary Directories.
+[   14.812530] bazzite systemd[2115]: Reached target paths.target - Paths.
+[   14.812682] bazzite systemd[2115]: Reached target timers.target - Timers.
+[   14.816359] bazzite systemd[2115]: Starting dbus.socket - D-Bus User Message Bus Socket...
+[   14.818456] bazzite systemd[2115]: Listening on pipewire-pulse.socket - PipeWire PulseAudio.
+[   14.818893] bazzite systemd[2115]: Listening on pipewire.socket - PipeWire Multimedia System Sockets.
+[   14.820053] bazzite systemd[2115]: Listening on podman.socket - Podman API Socket.
+[   14.822619] bazzite systemd[2115]: Listening on systemd-ask-password.socket - Query the User Interactively for a Password.
+[   14.823149] bazzite systemd[2115]: Listening on systemd-importd.socket - Disk Image Download Service Socket.
+[   14.825235] bazzite systemd[2115]: Listening on systemd-journalctl.socket - Journal Log Access Socket.
+[   14.826388] bazzite systemd[2115]: Listening on systemd-machined.socket - Virtual Machine and Container Registration Service Socket.
+[   14.829118] bazzite systemd[2115]: Listening on systemd-storage-fs.socket - Simple File System Backed Storage Provider.
+[   14.831015] bazzite systemd[2115]: Starting systemd-tmpfiles-setup.service - Create User Files and Directories...
+[   14.836371] bazzite systemd[2115]: Listening on dbus.socket - D-Bus User Message Bus Socket.
+[   14.836503] bazzite systemd[2115]: Reached target sockets.target - Sockets.
+local-fs.target                                                                                                                                   10.816s   10.816s        0      21.606s     21.606s
+sysinit.target                                                                                                                                    13.444s   13.444s        0      21.606s     21.606s
+basic.target                                                                                                                                      13.540s   13.540s        0      21.606s     21.606s
+user-runtime-dir@1002.service                                                                                                                     14.226s   14.168s        58ms   21.606s     21.606s
+NetworkManager-wait-online.service                                                                                                                17.831s   14.459s        3.371s 21.606s     21.606s
+user@1002.service                                                                                                                                 14.853s   14.571s        281ms  21.606s     21.606s
+network-online.target                                                                                                                             17.832s   17.832s        0      21.606s     21.606s
+greenboot-healthcheck.service                                                                                                                     21.603s   17.834s        3.768s 21.606s     21.606s
+multi-user.target                                                                                                                                 21.604s   21.604s        0      21.606s     21.606s
+---LLAMASWAP_RAW_CUR---
+[   15.142749] bazzite llama-swap[2328]: [INFO] using rocm-smi for GPU monitoring
+[   15.158242] bazzite llama-swap[2328]: [INFO] llama-swap is reachable by all hosts on the network, use -listen localhost:8080 to restrict to loopback only
+[   15.158242] bazzite llama-swap[2328]: [INFO] llama-swap listening on http://:8080
+[   30.142392] a8a159b53783 llama-swap[2328]: [INFO] <NVIDIA-Nemotron-3.5-Bolt-E4B-UD-Q4_K_XL> Health check passed on http://127.0.0.1:18115/health
+---LLAMA_CHILD_LOGS---
+[  179.514932] bazzite steam[5387]:     name: "AMD BC-250 (RADV GFX1013)"
+[  179.515212] bazzite steam[5387]:     driver_id: k_EGpuDriverId_MesaRadv
+[   13.034056] bazzite cardwired[985]: Failed to create /root/.cache/mesa_shader_cache for shader cache (Read-only file system)---disabling.
+[   13.034056] bazzite cardwired[985]: Failed to create /root/.cache/radv_builtin_shaders for shader cache (Read-only file system)---disabling.
+[28967.923305] a8a159b53783 systemd[59806]: Started llama-server.service - llama.cpp server (BC-250, Vulkan/RADV) ÔÇö user unit.
+[29035.886799] a8a159b53783 systemd[59806]: Stopping llama-server.service - llama.cpp server (BC-250, Vulkan/RADV) ÔÇö user unit...
+[29036.051611] a8a159b53783 systemd[59806]: Stopped llama-server.service - llama.cpp server (BC-250, Vulkan/RADV) ÔÇö user unit.
+[30545.646154] a8a159b53783 systemd[60375]: Started llama-server.service - llama.cpp server (BC-250, Vulkan/RADV) ÔÇö user unit.
+[30556.382246] a8a159b53783 systemd[60375]: Stopping llama-server.service - llama.cpp server (BC-250, Vulkan/RADV) ÔÇö user unit...
+[30556.392613] a8a159b53783 systemd[60375]: Stopped llama-server.service - llama.cpp server (BC-250, Vulkan/RADV) ÔÇö user unit.
+[30741.068645] a8a159b53783 systemd[60549]: Started llama-server.service - llama.cpp server (BC-250, Vulkan/RADV) ÔÇö user unit.
+[30741.436208] a8a159b53783 systemd[60549]: Stopping llama-server.service - llama.cpp server (BC-250, Vulkan/RADV) ÔÇö user unit...
+[30741.505952] a8a159b53783 systemd[60549]: Stopped llama-server.service - llama.cpp server (BC-250, Vulkan/RADV) ÔÇö user unit.
+[48885.347804] a8a159b53783 unruffled_almeida[124521]: [  0%] Creating directories for 'vulkan-shaders-gen'
+[48885.385733] a8a159b53783 unruffled_almeida[124521]: [  0%] No download step for 'vulkan-shaders-gen'
+[48885.422754] a8a159b53783 unruffled_almeida[124521]: [  0%] No update step for 'vulkan-shaders-gen'
+[48885.461205] a8a159b53783 unruffled_almeida[124521]: [  0%] No patch step for 'vulkan-shaders-gen'
+[48885.499974] a8a159b53783 unruffled_almeida[124521]: [  0%] Performing configure step for 'vulkan-shaders-gen'
+[48886.230250] a8a159b53783 unruffled_almeida[124521]: -- Build files have been written to: /src/build/ggml/src/ggml-vulkan/vulkan-shaders-gen-prefix/src/vulkan-shaders-gen-build
+[48886.259412] a8a159b53783 unruffled_almeida[124521]: [  0%] Performing build step for 'vulkan-shaders-gen'
+[48886.331941] a8a159b53783 unruffled_almeida[124521]: [ 50%] Building CXX object CMakeFiles/vulkan-shaders-gen.dir/vulkan-shaders-gen.cpp.o
+[48902.496922] a8a159b53783 unruffled_almeida[124521]: [100%] Linking CXX executable vulkan-shaders-gen
+[48902.629266] a8a159b53783 unruffled_almeida[124521]: [100%] Built target vulkan-shaders-gen
+[48902.656011] a8a159b53783 unruffled_almeida[124521]: [  1%] Performing install step for 'vulkan-shaders-gen'
+[48902.684366] a8a159b53783 unruffled_almeida[124521]: -- Installing: /src/build/Release/./vulkan-shaders-gen
+[48902.700487] a8a159b53783 unruffled_almeida[124521]: [  2%] Completed 'vulkan-shaders-gen'
+[48902.753282] a8a159b53783 unruffled_almeida[124521]: [  2%] Built target vulkan-shaders-gen
+[48909.008186] a8a159b53783 unruffled_almeida[124521]: [  4%] Generate vulkan shaders for wkv7.comp
+[48909.307425] a8a159b53783 unruffled_almeida[124521]: [  5%] Generate vulkan shaders for acc.comp
+[48909.536912] a8a159b53783 unruffled_almeida[124521]: [  7%] Generate vulkan shaders for add.comp
+bash: line 27: $'\r': command not found

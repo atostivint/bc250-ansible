@@ -1,0 +1,185 @@
+---LLAMASWAP_YAML_HEAD---
+# G├®r├® par Ansible (r├┤le bc250_node). Ne pas ├®diter sur la carte.
+# Chat 4B, audio et mod├¿les lourds ├á la demande ; `pack` garde Nemotron et
+# bge-m3 co-r├®sidents (ttl 0), `heavy` (Qwen3.6, Muse) leur est exclusif.
+healthCheckTimeout: 300
+unloadTimeout: 60
+listen: 0.0.0.0:8080
+startPort: 18100
+globalTTL: 0
+
+
+routing:
+  router:
+    use: group
+    settings:
+      groups:
+        chat:
+          swap: true
+          exclusive: true
+          persistent: false
+          members: [Qwen3.5-4B-Q6_K]
+        audio:
+          swap: true
+          exclusive: true
+          members: [stt-fr, tts-fr, LFM3-Audio-2B-Q4_K_M]
+        # `pack.exclusive: true` est obligatoire : sans lui, un retour au pack
+        # depuis `heavy` ne d├®charge pas heavy (OOM sur 16 Go unifi├®s).
+        pack:
+          swap: false
+          exclusive: true
+          persistent: false
+          members: [NVIDIA-Nemotron-3.5-Bolt-E4B-UD-Q4_K_XL, bge-m3-q8_0]
+        heavy:
+          swap: true
+          exclusive: true
+          persistent: false
+          members: [Qwen3.6-35B-A3B-UD-IQ2_XXS, Muse-Glimmer-1.5-30B-12.4G-DMix-IQ3_M]
+
+models:
+  # Mod├¿les llama-server STANDARDS : un bloc par entr├®e de `bc250_swap_models`
+  # (defaults/main/25_swap_models.yml). Contexte, KV, ubatch, flags et TTL
+  # viennent donc des DONN├ëES : ajouter un mod├¿le = ajouter une entr├®e, pas
+  # recopier un bloc. Les moteurs SP├ëCIAUX gardent leur bloc ├®crit en dur plus
+  # bas (SenseNova, Olala, Clipstral, Z-Image-Turbo, stt-fr, tts-fr) : runtimes
+  # d├®di├®s et serveurs audio n'ont pas la ligne de commande du chat.
+  #
+  # `--metrics` est pos├® pour TOUS les enfants de la boucle, ainsi que pour les
+  # deux forks de llama-server hors boucle (SenseNova-Loop, Olala) : chaque
+  # llama-server expose /metrics (compteurs de slots, tokens/s, file d'attente)
+  # que Prometheus rel├¿ve par processus. Les serveurs qui ne sont PAS des
+  # llama-server (Clipstral, Z-Image-Turbo/sd-server, stt-fr/whisper,
+  # tts-fr/audiocpp) ne re├ºoivent pas le drapeau : leur binaire le rejetterait.
+  # M├¬me r├┤le que dans `bc250_llama_args` pour le routeur natif : sans lui,
+  # llama-swap est un ensemble de bo├«tes noires et Grafana ne voit que le d├®bit
+  # agr├®g├® du routeur.
+  Qwen3.5-4B-Q6_K:
+    name: Qwen3.5-4B-Q6_K
+    proxy: http://127.0.0.1:${PORT}
+    cmd: >-
+      /usr/local/lib/bc250/llama.cpp/llama-patched-ca717f3-v3/llama-server
+      --host 127.0.0.1 --port ${PORT}
+---LLAMASWAP_LOGS---
+---USER_STATE_DIR---
+total 8
+drwxr-xr-x. 1 root      root       236 Dec 27 09:35 .
+drwxr-xr-x. 1 root      root       990 Oct 30 12:00 ..
+drwxr-xr-x. 1 bc250-llm bc250-llm 1372 Dec 26 10:20 audio
+drwxr-xr-x. 1 root      root      1108 Dec 26 10:19 downloads
+total 0
+drwx------. 1 bc250-llm bc250-llm  110 Dec  1 06:04 .
+drwx------. 1 bc250-llm bc250-llm  388 Dec 21 19:05 ..
+drwxr-xr-x. 1 bc250-llm bc250-llm   24 Oct 31 20:10 flatpak
+drwxr-xr-x. 1 bc250-llm bc250-llm   14 Dec  1 06:04 huggingface
+drwx------. 1 bc250-llm bc250-llm 1046 Dec  2 19:07 mesa_shader_cache
+drwx------. 1 bc250-llm bc250-llm  602 Oct 31 11:35 radv_builtin_shaders
+total 0
+drwxr-xr-x. 1 bc250-llm bc250-llm  60 Oct 31 20:10 .
+drwxr-xr-x. 1 bc250-llm bc250-llm  10 Oct 29 05:15 ..
+drwxr-xr-x. 1 bc250-llm bc250-llm 102 Nov  7 13:48 bazzite
+drwx------. 1 bc250-llm bc250-llm  24 Oct 31 20:10 flatpak
+drwxr-xr-x. 1 bc250-llm bc250-llm  16 Oct 29 05:15 org.gnome.Ptyxis
+total 8
+drwxr-xr-x. 1 bc250-llm bc250-llm  116 Dec 26 10:19 .
+drwxr-xr-x. 1 bc250-llm bc250-llm    8 Oct 31 11:29 ..
+drwxr-xr-x. 1 bc250-llm bc250-llm   36 Nov 17 17:27 default.target.wants
+-rw-r--r--. 1 bc250-llm bc250-llm 1797 Dec 26 10:19 llama-server.service
+-rw-r--r--. 1 bc250-llm bc250-llm 1126 Dec 21 06:24 llama-swap.service
+---USER_SHOW_ENV---
+ExecStart={ path=/opt/bc250-audio/llama-swap ; argv[]=/opt/bc250-audio/llama-swap -config /var/lib/bc250/audio/llama-swap.yaml ; ignore_errors=no ; start_time=[Sun 2026-12-27 09:36:03 EST] ; stop_time=[n/a] ; pid=2328 ; code=(null) ; status=0/0 }
+EnvironmentFiles=/etc/bc250/llama-server.env (ignore_errors=no)
+StandardOutput=journal
+StandardError=inherit
+LogsDirectory=
+---JOURNAL_SINCE_BOOT0---
+[   14.858618] bazzite systemd[2115]: Started llama-swap.service - llama-swap - BC-250 chat + audio router.
+[   15.142749] bazzite llama-swap[2328]: [INFO] using rocm-smi for GPU monitoring
+[   15.158242] bazzite llama-swap[2328]: [INFO] llama-swap is reachable by all hosts on the network, use -listen localhost:8080 to restrict to loopback only
+[   15.158242] bazzite llama-swap[2328]: [INFO] llama-swap listening on http://:8080
+[   30.142392] a8a159b53783 llama-swap[2328]: [INFO] <NVIDIA-Nemotron-3.5-Bolt-E4B-UD-Q4_K_XL> Health check passed on http://127.0.0.1:18115/health
+[  216.939918] a8a159b53783 sudo[3138]:    infra : PWD=/var/home/infra ; USER=bc250-llm ; ENV=XDG_RUNTIME_DIR=/run/user/1002 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1002/bus ; COMMAND=/usr/sbin/systemctl --user is-active llama-swap.service
+[ 3585.603800] a8a159b53783 sudo[22679]:    infra : PWD=/var/home/infra ; USER=bc250-llm ; COMMAND=/usr/sbin/env XDG_RUNTIME_DIR=/run/user/1002 systemctl --user cat llama-swap.service
+[ 3585.635867] a8a159b53783 sudo[22683]:    infra : PWD=/var/home/infra ; USER=bc250-llm ; COMMAND=/usr/sbin/env XDG_RUNTIME_DIR=/run/user/1002 systemctl --user show llama-swap.service -p ActiveEnterTimestamp -p ExecMainStartTimestamp -p FragmentPath -p WorkingDirectory -p Environment
+[ 3619.896170] a8a159b53783 sudo[22905]:    infra : PWD=/var/home/infra ; USER=bc250-llm ; COMMAND=/usr/sbin/env XDG_RUNTIME_DIR=/run/user/1002 systemctl --user show llama-swap.service -p EnvironmentFiles -p LogsDirectory -p StandardOutput -p StandardError -p ExecStart
+---BOOT-4-LLAMASWAP---
+[   15.090171] bazzite llama-swap[2326]: [INFO] using rocm-smi for GPU monitoring
+[   15.104090] bazzite llama-swap[2326]: [INFO] llama-swap is reachable by all hosts on the network, use -listen localhost:8080 to restrict to loopback only
+[   15.104252] bazzite llama-swap[2326]: [INFO] llama-swap listening on http://:8080
+[   31.978823] a8a159b53783 llama-swap[2326]: [INFO] <NVIDIA-Nemotron-3.5-Bolt-E4B-UD-Q4_K_XL> Health check passed on http://127.0.0.1:18115/health
+[  157.200395] a8a159b53783 llama-swap[2326]: [INFO] received signal terminated, shutting down
+[  157.202063] a8a159b53783 llama-swap[2326]: [WARN] non-200 response, recording partial metrics: status=503, path=/v1/chat/completions
+[  157.293403] a8a159b53783 llama-swap[2326]: [INFO] shutdown complete
+---ALLBOOTS_LLAMA_MODEL_LOGS---
+[22710.387416] a8a159b53783 llama-swap[84310]: [INFO] shutdown complete
+[   15.117744] bazzite llama-swap[2250]: [INFO] using rocm-smi for GPU monitoring
+[   15.131176] bazzite llama-swap[2250]: [INFO] llama-swap is reachable by all hosts on the network, use -listen localhost:8080 to restrict to loopback only
+[   15.131176] bazzite llama-swap[2250]: [INFO] llama-swap listening on http://:8080
+[   30.094272] a8a159b53783 llama-swap[2250]: [INFO] <NVIDIA-Nemotron-3.5-Bolt-E4B-UD-Q4_K_XL> Health check passed on http://127.0.0.1:18115/health
+[ 1239.179288] a8a159b53783 llama-swap[2250]: [INFO] received signal terminated, shutting down
+[ 1239.186123] a8a159b53783 llama-swap[2250]: [WARN] non-200 response, recording partial metrics: status=503, path=/v1/chat/completions
+[ 1239.278707] a8a159b53783 llama-swap[2250]: [INFO] shutdown complete
+[   15.295978] bazzite llama-swap[2385]: [INFO] using rocm-smi for GPU monitoring
+[   15.310409] bazzite llama-swap[2385]: [INFO] llama-swap is reachable by all hosts on the network, use -listen localhost:8080 to restrict to loopback only
+[   15.310409] bazzite llama-swap[2385]: [INFO] llama-swap listening on http://:8080
+[   32.980884] a8a159b53783 llama-swap[2385]: [INFO] <NVIDIA-Nemotron-3.5-Bolt-E4B-UD-Q4_K_XL> Health check passed on http://127.0.0.1:18115/health
+[   61.827202] a8a159b53783 llama-swap[2385]: [INFO] received signal terminated, shutting down
+[   61.828574] a8a159b53783 llama-swap[2385]: [WARN] non-200 response, recording partial metrics: status=503, path=/v1/chat/completions
+[   61.926263] a8a159b53783 llama-swap[2385]: [INFO] shutdown complete
+[   14.984528] bazzite llama-swap[2277]: [INFO] using rocm-smi for GPU monitoring
+[   14.998900] bazzite llama-swap[2277]: [INFO] llama-swap is reachable by all hosts on the network, use -listen localhost:8080 to restrict to loopback only
+[   14.998900] bazzite llama-swap[2277]: [INFO] llama-swap listening on http://:8080
+[   31.003309] a8a159b53783 llama-swap[2277]: [INFO] <NVIDIA-Nemotron-3.5-Bolt-E4B-UD-Q4_K_XL> Health check passed on http://127.0.0.1:18115/health
+[  112.650413] a8a159b53783 llama-swap[2277]: [INFO] received signal terminated, shutting down
+[  112.651956] a8a159b53783 llama-swap[2277]: [WARN] non-200 response, recording partial metrics: status=503, path=/v1/chat/completions
+[  112.748813] a8a159b53783 llama-swap[2277]: [INFO] shutdown complete
+[   15.090171] bazzite llama-swap[2326]: [INFO] using rocm-smi for GPU monitoring
+[   15.104090] bazzite llama-swap[2326]: [INFO] llama-swap is reachable by all hosts on the network, use -listen localhost:8080 to restrict to loopback only
+[   15.104252] bazzite llama-swap[2326]: [INFO] llama-swap listening on http://:8080
+[   31.978823] a8a159b53783 llama-swap[2326]: [INFO] <NVIDIA-Nemotron-3.5-Bolt-E4B-UD-Q4_K_XL> Health check passed on http://127.0.0.1:18115/health
+[  157.200395] a8a159b53783 llama-swap[2326]: [INFO] received signal terminated, shutting down
+[  157.202063] a8a159b53783 llama-swap[2326]: [WARN] non-200 response, recording partial metrics: status=503, path=/v1/chat/completions
+[  157.293403] a8a159b53783 llama-swap[2326]: [INFO] shutdown complete
+[   15.142688] bazzite llama-swap[2242]: [INFO] using rocm-smi for GPU monitoring
+[   15.156434] bazzite llama-swap[2242]: [INFO] llama-swap is reachable by all hosts on the network, use -listen localhost:8080 to restrict to loopback only
+[   15.156434] bazzite llama-swap[2242]: [INFO] llama-swap listening on http://:8080
+[   32.498552] a8a159b53783 llama-swap[2242]: [INFO] <NVIDIA-Nemotron-3.5-Bolt-E4B-UD-Q4_K_XL> Health check passed on http://127.0.0.1:18115/health
+[  105.517330] a8a159b53783 llama-swap[2242]: [INFO] received signal terminated, shutting down
+[  105.518908] a8a159b53783 llama-swap[2242]: [WARN] non-200 response, recording partial metrics: status=503, path=/v1/chat/completions
+[  105.613962] a8a159b53783 llama-swap[2242]: [INFO] shutdown complete
+[   15.142749] bazzite llama-swap[2328]: [INFO] using rocm-smi for GPU monitoring
+[   15.158242] bazzite llama-swap[2328]: [INFO] llama-swap is reachable by all hosts on the network, use -listen localhost:8080 to restrict to loopback only
+[   15.158242] bazzite llama-swap[2328]: [INFO] llama-swap listening on http://:8080
+[   30.142392] a8a159b53783 llama-swap[2328]: [INFO] <NVIDIA-Nemotron-3.5-Bolt-E4B-UD-Q4_K_XL> Health check passed on http://127.0.0.1:18115/health
+---RTC_BOOT-1---
+Dec 27 09:35:22 bazzite kernel: clocksource: refined-jiffies: mask: 0xffffffff max_cycles: 0xffffffff, max_idle_ns: 1910969940391419 ns
+Dec 27 09:35:22 bazzite kernel: clocksource: jiffies: mask: 0xffffffff max_cycles: 0xffffffff, max_idle_ns: 1911260446275000 ns
+Dec 27 09:35:22 bazzite kernel: clocksource: hpet: mask: 0xffffffff max_cycles: 0xffffffff, max_idle_ns: 133484873504 ns
+Dec 27 09:35:22 bazzite kernel: clocksource: tsc-early: mask: 0xffffffffffffffff max_cycles: 0x2e09fc7241e, max_idle_ns: 440795220813 ns
+Dec 27 09:35:22 bazzite kernel: clocksource: Switched to clocksource tsc-early
+Dec 27 09:35:22 bazzite kernel: clocksource: acpi_pm: mask: 0xffffff max_cycles: 0xffffff, max_idle_ns: 2085701024 ns
+Dec 27 09:35:22 bazzite kernel: rtc_cmos PNP0B00:00: RTC can wake from S4
+Dec 27 09:35:22 bazzite kernel: rtc_cmos PNP0B00:00: registered as rtc0
+---RTC_BOOT-11---
+Oct 16 20:00:00 bazzite kernel: rtc_cmos PNP0B00:00: RTC can wake from S4
+Oct 16 20:00:00 bazzite kernel: rtc_cmos PNP0B00:00: registered as rtc0
+Oct 16 20:00:00 bazzite kernel: rtc_cmos PNP0B00:00: setting system clock to 2021-01-01T00:00:22 UTC (1609459222)
+Oct 16 20:00:00 bazzite kernel: rtc_cmos PNP0B00:00: alarms up to one month, y3k, 114 bytes nvram
+---RTC_BOOT-7---
+Dec 27 09:09:57 bazzite kernel: rtc_cmos PNP0B00:00: RTC can wake from S4
+Dec 27 09:09:57 bazzite kernel: rtc_cmos PNP0B00:00: registered as rtc0
+Dec 27 09:09:57 bazzite kernel: rtc_cmos PNP0B00:00: setting system clock to 2026-12-27T14:09:56 UTC (1798380596)
+Dec 27 09:09:57 bazzite kernel: rtc_cmos PNP0B00:00: alarms up to one month, y3k, 114 bytes nvram
+---DETECTED_VRAM---
+boot -11: Detected VRAM RAM=8192M
+boot -10: Detected VRAM RAM=512M
+boot -9: Detected VRAM RAM=8192M
+boot -8: Detected VRAM RAM=512M
+boot -7: Detected VRAM RAM=8192M
+boot -6: Detected VRAM RAM=512M
+boot -5: Detected VRAM RAM=8192M
+boot -4: Detected VRAM RAM=512M
+boot -3: Detected VRAM RAM=8192M
+boot -2: Detected VRAM RAM=512M
+boot -1: Detected VRAM RAM=8192M
+boot 0: Detected VRAM RAM=512M
+bash: line 25: $'\r': command not found

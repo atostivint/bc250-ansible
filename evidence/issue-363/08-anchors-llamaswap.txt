@@ -1,0 +1,168 @@
+---ANCHORS---
+== boot -1 head
+2026-12-27T09:35:22.206441-05:00 bazzite kernel: Linux version 7.2.15-ogc1.1.fc45.x86_64 (root@729762b5b776) (gcc (GCC) 16.2.1 20261029 (Red Hat 16.2.1-3), GNU ld version 2.47.20260726) #1 SMP PREEMPT_DYNAMIC Mon Nov  2 08:33:37 UTC 2026
+== boot -1 tail
+2026-12-27T09:35:32.602402-05:00 bazzite systemd-journald[736]: Journal stopped
+== boot -2 head
+2026-12-27T09:27:41.216330-05:00 bazzite kernel: Linux version 7.2.15-ogc1.1.fc45.x86_64 (root@729762b5b776) (gcc (GCC) 16.2.1 20261029 (Red Hat 16.2.1-3), GNU ld version 2.47.20260726) #1 SMP PREEMPT_DYNAMIC Mon Nov  2 08:33:37 UTC 2026
+== boot -2 tail
+2026-12-27T09:34:01.542212-05:00 a8a159b53783 bc250-fancurve.py[2635]: fan: temp=60.8C duty=130 (51%) fan=1196rpm
+== boot -5 head
+2026-12-27T09:18:13.217947-05:00 bazzite kernel: Linux version 7.2.15-ogc1.1.fc45.x86_64 (root@729762b5b776) (gcc (GCC) 16.2.1 20261029 (Red Hat 16.2.1-3), GNU ld version 2.47.20260726) #1 SMP PREEMPT_DYNAMIC Mon Nov  2 08:33:37 UTC 2026
+== boot -5 tail
+2026-12-27T09:18:22.857205-05:00 bazzite systemd-journald[735]: Journal stopped
+== boot 0 head
+2026-12-27T09:35:50.201644-05:00 bazzite kernel: Linux version 7.2.15-ogc1.1.fc45.x86_64 (root@729762b5b776) (gcc (GCC) 16.2.1 20261029 (Red Hat 16.2.1-3), GNU ld version 2.47.20260726) #1 SMP PREEMPT_DYNAMIC Mon Nov  2 08:33:37 UTC 2026
+== boot 0 tail
+2026-12-27T10:35:31.659609-05:00 a8a159b53783 systemd[22514]: Started gvfs-daemon.service - Virtual filesystem service.
+---BOOT0_BOOT_ID---
+789e3b01-6cf5-4d81-9f4c-3da36b182eac
+1798385731
+---BOOT0_ANALYZE_JSON---
+Startup finished in 50.233s (firmware) + 4.248s (loader) + 1.386s (kernel) + 7.119s (initrd) + 13.100s (userspace) = 1min 16.088s 
+multi-user.target reached after 13.098s in userspace.
+NAME                                                                                                                                              ACTIVATED ACTIVATING    TIME   DEACTIVATED DEACTIVATING
+init.scope                                                                                                                                        1.580s    1.580s        0      21.606s     21.606s
+system.slice                                                                                                                                      1.580s    1.580s        0      21.606s     21.606s
+-.slice                                                                                                                                           1.580s    1.580s        0      21.606s     21.606s
+initrd-usr-fs.target                                                                                                                              1.588s    1.588s        0      7.329s      7.329s
+systemd-journald-dev-log.socket                                                                                                                   1.589s    1.589s        62us   21.606s     21.606s
+systemd-journald.socket                                                                                                                           1.589s    1.589s        46us   21.606s     21.606s
+systemd-udevd-kernel.socket                                                                                                                       1.589s    1.589s        15us   21.606s     21.606s
+dracut-cmdline.service                                                                                                                            1.753s    1.665s        87ms   8.345s      8.345s
+dracut-pre-udev.service                                                                                                                           1.816s    1.754s        61ms   8.345s      8.345s
+dracut-pre-trigger.service                                                                                                                        1.921s    1.874s        47ms   7.333s      7.333s
+sys-module-fuse.device                                                                                                                            10.098s   1.874s        8.223s 21.606s     21.606s
+sys-module-configfs.device                                                                                                                        10.090s   2.140s        7.949s 21.606s     21.606s
+system-modprobe.slice                                                                                                                             2.141s    2.141s        0      21.606s     21.606s
+dev-ttyS1.device                                                                                                                                  10.181s   2.154s        8.026s 21.606s     21.606s
+sys-devices-platform-serial8250-serial8250:0-serial8250:0.1-tty-ttyS1.device                                                                      10.181s   2.154s        8.026s 21.606s     21.606s
+dev-ttyS0.device                                                                                                                                  10.216s   2.158s        8.057s 21.606s     21.606s
+sys-devices-pnp0-00:02-00:02:0-00:02:0.0-tty-ttyS0.device                                                                                         10.216s   2.158s        8.057s 21.606s     21.606s
+sys-devices-platform-serial8250-serial8250:0-serial8250:0.2-tty-ttyS2.device                                                                      10.193s   2.160s        8.033s 21.606s     21.606s
+dev-ttyS2.device                                                                                                                                  10.193s   2.160s        8.033s 21.606s     21.606s
+dev-disk-by\x2dpath-pci\x2d0000:03:00.0\x2dnvme\x2d1.device                                                                                       10.215s   2.163s        8.052s 21.606s     21.606s
+dev-nvme0n1.device                                                                                                                                10.215s   2.163s        8.052s 21.606s     21.606s
+sys-devices-pci0000:00-0000:00:15.0-0000:03:00.0-nvme-nvme0-nvme0n1.device                                                                        10.215s   2.163s        8.052s 21.606s     21.606s
+dev-disk-by\x2ddiskseq-1.device                                                                                                                   10.215s   2.163s        8.052s 21.606s     21.606s
+dev-disk-by\x2did-nvme\x2dnvme.1e4b\x2d3236303430323933363135303030303939\x2d46616e7869616e67205336393051203530304742\x2d00000001.device          10.215s   2.163s        8.052s 21.606s     21.606s
+---PLOT_FETCH_SIZE---
+-rw-r--r--. 1 infra infra 285653 Dec 27 10:35 /tmp/sdplot-boot0.svg
+---CHRONY---
+active
+inactive
+Reference ID    : 5240ABD8 (82-64-171-216.subs.proxad.net)
+Stratum         : 2
+Ref time (UTC)  : Sun Dec 27 15:33:20 2026
+System time     : 0.000323163 seconds slow of NTP time
+Last offset     : -0.000354581 seconds
+RMS offset      : 0.000178019 seconds
+Frequency       : 3.829 ppm fast
+Residual freq   : -0.012 ppm
+Skew            : 0.268 ppm
+Root delay      : 0.016630229 seconds
+Root dispersion : 0.000347175 seconds
+Update interval : 521.4 seconds
+[    1.669515] bazzite kernel: rtc_cmos PNP0B00:00: setting system clock to 2026-12-27T14:35:49 UTC (1798382149)
+[   13.508397] bazzite dbus-broker-launch[1733]: Looking up NSS user entry for 'systemd-timesync'...
+[   13.508452] bazzite dbus-broker-launch[1733]: NSS returned NAME 'systemd-timesync' and UID '993'
+[   13.564223] bazzite systemd[1]: Starting chronyd.service - NTP client/server...
+[   13.650046] bazzite chronyd[1744]: chronyd version 4.9 starting (+CMDMON +REFCLOCK +RTC +PRIVDROP +SCFILTER +SIGND +NTS +SECHASH +IPV6 +DEBUG)
+[   13.652625] bazzite chronyd[1744]: Using leap second list /usr/share/zoneinfo/leap-seconds.list
+[   13.652730] bazzite chronyd[1744]: Frequency 3.877 +/- 0.405 ppm read from /var/lib/chrony/drift
+[   13.652967] bazzite chronyd[1744]: Loaded seccomp filter (level 2)
+[   13.655944] bazzite systemd[1]: Started chronyd.service - NTP client/server.
+[   13.654987] bazzite audit[1]: SERVICE_START pid=1 uid=0 auid=4294967295 ses=4294967295 subj=system_u:system_r:init_t:s0 msg='unit=chronyd comm="systemd" exe="/usr/lib/systemd/systemd" hostname=? addr=? terminal=? res=success'
+---USER_LLAMASWAP_UNIT---
+# /home/bc250-llm/.config/systemd/user/llama-swap.service -> /var/home/bc250-llm/.config/systemd/user/llama-swap.service
+[Unit]
+Description=llama-swap - BC-250 chat + audio router
+Documentation=https://llama-swap.ai/
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# Unit├® UTILISATEUR, comme llama-server : une unit├® syst├¿me tournerait en
+# init_t et ne pourrait pas joindre les ports ├®ph├®m├¿res des moteurs enfants.
+# Le m├¬me fichier que llama-server : les moteurs enfants lanc├®s par le routeur
+# h├®ritent de `LD_LIBRARY_PATH` (les .so ├á c├┤t├® du binaire) et de
+# `GGML_VK_VISIBLE_DEVICES=0`. Sans lui, un enfant peut tomber sur llvmpipe et
+# servir des tok/s catastrophiques sans la moindre erreur.
+EnvironmentFile=/etc/bc250/llama-server.env
+ExecStart=/opt/bc250-audio/llama-swap -config /var/lib/bc250/audio/llama-swap.yaml
+Restart=always
+RestartSec=5
+# 2026-12-20 : un OOM sur un moteur enfant ne doit pas abattre le cgroup de
+# l'unit├® (d├®faut `OOMPolicy=stop`) ni laisser le routeur ├®teint en attendant
+# un red├®marrage manuel. `always` couvre aussi la sortie propre.
+OOMPolicy=continue
+TimeoutStopSec=60
+LimitNOFILE=65535
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=default.target
+
+# /usr/lib/systemd/user/service.d/10-timeout-abort.conf
+# This file is part of the systemd package.
+# See https://fedoraproject.org/wiki/Changes/Shorter_Shutdown_Timer.
+#
+# To facilitate debugging when a service fails to stop cleanly,
+# TimeoutStopFailureMode=abort is set to "crash" services that fail to stop in
+# the time allotted. This will cause the service to be terminated with SIGABRT
+# and a coredump to be generated.
+#
+FragmentPath=/home/bc250-llm/.config/systemd/user/llama-swap.service
+ActiveEnterTimestamp=Sun 2026-12-27 09:36:03 EST
+ExecMainStartTimestamp=Sun 2026-12-27 09:36:03 EST
+Environment=
+WorkingDirectory=!/home/bc250-llm
+---USER_UNITS_ENABLED---
+ls: cannot access '/home/bc250-llm/.config/systemd/user/': Permission denied
+total 8
+drwxr-xr-x. 1 root      root       236 Dec 27 09:35 .
+drwxr-xr-x. 1 root      root       990 Oct 30 12:00 ..
+drwxr-xr-x. 1 bc250-llm bc250-llm 1372 Dec 26 10:20 audio
+drwxr-xr-x. 1 root      root      1108 Dec 26 10:19 downloads
+drwxr-xr-x. 1 root      root        24 Oct 29 04:42 llama.cpp
+drwxr-xr-x. 1 root      root      3736 Dec 21 06:21 models
+drwxr-x---. 1 bc250-llm bc250-llm    0 Dec 26 10:05 slot-cache
+drwxr-xr-x. 1 root      root        66 Dec  7 08:05 tools
+-rw-r--r--. 1 root      root        33 Oct 16 20:00 uma-converge.attempts.dup-20261211
+-rw-r--r--. 1 root      root        33 Oct 16 20:00 uma-converge.attempts.dup-20261220
+drwxr-xr-x. 1 root      root        38 Oct 29 04:51 vendor
+total 17208892
+drwxr-xr-x. 1 bc250-llm bc250-llm       1372 Dec 26 10:20 .
+drwxr-xr-x. 1 root      root             236 Dec 27 09:35 ..
+-rw-r--r--. 1 bc250-llm bc250-llm 2088399204 Dec  2 18:41 chatterbox-q8_0.gguf
+-rw-r--r--. 1 bc250-llm bc250-llm  574041195 Nov 17 17:22 ggml-large-v3-turbo-q5_0.bin
+-rw-r--r--. 1 bc250-llm bc250-llm  932617696 Nov 17 17:20 kokoro-82m-multilingual-q8_0.gguf
+-rw-r--r--. 1 bc250-llm bc250-llm       1779 Dec 16 09:59 kokoro-server.json
+-rw-r--r--. 1 root      root            1773 Nov 17 17:27 llama-server.service.backup
+-rw-r--r--. 1 bc250-llm bc250-llm      30901 Dec 26 10:20 llama-swap.yaml
+-rw-r--r--. 1 root      root           38703 Dec 16 17:56 llama-swap.yaml.bak-20261216
+-rw-r--r--. 1 bc250-llm bc250-llm      40656 Dec 20 00:00 llama-swap.yaml.bak-20261220-64k
+-rw-r--r--. 1 bc250-llm bc250-llm      40020 Dec 17 03:02 llama-swap.yaml.bak-20261220-pre-muse
+-rw-r--r--. 1 root      root           29005 Dec  5 18:22 llama-swap.yaml.dup-20261205-throughput
+-rw-r-----. 1 bc250-llm bc250-llm      31916 Dec  8 15:31 llama-swap.yaml.dup-20261209-nb43
+-rw-r--r--. 1 root      root           36577 Dec 12 18:50 llama-swap.yaml.dup-20261213
+-rw-r--r--. 1 bc250-llm bc250-llm      37944 Dec 14 17:53 llama-swap.yaml.dup-20261216-loyal
+-rw-r--r--. 1 bc250-llm bc250-llm      38703 Dec 16 09:59 llama-swap.yaml.dup-20261216-ornith-ubatch
+-rw-r--r--. 1 bc250-llm bc250-llm      38703 Dec 16 12:23 llama-swap.yaml.dup-20261216-ubatch-sweep
+-rw-r--r--. 1 bc250-llm bc250-llm      38703 Dec 16 15:49 llama-swap.yaml.dup-20261216-ubatch-tuned
+-rw-r--r--. 1 root      root            1306 Nov 17 17:27 models.ini.backup
+-rw-r--r--. 1 bc250-llm bc250-llm  915735472 Dec  2 18:36 parakeet-tdt-0.6b-v3-q8_0.gguf
+drwxr-xr-x. 1 bc250-llm bc250-llm         12 Dec  2 18:34 pocket-tts
+-rw-r--r--. 1 bc250-llm bc250-llm 2473017600 Dec  2 18:38 qwen3-asr-1.7b-q8_0.gguf
+-rw-r--r--. 1 bc250-llm bc250-llm 2817055200 Dec  2 18:40 qwen3-tts-12hz-1.7b-customvoice-q8_0.gguf
+-rw-r--r--. 1 bc250-llm bc250-llm 4722918208 Dec  2 18:39 voxtral-4b-tts-2603-q8_0.gguf
+-rw-r--r--. 1 bc250-llm bc250-llm 3097667072 Dec  2 18:37 voxtral-mini-4b-realtime-2602-q4_k.gguf
+---JOURNAL_CUR_LLAMASWAP_ALL---
+[   15.142749] bazzite llama-swap[2328]: [INFO] using rocm-smi for GPU monitoring
+[   15.158242] bazzite llama-swap[2328]: [INFO] llama-swap is reachable by all hosts on the network, use -listen localhost:8080 to restrict to loopback only
+[   15.158242] bazzite llama-swap[2328]: [INFO] llama-swap listening on http://:8080
+[   30.142392] a8a159b53783 llama-swap[2328]: [INFO] <NVIDIA-Nemotron-3.5-Bolt-E4B-UD-Q4_K_XL> Health check passed on http://127.0.0.1:18115/health
+---JOURNAL_CHILD---
+bash: line 26: $'\r': command not found

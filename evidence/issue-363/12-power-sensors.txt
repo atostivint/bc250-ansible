@@ -1,0 +1,259 @@
+---DATE---
+2026-12-27T15:38:02Z
+ 10:38:02 up  1:02,  1 user,  load average: 1.12, 0.87, 0.74
+---SENSORS---
+amdgpu-pci-0100
+Adapter: PCI adapter
+vddgfx:      843.00 mV 
+vddnb:         1.11 V  
+edge:         +78.0┬░C  
+PPT:          70.76 W  (avg =  96.89 W)
+
+nvme-pci-0300
+Adapter: PCI adapter
+Composite:    +40.9┬░C  (low  = -273.1┬░C, high = +89.8┬░C)
+                       (crit = +94.8┬░C)
+Sensor 1:     +41.9┬░C  (low  = -273.1┬░C, high = +65261.8┬░C)
+Sensor 2:     +32.9┬░C  (low  = -273.1┬░C, high = +65261.8┬░C)
+
+k10temp-pci-00c3
+Adapter: PCI adapter
+Tctl:         +79.1┬░C  
+
+nct6686-isa-0a20
+Adapter: ISA adapter
++12V:            0.00 V  
++5V:             0.00 V  
++3.3V:           3.42 V  
+CPU Soc:         0.00 V  
+CPU Vcore:       0.00 V  
+CPU 1P8:         0.00 V  
+CPU VDDP:        0.00 V  
+DRAM:            0.00 V  
+Chipset:         0.00 V  
+CPU SA:          0.00 V  
+Voltage #2:      0.00 V  
+AVCC3:           0.00 V  
+AVSB:            3.42 V  
+VBat:            2.03 V  
+CPU Fan:          0 RPM
+Pump Fan:      2097 RPM
+System Fan #1:    0 RPM
+System Fan #2:    0 RPM
+System Fan #3:    0 RPM
+System Fan #4:    0 RPM
+System Fan #5:    0 RPM
+System Fan #6:    0 RPM
+CPU:            +79.0┬░C  
+System:         +54.5┬░C  
+VRM MOS:        +54.0┬░C  
+PCH:             +0.0┬░C  
+CPU Socket:      +0.0┬░C  
+PCIe x1:         +0.0┬░C  
+M2_1:            +0.0┬░C  
+
+---HWMON---
+== /sys/class/hwmon/hwmon0 nvme
+== /sys/class/hwmon/hwmon1 nct6686
+== /sys/class/hwmon/hwmon2 amdgpu
+== /sys/class/hwmon/hwmon3 k10temp
+---AMDGPU_HWMON---
+== nct6686 (/sys/class/hwmon/hwmon1)
+temp1_input=79000
+temp2_input=54500
+in0_input=0
+in1_input=0
+fan1_input=0
+pwm1=227
+== amdgpu (/sys/class/hwmon/hwmon2)
+temp1_input=77000
+in0_input=837
+in1_input=1093
+power1_average=89251000
+power1_input=86847000
+freq1_input=1170000000
+== k10temp (/sys/class/hwmon/hwmon3)
+temp1_input=79125
+---SCLK---
+== /sys/class/drm/card0/device/pp_dpm_sclk
+0: 1000Mhz 
+1: 1170Mhz *
+2: 2000Mhz 
+0: 450Mhz *
+---GOVERNOR_CONF---
+# G├®r├® par Ansible (r├┤le bc250_node) ÔÇö ne pas ├®diter ├á la main sur la carte.
+# us
+[timing.intervals]
+sample = 250
+adjust = 100_000
+
+[gpu-usage]
+fix-metrics = true
+fix-freq = false
+method = "busy-flag"
+temp-read = "drm"
+flush-every = 10
+
+[gpu]
+set-method = "smu"
+
+[dbus]
+enabled = true
+
+[frequency-range]
+min = 1000
+max = 1850
+
+# MHz/ms
+[timing.ramp-rates]
+normal = 1
+burst = 50
+
+# number of samples
+[timing]
+burst-samples = 60
+down-events = 5
+
+# MHz
+[frequency-thresholds]
+adjust = 10
+
+# %
+[load-target]
+upper = 0.65
+lower = 0.5
+
+# ┬░C
+[temperature]
+throttling = 85
+throttling_recovery = 75
+
+[[safe-points]]
+frequency = 500
+voltage = 700
+
+[[safe-points]]
+frequency = 1000
+voltage = 800
+
+[[safe-points]]
+frequency = 1175
+voltage = 850
+
+[[safe-points]]
+frequency = 1500
+voltage = 900
+
+[[safe-points]]
+frequency = 1600
+voltage = 910
+
+[[safe-points]]
+frequency = 1700
+voltage = 920
+
+[[safe-points]]
+frequency = 1850
+voltage = 930
+
+[[safe-points]]
+frequency = 2000
+voltage = 960
+ÔùÅ cyan-skillfish-governor-smu.service - Cyan Skillfish GPU Governor
+     Loaded: loaded (/usr/lib/systemd/system/cyan-skillfish-governor-smu.service; enabled; preset: disabled)
+    Drop-In: /usr/lib/systemd/system/service.d
+             ÔööÔöÇ10-timeout-abort.conf
+     Active: active (running) since Sun 2026-12-27 09:36:02 EST; 1h 2min ago
+ Invocation: 63222c69794141fa984911806649d3cb
+   Main PID: 1745 (cyan-skillfish-)
+      Tasks: 6 (limit: 17922)
+     Memory: 4.8M (peak: 5.2M)
+        CPU: 22.948s
+     CGroup: /system.slice/cyan-skillfish-governor-smu.service
+             ÔööÔöÇ1745 /usr/bin/cyan-skillfish-governor-smu /etc/cyan-skillfish-governor-smu/config.toml
+---DBUS_GOV---
+:1.5                                             1745 cyan-skillfish- root            :1.5          cyan-skillfish-governor-smu.service -       -
+com.cyanskillfish.Governor                       1745 cyan-skillfish- root            :1.5          cyan-skillfish-governor-smu.service -       -
+Service com.cyanskillfish.Governor:
+  ÔööÔöÇ /com/cyanskillfish
+    ÔööÔöÇ /com/cyanskillfish/Governor
+      ÔööÔöÇ /com/cyanskillfish/Governor/Range
+        Ôö£ÔöÇ /com/cyanskillfish/Governor/Range/Allowed
+        Ôö£ÔöÇ /com/cyanskillfish/Governor/Range/Current
+        ÔööÔöÇ /com/cyanskillfish/Governor/Range/Initial
+        Ôö£ÔöÇ /org/freedesktop/systemd1/unit/cyan_2dskillfish_2dgovernor_2dsmu_2eservice
+---THERMAL_STATE---
+temp_c=77 throttled=0 cap_mhz=1850 updated=2026-12-27T10:38:04-05:00
+---NIC_POWER---
+/sys/bus/pci/devices/0000:04:00.0/power/wakeup=disabled
+/sys/bus/pci/devices/0000:04:00.0/power/control=on
+/sys/bus/pci/devices/0000:04:00.0/power/runtime_status=active
+/sys/bus/pci/devices/0000:00:15.1/power/wakeup=enabled
+/sys/class/net/enp4s0/device/power/wakeup=disabled
+/sys/class/net/enp4s0/device/wakeup=cat: /sys/class/net/enp4s0/device/wakeup: No such file or directory
+/sys/class/net/enp4s0/device/wol=cat: /sys/class/net/enp4s0/device/wol: No such file or directory
+Offset		Values
+---R8169_INFO---
+driver: r8169
+version: 7.2.15-ogc1.1.fc45.x86_64
+firmware-version: rtl8168h-2_0.0.2 02/26/15
+expansion-rom-version: 
+bus-info: 0000:04:00.0
+supports-statistics: yes
+supports-test: no
+supports-eeprom-access: no
+EEE settings for enp4s0:
+	EEE status: not supported
+---DMESG_NIC_PM---
+Dec 27 09:35:50 bazzite kernel: ACPI: PM-Timer IO Port: 0x408
+Dec 27 09:35:50 bazzite kernel: PM: hibernation: Registered nosave memory: [mem 0x00000000-0x00000fff]
+Dec 27 09:35:50 bazzite kernel: PM: hibernation: Registered nosave memory: [mem 0x000a0000-0x000fffff]
+Dec 27 09:35:50 bazzite kernel: PM: hibernation: Registered nosave memory: [mem 0x04000000-0x04000fff]
+Dec 27 09:35:50 bazzite kernel: PM: hibernation: Registered nosave memory: [mem 0x09e02000-0x09ffffff]
+Dec 27 09:35:50 bazzite kernel: PM: hibernation: Registered nosave memory: [mem 0x7cd00000-0x7cd00fff]
+Dec 27 09:35:50 bazzite kernel: PM: hibernation: Registered nosave memory: [mem 0x7dcd2000-0x7e23ffff]
+Dec 27 09:35:50 bazzite kernel: PM: hibernation: Registered nosave memory: [mem 0x7f000000-0xffffffff]
+Dec 27 09:35:50 bazzite kernel: ACPI: PM: Registering ACPI NVS region [mem 0x04000000-0x04000fff] (4096 bytes)
+Dec 27 09:35:50 bazzite kernel: ACPI: PM: Registering ACPI NVS region [mem 0x7ddf8000-0x7dee9fff] (991232 bytes)
+Dec 27 09:35:50 bazzite kernel: PM: RTC time: 14:35:48, date: 2026-12-27
+Dec 27 09:35:50 bazzite kernel: ACPI: PM: (supports S0 S4 S5)
+Dec 27 09:35:50 bazzite kernel: clocksource: acpi_pm: mask: 0xffffff max_cycles: 0xffffff, max_idle_ns: 2085701024 ns
+Dec 27 09:35:50 bazzite kernel: PM:   Magic number: 6:581:587
+Dec 27 09:35:50 bazzite kernel: PM: genpd: Disabling unused power domains
+---PLUG_LOCAL---
+which: no bc250-plug in (/var/home/infra/.local/bin:/var/home/infra/bin:/usr/local/bin:/usr/bin:/home/linuxbrew/.linuxbrew/bin:/home/linuxbrew/.linuxbrew/sbin)
+---CACHE_MTIME_AFTER_BOOT---
+0
+1
+---JOURNAL_LOAD_TIMES---
+2026-12-27T00:30:12.986337-05:00 a8a159b53783 llama-swap[67611]: [INFO] llama-swap listening on http://:8080
+2026-12-27T00:30:57.588082-05:00 a8a159b53783 llama-swap[67611]: [INFO] <NVIDIA-Nemotron-3.5-Bolt-E4B-UD-Q4_K_XL> Health check passed on http://127.0.0.1:18115/health
+2026-12-27T00:51:35.256099-05:00 a8a159b53783 llama-swap[71564]: [INFO] llama-swap listening on http://:8080
+2026-12-27T00:52:01.360385-05:00 a8a159b53783 llama-swap[71564]: [INFO] <NVIDIA-Nemotron-3.5-Bolt-E4B-UD-Q4_K_XL> Health check passed on http://127.0.0.1:18115/health
+2026-12-27T00:57:02.042857-05:00 a8a159b53783 llama-swap[74545]: [INFO] llama-swap listening on http://:8080
+2026-12-27T00:57:15.328787-05:00 a8a159b53783 llama-swap[74545]: [INFO] <LFM3-Audio-2B-Q4_K_M> Health check passed on http://127.0.0.1:18106/health
+2026-12-27T00:57:21.253119-05:00 a8a159b53783 llama-swap[74545]: [INFO] <tts-fr> Health check passed on http://127.0.0.1:18081/health
+2026-12-27T00:58:03.576373-05:00 a8a159b53783 llama-swap[74545]: [INFO] <NVIDIA-Nemotron-3.5-Bolt-E4B-UD-Q4_K_XL> Health check passed on http://127.0.0.1:18115/health
+2026-12-27T01:40:17.394438-05:00 a8a159b53783 llama-swap[74545]: [INFO] <Qwen3.6-35B-A3B-UD-IQ2_XXS> Health check passed on http://127.0.0.1:18123/health
+2026-12-27T01:40:53.709563-05:00 a8a159b53783 llama-swap[74545]: [INFO] <NVIDIA-Nemotron-3.5-Bolt-E4B-UD-Q4_K_XL> Health check passed on http://127.0.0.1:18115/health
+2026-12-27T01:49:36.588930-05:00 a8a159b53783 llama-swap[84310]: [INFO] llama-swap listening on http://:8080
+2026-12-27T01:49:45.663169-05:00 a8a159b53783 llama-swap[84310]: [INFO] <NVIDIA-Nemotron-3.5-Bolt-E4B-UD-Q4_K_XL> Health check passed on http://127.0.0.1:18115/health
+-- Boot 5b7058c6faec4654b729cc17d9cc5747 --
+2026-10-16T20:00:13.743162-04:00 bazzite llama-swap[2250]: [INFO] llama-swap listening on http://:8080
+2026-12-27T08:36:26.188849-05:00 a8a159b53783 llama-swap[2250]: [INFO] <NVIDIA-Nemotron-3.5-Bolt-E4B-UD-Q4_K_XL> Health check passed on http://127.0.0.1:18115/health
+-- Boot 2a4711766c794afb8e72685be6c6ed2a --
+2026-12-27T09:03:13.895130-05:00 bazzite llama-swap[2385]: [INFO] llama-swap listening on http://:8080
+2026-12-27T09:03:31.565606-05:00 a8a159b53783 llama-swap[2385]: [INFO] <NVIDIA-Nemotron-3.5-Bolt-E4B-UD-Q4_K_XL> Health check passed on http://127.0.0.1:18115/health
+-- Boot 337ce12fcf5f46119d417d7c4f793ef9 --
+2026-12-27T09:10:38.584002-05:00 bazzite llama-swap[2277]: [INFO] llama-swap listening on http://:8080
+2026-12-27T09:10:54.588411-05:00 a8a159b53783 llama-swap[2277]: [INFO] <NVIDIA-Nemotron-3.5-Bolt-E4B-UD-Q4_K_XL> Health check passed on http://127.0.0.1:18115/health
+-- Boot 20b8265988b64d419cb24780f0c5c010 --
+2026-12-27T09:18:54.689345-05:00 bazzite llama-swap[2326]: [INFO] llama-swap listening on http://:8080
+2026-12-27T09:19:11.563916-05:00 a8a159b53783 llama-swap[2326]: [INFO] <NVIDIA-Nemotron-3.5-Bolt-E4B-UD-Q4_K_XL> Health check passed on http://127.0.0.1:18115/health
+-- Boot 26c37efe224446c58c735431be39f27c --
+2026-12-27T09:27:54.741033-05:00 bazzite llama-swap[2242]: [INFO] llama-swap listening on http://:8080
+2026-12-27T09:28:12.083151-05:00 a8a159b53783 llama-swap[2242]: [INFO] <NVIDIA-Nemotron-3.5-Bolt-E4B-UD-Q4_K_XL> Health check passed on http://127.0.0.1:18115/health
+-- Boot 789e3b016cf54d819f4c3da36b182eac --
+2026-12-27T09:36:03.742254-05:00 bazzite llama-swap[2328]: [INFO] llama-swap listening on http://:8080
+2026-12-27T09:36:18.726405-05:00 a8a159b53783 llama-swap[2328]: [INFO] <NVIDIA-Nemotron-3.5-Bolt-E4B-UD-Q4_K_XL> Health check passed on http://127.0.0.1:18115/health
+bash: line 35: $'\r': command not found
