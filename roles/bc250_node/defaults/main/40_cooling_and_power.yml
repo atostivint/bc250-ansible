@@ -55,6 +55,14 @@ bc250_governor_throttle_c: 85
 bc250_governor_recovery_c: 75
 bc250_governor_load_upper: 0.65
 bc250_governor_load_lower: 0.50
+# Débit de montée du gouverneur (MHz/ms) et fenêtre de burst (échantillons).
+# Défauts = valeurs déployées depuis le 05/12/2026 (1 / 50 MHz/ms, 60) :
+# aucune mesure ne justifie de les changer aujourd'hui (#359). Exposés pour
+# tester sur la carte, sans éditer le template, un burst plus doux (ex. 20)
+# dans un protocole borné (docs/bc250/issue-359-hardware-stability.md §6).
+bc250_governor_ramp_normal: 1
+bc250_governor_ramp_burst: 50
+bc250_governor_burst_samples: 60
 bc250_governor_safe_points:
   - { frequency: 500, voltage: 700 }
   - { frequency: 1000, voltage: 800 }

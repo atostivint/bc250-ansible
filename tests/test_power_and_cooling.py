@@ -344,6 +344,48 @@ class DocumentationDuGouverneur(unittest.TestCase):
         self.assertNotIn("2000 MHz @ 960 mV", self.readme)
 
 
+class ParametresDeRampeDuGouverneur(unittest.TestCase):
+    """#359 : le débit de montée du gouverneur est paramétrable sans changer
+    le défaut déployé.
+
+    Les resets matériels du 26–27/12/2026 sont survenus notamment ~20–30 s
+    après le démarrage d'un llama-bench (montée en charge brutale). Le rôle
+    expose donc le burst et la fenêtre de burst pour permettre un essai borné
+    (ex. burst=20) sans toucher au template ; les valeurs par défaut restent
+    exactement celles déployées (1 / 50 MHz/ms, 60 échantillons) tant
+    qu'aucune mesure carte ne justifie un changement.
+    """
+
+    def setUp(self) -> None:
+        self.defauts = _lire_defauts()
+        self.gouverneur = _lire(
+            ROLE / "templates/cyan-skillfish-governor-smu.toml.j2"
+        )
+
+    def test_defauts_identiques_aux_valeurs_deployees(self):
+        for reglage in (
+            "bc250_governor_ramp_normal: 1",
+            "bc250_governor_ramp_burst: 50",
+            "bc250_governor_burst_samples: 60",
+        ):
+            self.assertRegex(self.defauts, rf"(?m)^{re.escape(reglage)}$")
+
+    def test_le_template_utilise_les_variables(self):
+        self.assertIn(
+            "normal = {{ bc250_governor_ramp_normal }}", self.gouverneur
+        )
+        self.assertIn(
+            "burst = {{ bc250_governor_ramp_burst }}", self.gouverneur
+        )
+        self.assertIn(
+            "burst-samples = {{ bc250_governor_burst_samples }}", self.gouverneur
+        )
+        # Aucune valeur de rampe ne doit rester figée dans le template : sinon
+        # une variable de groupe ne serait jamais prise en compte.
+        for litteral in ("normal = 1", "burst = 50", "burst-samples = 60"):
+            self.assertNotIn(litteral, self.gouverneur)
+
+
 class SurveillanceDesMoteursAvantExtinction(unittest.TestCase):
     """`bc250-busy` autorise l'extinction : il doit voir TOUS les moteurs.
 
