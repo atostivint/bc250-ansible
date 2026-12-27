@@ -118,6 +118,9 @@ bc250_sensenova_drafter_sha256: "18f05878ae8790b0d28015be1a744f0c8207050d026917d
 # 32k mesurés le 28/11 avec le drafter, ubatch 128 et ctx-checkpoints 0 :
 # `Paris`, 30,9 tok/s, 3,9 Gio disponibles. Les 24k du README Mac sont dépassés.
 bc250_sensenova_ctx: 32768
+# Ticket #370 : `--cache-ram` du fork SenseNova est
+# `bc250_sensenova_cache_ram | default(bc250_swap_cache_ram)` (0 par défaut,
+# aucun gain mesuré sur #370) ; surcharge optionnelle ici si un jour prouvé.
 
 # ── Runtime Olala (routeur llama-swap) ───────────────────────────────────────
 # Arch `olala` (Mamba3-MIMO + MoE) absente de llama.cpp amont : il faut le fork
@@ -138,6 +141,9 @@ bc250_olala_model_sha256: "ed353d2632c406be9ca2022b35e4c13049d6f8f7390b1c1bb61d6
 # 32k : au-delà, le KV et les poids de 5,58 Gio dépassent les 7,5 Gio de RAM
 # visible après le split VRAM de 8 Gio. À revoir seulement après mesure.
 bc250_olala_ctx: 32768
+# Ticket #370 : `--cache-ram` du fork Olala est
+# `bc250_olala_cache_ram | default(bc250_swap_cache_ram)` (0 par défaut) ;
+# surcharge optionnelle ici si un jour prouvé par une mesure.
 # Optimisation du 28/11 a contexte constant : repack active (on retire --no-repack),
 # cache paresseux 3 Gio au lieu de 1 Gio par defaut, KV q4_0 au lieu de q8_0.
 # Mesure a generation fixe de 256 tokens : ~19 tok/s contre ~13 avant, avec

@@ -25,6 +25,19 @@ bc250_clipstral_support_files:
 # des requêtes. Aucun alias d'identifiant : les clients appellent le vrai nom
 # du GGUF et c'est à eux d'être mis à jour.
 bc250_audio_router_enabled: true
+# Groupe `audio` de llama-swap (`swap: {{ bc250_audio_swap | bool | lower }}`) :
+# true = comportement historique, stt-fr / tts-fr / LFM3-Audio se déchargent
+# mutuellement ; false = les membres du groupe peuvent co-résider (stt-fr
+# whisper ~0,7 Gio + tts-fr audiocpp ~2,95 Gio, somme ~3,65 Gio dans les
+# 15,6 Go de GTT UMA 512) tout en restant exclusifs face aux autres groupes.
+# Ticket #370 : le paramétrage est livré, `false` n'a PAS été mesuré sur la
+# carte (campagnes #283/#357 : audiocpp m2 jusqu'à 2,95 Gio de GTT, whisper
+# Vulkan 0,58 Gio séparément ; la carte porte encore whisper CPU b5454 et le
+# couple stt-fr+tts-fr via llama-swap reste à valider). Rester à true par
+# défaut ; candidat false à basculer seulement après mesure (GTT < 4 Gio, pas
+# de rechargement, edge/Tctl dans les seuils) — voir
+# docs/bc250/issue-370-cache-ram-audio-swap.md.
+bc250_audio_swap: true
 bc250_audio_root: "/opt/bc250-audio"
 bc250_audio_data_dir: "/var/lib/bc250/audio"
 bc250_audio_chat_model: "Qwen3.5-4B-Q6_K"

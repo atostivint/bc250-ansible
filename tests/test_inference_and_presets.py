@@ -1418,8 +1418,12 @@ class PresetsSwapOptimises(unittest.TestCase):
         # routeur natif est instrumenté (cf. `bc250_llama_args`) et llama-swap
         # reste une boîte noire pour Grafana.
         boucle = _boucle_swap()
-        self.assertIn("--cache-ram 0 --metrics", boucle)
+        self.assertIn(
+            "--cache-ram {{ m.cache_ram | default(bc250_swap_cache_ram) }} --metrics",
+            boucle,
+        )
         self.assertEqual(boucle.count("--metrics"), 1, "une seule ligne de commande par modèle")
+        self.assertEqual(boucle.count("--cache-ram"), 1, "un seul --cache-ram par modèle")
 
     def test_metrics_sur_les_forks_hors_boucle_et_pas_ailleurs(self):
         # Hors boucle, le drapeau suit le BINAIRE et pas l'emplacement : les
@@ -1429,12 +1433,43 @@ class PresetsSwapOptimises(unittest.TestCase):
         for identifiant, marqueur in FORKS_LLAMA_SERVER.items():
             bloc = _bloc_ecrit_en_dur(identifiant)
             self.assertIn(marqueur, bloc, f"{identifiant} : binaire attendu absent")
-            self.assertIn("--cache-ram 0 --metrics", bloc, f"{identifiant} : --metrics manquant")
+            variable = (
+                "bc250_sensenova_cache_ram"
+                if identifiant.startswith("SenseNova")
+                else "bc250_olala_cache_ram"
+            )
+            self.assertIn(
+                f"--cache-ram {{{{ {variable} | default(bc250_swap_cache_ram) }}}} --metrics",
+                bloc,
+                f"{identifiant} : --cache-ram/--metrics manquant ou en dur",
+            )
             self.assertEqual(bloc.count("--metrics"), 1, f"{identifiant} : drapeau en double")
+            self.assertEqual(bloc.count("--cache-ram"), 1, f"{identifiant} : --cache-ram en double")
         for identifiant, marqueur in SERVEURS_NON_LLAMA_SERVER.items():
             bloc = _bloc_ecrit_en_dur(identifiant)
             self.assertIn(marqueur, bloc, f"{identifiant} : binaire attendu absent")
             self.assertNotIn("--metrics", bloc, f"{identifiant} : pas un llama-server")
+            self.assertNotIn("--cache-ram", bloc, f"{identifiant} : pas un llama-server")
+
+    def test_cache_ram_parametre_par_modele_et_defaut_zero(self):
+        # Ticket #370 : le cache prompt RAM est paramétrable par modèle dans
+        # `bc250_swap_models` (`cache_ram:`) avec un défaut global à 0. Le banc
+        # n'ayant mesuré aucun gain (cache_n=0 partout), aucune entrée du
+        # catalogue ne doit l'activer aujourd'hui.
+        self.assertRegex(self.defauts, r"(?m)^bc250_swap_cache_ram:\s*0\s*$")
+        self.assertNotIn(
+            "--cache-ram 0",
+            self.swap,
+            "gabarit : --cache-ram 0 figé (doit passer par m.cache_ram / bc250_swap_cache_ram)",
+        )
+        boucle = _boucle_swap()
+        self.assertEqual(boucle.count("--cache-ram"), 1)
+        self.assertIn(
+            "--cache-ram {{ m.cache_ram | default(bc250_swap_cache_ram) }} --metrics",
+            boucle,
+        )
+        entrees = self.donnees.split("\nbc250_swap_models:\n", 1)[1]
+        self.assertNotIn("cache_ram:", entrees, "aucune entrée ne doit activer cache_ram sans mesure")
 
     def test_threads_cpu_tenus_par_une_variable(self):
         self.assertRegex(self.defauts, r"bc250_cpu_threads:\s*6\b")

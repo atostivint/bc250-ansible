@@ -120,7 +120,7 @@ class RoutingEtGroupes(unittest.TestCase):
             ],
             "audio": [
                 "        audio:",
-                "          swap: true",
+                "          swap: {{ bc250_audio_swap | bool | lower }}",
                 "          exclusive: true",
                 "          members: [{{ bc250_audio_group_members | join(', ') }}]",
             ],
@@ -217,6 +217,24 @@ class RoutingEtGroupes(unittest.TestCase):
                 "300",
                 msg=f"{ident} doit garder le ttl par defaut (300)",
             )
+
+
+class AudioSwapVariable(unittest.TestCase):
+    """Ticket #370 : `audio.swap` piloté par `bc250_audio_swap` (défaut true)."""
+
+    def setUp(self) -> None:
+        self.swap = _lire(TEMPLATE)
+        self.audio = _lire(DEFAUTS / "30_audio_and_s2s.yml")
+
+    def test_defaut_true_conserve_le_comportement(self):
+        self.assertRegex(self.audio, r"(?m)^bc250_audio_swap:\s*true\s*$")
+
+    def test_groupe_audio_consomme_la_variable_sans_litteral(self):
+        bloc = _bloc_groupe(_section_routing(self.swap), "audio")
+        self.assertIn("          swap: {{ bc250_audio_swap | bool | lower }}", bloc)
+        self.assertNotIn("swap: true", bloc)
+        self.assertNotIn("swap: false", bloc)
+        self.assertIn("          exclusive: true", bloc)
 
 
 if __name__ == "__main__":
