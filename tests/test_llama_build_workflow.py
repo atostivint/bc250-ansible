@@ -16,10 +16,12 @@ from tests._helpers import RACINE, _lire
 WORKFLOW = RACINE / ".github/workflows/build-llama-patched.yml"
 README_PATCHES = RACINE / "roles/bc250_node/files/patches/README.md"
 COMMIT_PINNE = "a08d6ab729313aececdd998b2c803edce9600b87"
-#: Base historique de la v3 (pin déployé tant que la v4 n'est pas construite).
+#: Base historique de la v3 (release précédente, avant le pin v4).
 COMMIT_V3 = "ca717f3052fc52acb9c0849df901ced6dab34150"
 VERSION_V4 = "patched-a08d6ab7-v4"
-VERSION_PINNEE_V3 = "patched-ca717f3-v3"
+VERSION_V3 = "patched-ca717f3-v3"
+SHA256_PIN_V4 = "ce6c009e5c6f74ca23785aa88804a8db32f99f1f86841775320aaf40d857f2d2"
+SHA256_PIN_V3 = "a2d51e71a7e310cfb3d8deda2f79dcbea5c7651585329750a1c8ddf8449232ff"
 PATCH_V2 = "bc250-vulkan-opt-v2.patch"
 PATCH_FA = "fa-fix.patch"
 PATCH_LOYAL_PULI = "loyal-puli-hadamard.patch"
@@ -62,20 +64,20 @@ class WorkflowBuildLlamaPatche(unittest.TestCase):
     def test_declencher_manuel_avec_input_version(self):
         self.assertIn("workflow_dispatch:", self.texte)
         self.assertIn("type: string", self.texte)
-        # Ticket #368 : le défaut du workflow passe à la v4 (quatre patches
-        # rebasés sur a08d6ab7) ; la release v3 (run 51963427851) reste le pin
-        # déployé dans 00_core.yml tant que la v4 n'est pas construite/vérifiée
-        # (phase 2 non faite : le défaut v4 et le pin v3 diffèrent exprès).
+        # Ticket #368 : le défaut du workflow est la v4 (quatre patches rebasés
+        # sur a08d6ab7), construite par le run 52114222397 (succès) et épinglée
+        # dans 00_core.yml : défaut du workflow et pin courant coïncident.
         self.assertIn(f'default: "{VERSION_V4}"', self.texte)
         self.assertNotIn('default: "patched-ca717f3-v1"', self.texte)
         self.assertNotIn('default: "patched-ca717f3-v3"', self.texte)
         defauts = _lire(RACINE / "roles/bc250_node/defaults/main/00_core.yml")
         version = re.search(r'^bc250_llama_version:\s*"([^"]+)"', defauts, re.MULTILINE)
         self.assertIsNotNone(version, "bc250_llama_version absent des defaults")
-        # Les pins v3 restent inchangés par le rebase #368.
-        self.assertEqual(version.group(1), VERSION_PINNEE_V3)
-        self.assertIn('bc250_llama_sha256: "a2d51e71a7e310cfb3d8deda2f79dcbea5c7651585329750a1c8ddf8449232ff"', defauts)
-        self.assertNotIn(f'default: "{version.group(1)}"', self.texte)
+        self.assertEqual(version.group(1), VERSION_V4)
+        self.assertIn(f'bc250_llama_sha256: "{SHA256_PIN_V4}"', defauts)
+        self.assertNotIn(f'bc250_llama_version: "{VERSION_V3}"', defauts)
+        self.assertNotIn(f'bc250_llama_sha256: "{SHA256_PIN_V3}"', defauts)
+        self.assertIn(f'default: "{version.group(1)}"', self.texte)
         self.assertRegex(self.texte, re.compile(r"^\s+version:\s*$", re.MULTILINE))
         self.assertIn("runs-on: ubuntu-24.04", self.texte)
         self.assertIn("permissions:", self.texte)
@@ -233,18 +235,32 @@ class DocumentationWorkflow(unittest.TestCase):
             "a2d51e71a7e310cfb3d8deda2f79dcbea5c7651585329750a1c8ddf8449232ff",
             "llama-patched-ca717f3-v3-bin-ubuntu-vulkan-x64.tar.gz",
             "bc250-vulkan-opt-v2.patch` → `fa-fix.patch` → `loyal-puli-hadamard.patch` →\n`rms-norm-wg1024.patch`",
+            # Release v4 (ticket #368, phase 2, run 52114222397) : asset,
+            # taille, SHA256, URL vérifiés et épinglés comme pin courant.
+            "52114222397",
+            "15 642 988",
+            "ce6c009e5c6f74ca23785aa88804a8db32f99f1f86841775320aaf40d857f2d2",
+            "llama-patched-a08d6ab7-v4-bin-ubuntu-vulkan-x64.tar.gz",
+            (
+                "https://github.com/atostivint/bc250-ansible/releases/download/"
+                "patched-a08d6ab7-v4/llama-patched-a08d6ab7-v4-bin-ubuntu-vulkan-x64.tar.gz"
+            ),
         ):
             self.assertIn(fragment, readme, msg=fragment)
-        # Phase 2 v3 faite : plus aucune mention de v3 « à construire » ni de
-        # pin v2 présenté comme courant.
-        # La v4 est explicitement non construite (ticket #368, phase 2 à faire) :
-        # seules les formulations présentant la v3 comme non construite ou v2
-        # comme pin courant sont interdites.
+        # Phases 2 v3 et v4 faites : plus aucune mention de v3 ou v4 « à
+        # construire »/« non épinglée » ni de pin v2 présenté comme courant.
         for obsolete in (
             "PAS ENCORE FAITE",
             "patched-ca717f3-v3` n'est pas encore construite",
             "La v3 reste à dispatcher",
             "reste volontairement sur `patched-ca717f3-v2`",
             "Release v3 (workflow prêt, PAS encore construite)",
+            "PAS construite",
+            "PAS épinglée",
+            "n'est pas encore construite",
+            "La v4 n'a pas encore été dispatchée",
+            "sa release n'existe pas",
+            "préparée, non construite",
+            "diffèrent volontairement",
         ):
             self.assertNotIn(obsolete, readme, msg=obsolete)
