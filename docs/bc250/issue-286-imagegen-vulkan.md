@@ -21,8 +21,10 @@ l'orchestrateur après la campagne), carte BC-250 en UMA 512 (`MemTotal` 15 559 
    puis **OOM-kill global du noyau** tuant `sd-server` (PID 22776) à **02:38:46–47 UTC**
    (`RemoteDisconnected` côté client). Déjà en 768×768 sans tiling : GTT pic **11,98 Go**,
    `MemAvailable` 2,21 Go, edge **92 °C**, Tctl **86,25 °C**. Avec `--vae-tiling` :
-   GTT pic **6,60 Go** en 1024 (6,49 Go en 768), edge 88–89 °C au burst de démarrage puis
-   83–85 °C en régime, Tctl ≤ 85,6 °C, `MemAvailable` ≥ 7,19 Go.
+   GTT pic **6,60–6,66 Go** en 1024 (6,61 Go avec le perf logger ; 6,49 Go en 768),
+   `MemAvailable` ≥ **7,12 Go** (7,12 Go au run perf logger 1024, 7,19 Go au pire des
+   runs sans perf logger), edge 88–89 °C au burst de démarrage puis 83–85 °C en régime,
+   Tctl ≤ 85,6 °C.
 2. **Coût du tiling** : décodage VAE **10,72–10,95 s** en 1024 (49 tuiles 256×256,
    overlap 0,5) et **5,29 s** en 768, contre 2,30–2,45 s sans tiling en 768 (1024 sans
    tiling ne termine pas). Le total 1024 tiled reste ~**101 s/image** (DiT ~90 s + VAE
@@ -99,8 +101,8 @@ l'orchestrateur après la campagne), carte BC-250 en UMA 512 (`MemTotal` 15 559 
 
 - **OOM global au test 1024×1024 sans `--vae-tiling`** (condition B, 02:38:46 UTC) :
   le sampling se termine (89,11 s), puis le décodage VAE non tilé fait grimper GTT à
-  **≥ 13 266 503 936 B** (13,27 Go, pic en cours de croissance) et tomber `MemAvailable`
-  à **66 184 kB** (66 Mo) ; `edge` 92,0 °C, `k10` 87,5 °C, `nct` 87,0 °C. Le noyau
+  **13 262 503 936 B** (13,26 Go, valeur maximale réellement échantillonnée, pic en
+  cours de croissance) et tomber `MemAvailable` à **66 184 kB** (66 Mo) ; `edge` 92,0 °C, `k10` 87,5 °C, `nct` 87,0 °C. Le noyau
   déclenche l'OOM killer (`dmesg` : `Out of memory: Killed process 22776 (sd-server)
   total-vm:19439288kB`, PID 22776, `uid=1002`), tue aussi des processus de session
   (`mpris-proxy`, `sd-pam`, instances `systemd` des utilisateurs) ; l'orchestrateur
@@ -166,11 +168,11 @@ supplémentaires et fait flamber les températures.
 | **sans flag FA** (`auto` → sonde on) | 89,79 s (D) / 90,04 s (D2) | 10,72 / 10,81 s | 100,86 / 101,10 s | 6 658 539 520 B (6,66 Go) | 7 187 128 kB | 88–89 / 85,5 / 85,0 | défaut binaire |
 | `--flash-attn on --vae-tiling` | 89,60 s | 10,72 s | **100,67 s** | 6 598 946 816 B (6,60 Go) | 7 220 840 kB | 89,0 / 85,375 / 85,0 | équivalent à `--diffusion-fa` |
 | **`--flash-attn off --vae-tiling`** | **97,38 s (+8,5 %)** | 10,72 s | **108,62 s** | **10 636 972 032 B (10,64 Go, +4,0 Go)** | 3 478 716 kB | 88,0 / 85,625 / 85,0 | FA clairement défavorable |
-| `--diffusion-fa` **sans `--vae-tiling`** (prod) | 89,11 s puis **OOM** | interrompu | 100,57 s → `RemoteDisconnected` | **13 262 503 936 B (≥ 13,26 Go)** | **66 184 kB** | **92,0 / 87,5 / 87,0** | **OOM-kill global du noyau** |
+| `--diffusion-fa` **sans `--vae-tiling`** (prod) | 89,11 s puis **OOM** | interrompu | 100,57 s → `RemoteDisconnected` | **13 262 503 936 B (13,26 Go)** | **66 184 kB** | **92,0 / 87,5 / 87,0** | **OOM-kill global du noyau** |
 | 768×768 `--diffusion-fa --vae-tiling` | 45,35 s | 5,29 s | **50,88 s** | 6 486 142 976 B (6,49 Go) | 7 534 292 kB | 89,0 / 85,625 / 85,0 | sûr |
 | 768×768 `--diffusion-fa` sans tiling (prod, sans perf) | 42,59 s | 2,45 s | **45,29 s** | **11 976 650 752 B (11,98 Go)** | 2 206 136 kB | **92,0 / 86,25 / 86,0** | plus rapide mais mémoire/thermique hors seuils |
 
-Gain du tiling en 1024 : passage d'un **OOM** (pic ≥ 13,26 Go, `MemAvailable` 66 Mo,
+Gain du tiling en 1024 : passage d'un **OOM** (pic 13,26 Go, `MemAvailable` 66 Mo,
 edge 92 °C, Tctl 87,5 °C) à un run fiable à **6,60 Go de GTT pic** et edge 88–89 °C,
 pour ~10,8 s de décodage VAE. En 768, le tiling coûte +2,84 s de VAE (5,29 vs 2,45 s)
 et économise **5,49 Go de GTT pic** (6,49 vs 11,98 Go) et ~3 °C d'edge (89 vs 92 °C).
@@ -220,7 +222,7 @@ Bloc `Z-Image-Turbo` actuel + seul ajout recommandé et appliqué :
 ```
 
 - **`--vae-tiling` : OUI, obligatoire** (preuve : OOM 1024 sans tiling ; GTT pic
-  6,60 vs ≥ 13,26 Go ; 768 6,49 vs 11,98 Go et edge 89 vs 92 °C).
+  6,60 vs 13,26 Go ; 768 6,49 vs 11,98 Go et edge 89 vs 92 °C).
 - **`--diffusion-fa`** : conservé. C'est un alias déprécié de `--flash-attn
   off,diffusion=on` ; mesuré équivalent au défaut `auto` et à `--flash-attn on`
   (100,67–101,10 s). Le retirer ne change rien ; `--flash-attn off` est à proscrire
@@ -281,7 +283,7 @@ Bloc `Z-Image-Turbo` actuel + seul ajout recommandé et appliqué :
 ## 6. Limites et non mesuré
 
 - **1024×1024 sans `--vae-tiling`** : processus tué par l'OOM pendant le décodage VAE ;
-  le pic GTT réel est inconnu (≥ 13,26 Go mesuré avant mort), pas de temps VAE ni de
+  le pic GTT réel est inconnu (13,26 Go mesuré avant mort, pic en cours de croissance), pas de temps VAE ni de
   PNG. En 768 sans tiling, un seul run normal (45,29 s) + un run perf (46,92 s).
 - **Thermique** : seuils edge < 88 °C / Tctl < 86 °C dépassés sur les runs sans tiling
   (edge 92–93, Tctl 86,25–87,5) et brièvement sur les runs tiled (edge 88–89 au burst
