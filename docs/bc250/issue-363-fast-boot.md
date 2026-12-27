@@ -17,10 +17,11 @@ Aucun changement de rôle ni de template n'est justifié par les mesures (§7).
    démarre en **15,16 s** jusqu'à `llama-swap` qui écoute, et le modèle par défaut
    est prêt **14,98 s** plus tard. Le reste, ce sont **deux POST + deux boots**
    imposés par la perte du CMOS (UMA 8192 M -> `bc250-uma-converge` -> reboot).
-2. **Le premier boot après perte du CMOS coûte 43,7 à 80,7 s avant même le noyau**
-   (écart dernière ligne du journal précédent -> premier message noyau du boot à
-   8192 M), contre **16,7 à 18,4 s** pour le reboot chaud à 512 M qui suit
-   `bc250-uma-converge`. Sur 5 cycles complets reset -> modèle prêt :
+2. **Le premier boot après perte du CMOS coûte 43,7 à 80,7 s jusqu'à sa première
+   ligne de journal, soit 42,1 à 79,1 s avant même le début du noyau** (le journal
+   démarre ~1,6 s après le début du noyau), contre **16,7 à 18,4 s** jusqu'à la
+   première ligne, soit **15,1 à 16,8 s avant le noyau**, pour le reboot chaud à
+   512 M qui suit `bc250-uma-converge`. Sur 5 cycles complets reset -> modèle prêt :
    **101,1 à 137,2 s, moyenne 124,4 s**.
 3. **`systemd-analyze time` annonce 50,233 s de « firmware » pour le boot courant :
    c'est faux** (contredit par les horodatages muraux : le noyau du boot 0 démarre
@@ -56,15 +57,20 @@ Aucun changement de rôle ni de template n'est justifié par les mesures (§7).
 9. **GGUF/Btrfs** : les gros modèles ne sont **pas fragmentés** (Qwen3.6 : 2
    extents ; Nemotron : 7 ; GLM : 17 ; Muse : 32 ; seul Qwen3.5-4B : 138). `/var`
    est à **97 % (16,29 Gio libres)** : pas de défrag/balance à lancer, gain attendu
-   ~0. Le cache de shaders RADV de `bc250-llm` est **persistant et déjà chaud**
-   (`~/.cache/mesa_shader_cache`, 24 Mio, 3807 fichiers ; 0 fichier modifié après
-   le boot courant, marqueur `radv_builtin_shaders` seul touché). Les 15,0–17,7 s
-   de chargement de Nemotron (5,06 Go) sont du débit disque + init GPU
-   (~286–337 Mo/s effectifs), pas de la fragmentation ni de la compilation de
-   shaders.
+   ~0. Le cache de shaders RADV de `bc250-llm` est **persistant** : 24 Mio, 3807
+   fichiers, **0 fichier modifié après le boot courant** (marqueur
+   `radv_builtin_shaders` seul touché) — fait observé, cohérent avec un cache
+   déjà alimenté, sans mesurer le temps de compilation. La borne
+   `listening -> Health check passed` pour Nemotron (5,06 Go) est de 15,0–17,7 s :
+   cet intervalle couvre le lancement de l'enfant et la sonde health, sans log
+   enfant exploitable ici, donc seul le temps total est mesuré. Un débit
+   équivalent de ~286–337 Mo/s serait cohérent avec ces bornes, mais reste une
+   **hypothèse non instrumentée** : la répartition disque / init GPU / lancement
+   / sonde n'est pas tranchée.
 10. **Deep-idle 500 MHz @ 700 mV** : le point 500@700 existe dans `safe-points`
     mais la plage est bornée à **min = 1000 MHz**. La carte tournait en production
-    pendant la passe (PPT SoC 70,8–96,9 W, edge 77–78 °C, VDDGFX 837–843 mV,
+    pendant la passe (`sensors` PPT 70,76 W, avg 96,89 W ; hwmon `power1_average`
+   89,25 W, `power1_input` 86,85 W ; edge 77–78 °C, VDDGFX 837–843 mV,
     SCLK 1170 MHz) : **aucune mesure au repos n'est disponible** et `bc250-plug`
     n'est pas accessible depuis la carte ni le PATH local. Protocole A/B proposé
     en §6, à n'exécuter **qu'après validation de #359** (aucun changement de
@@ -113,10 +119,13 @@ Horodatages muraux correspondants (`07-grub-timeline.txt`, `10-boot-detail.txt`)
 | `llama-swap` « listening » | 09:36:03.742 (monotone 15.158) |
 | Nemotron « Health check passed » | 09:36:18.726 (monotone 30.142) |
 
-Si le « firmware » avait duré 50,233 s + 4,248 s de loader, le noyau du boot 0
-aurait démarré vers 09:34:42, soit **avant** le boot -1 (09:35:20–09:35:32).
+Si le « firmware » avait duré 50,233 s et le loader 4,248 s (54,48 s avant le
+noyau), le firmware du boot 0 aurait commencé vers **09:34:54** (09:35:48,584
+- 54,48 s), soit **avant même le début du noyau du boot -1** (09:35:20,61) et sa
+fin (09:35:32,60) : le boot -1 se serait déroulé pendant le firmware du boot 0.
 C'est impossible. Le boot 0 réel depuis son démarrage noyau jusqu'à Nemotron prêt
-dure **30,14 s** (15,16 s jusqu'à l'écoute + 14,98 s de chargement), pas 76 s.
+dure **30,14 s** (15,16 s jusqu'à l'écoute + 14,98 s jusqu'à la sonde health
+réussie), pas 76 s.
 `systemd-analyze time` est donc écarté pour le budget ; les chiffres ci-dessous
 viennent du journal et de la table `plot --table`.
 
@@ -140,11 +149,14 @@ l'instant de départ côté passerelle ne sont pas accessibles depuis la carte).
 
 ### 2.3 Le surcoût dominant : le premier POST après perte du CMOS
 
-Écart entre la dernière ligne du boot précédent et la première ligne du boot
-suivant (début noyau - 1,6 s environ) ; `07-grub-timeline.txt`,
-`10-boot-detail.txt`.
+Écart entre la dernière ligne du boot précédent et la **première ligne du boot
+suivant**. La première ligne du journal arrive ~1,6 s **après** le début du noyau
+(monotone 1,58–1,63 s) : les écarts ci-dessous sont donc mesurés jusqu'à la
+première ligne, pas jusqu'au début du noyau. Équivalents avant le noyau :
+**42,1–79,1 s** pour les boots 8192 M, **15,1–16,8 s** pour les boots 512 M
+(`07-grub-timeline.txt`, `10-boot-detail.txt`).
 
-| Transition | Type | Écart |
+| Transition | Type | Écart jusqu'à la 1re ligne |
 |---|---|---:|
 | -10 -> -9 | après reset, 8192 M (CMOS perdu) | **72,0 s** |
 | -9 -> -8 | reboot chaud post-convergence, 512 M | **18,2 s** |
@@ -157,20 +169,23 @@ suivant (début noyau - 1,6 s environ) ; `07-grub-timeline.txt`,
 | -2 -> -1 | après reset, 8192 M | **80,7 s** |
 | -1 -> 0 | reboot chaud, 512 M | **17,6 s** |
 
-- Boots à **8192 M** (premier boot après perte du CMOS) : **43,7–80,7 s** avant
-  le noyau (moyenne ~66,6 s). Ce chiffre inclut le POST (mémoire UMA 8 Gio à
-  entraîner ?) + GRUB (timeout 1 s + chargement noyau/initrd, mesuré 4,25 s pour
-  le boot 0).
+- Boots à **8192 M** (premier boot après perte du CMOS) : **43,7–80,7 s**
+  jusqu'à la première ligne du journal, soit **42,1–79,1 s avant le noyau**
+  (moyenne ~65,0 s avant le noyau ; ~66,6 s jusqu'à la première ligne). Cet
+  écart inclut le POST (mémoire UMA 8 Gio à entraîner ?) + GRUB (timeout 1 s +
+  chargement noyau/initrd, mesuré 4,25 s pour le boot 0).
 - Boots à **512 M** (reboot chaud déclenché par `uma-converge`) : **16,7–18,4 s**
-  avant le noyau, **y compris** la fin du shutdown, le POST et GRUB.
+  jusqu'à la première ligne, soit **15,1–16,8 s avant le noyau**, **y compris**
+  la fin du shutdown, le POST et GRUB.
 - Le boot à 8192 M est signalé par `Detected VRAM RAM=8192M` (contrôle
-  `DETECTED_VRAM`, §`09-llamaswap-rtc.txt`) ; aucun boot 512 M ne prend plus de
-  18,4 s avant noyau. La différence est donc bien corrélée au split CMOS par
-  défaut, pas à la seule opposition reset/chaud.
+  `DETECTED_VRAM`, §`09-llamaswap-rtc.txt`) ; aucun boot 512 M ne dépasse 16,8 s
+  avant le noyau (18,4 s jusqu'à la première ligne). La différence est donc bien
+  corrélée au split CMOS par défaut, pas à la seule opposition reset/chaud.
 - Réserve : aucun horodatage de mise sous tension par la prise n'est disponible
   dans cette passe ; les 5 cycles ci-dessus partent tous d'un **reset** (fin de
   journal), pas d'un `plug on`. Un POST après coupure de prise peut différer
-  (probablement plus proche des 43,7 s que des 80,7 s) : à mesurer côté passerelle.
+  (probablement plus proche de 42 s que de 79 s avant le noyau) : à mesurer côté
+  passerelle.
 
 ### 2.4 Boot -1 (`5b73b32c`, 8192 M, boot « perdu ») : 12,0 s jusqu'au reboot
 
@@ -188,9 +203,10 @@ Source : `04-journal-boot.txt`, `07-grub-timeline.txt`, `10-boot-detail.txt`.
 | Boot suivant : noyau | — | 09:35:48,584 |
 
 Le service a donc consommé **~1 ms** pour décider puis ~0,2 s de shutdown propre.
-La perte du CMOS coûte : POST 8 Gio (~70 s) + ce boot de 12 s + POST 512 M
-(~14 s après retrait du shutdown/GRUB) = **~96 s** avant même le noyau utilisable,
-contre ~14 s s'il n'y avait qu'un seul boot 512 M.
+La perte du CMOS coûte en moyenne **~65 s avant le noyau à 8192 M** (42,1–79,1 s),
+plus ce boot de 12 s, plus **~15–17 s avant le noyau** au boot 512 M, soit
+**~92–94 s avant le noyau utilisable**, contre ~15–17 s s'il n'y avait qu'un seul
+boot 512 M.
 
 ### 2.5 Boot 0 (`789e3b01`, 512 M) : 30,14 s du noyau à Nemotron prêt
 
@@ -201,7 +217,7 @@ et journal utilisateur (`06-user-units-logs.txt`, `09-llamaswap-rtc.txt`).
 |---|---:|---:|---|
 | Début noyau | 0 | 0 | |
 | initrd (systemd initrd -> switch-root) | 1,59 -> 7,33 s | | `initrd-switch-root.service` achevé 9,592 s |
-| `local-fs.target` | 10,816 s | 10,82 | après `systemd-udev-settle` 9,922->11,768 |
+| `local-fs.target` | 10,816 s | 10,82 | atteint avant la fin de `systemd-udev-settle` (9,922 -> 11,768 s), qui tourne en parallèle et n'est pas dans la chaîne critique |
 | `bc250-uma-converge.service` | 10,826 -> 10,946 s | 10,95 | **120 ms**, « déjà à 512M » |
 | `sysinit.target` / `basic.target` | 13,444 / 13,540 s | 13,54 | |
 | `NetworkManager.service` | 14,054 -> 14,456 s | 14,46 | `network.target` 14,457 |
@@ -239,7 +255,7 @@ carte avant la complétion « boot » formelle.
 
 ### 2.6 Chargement du modèle (après écoute de llama-swap)
 
-Mesures répétées « listening -> Health check passed » pour le modèle par défaut
+Bornes répétées « listening -> Health check passed » pour le modèle par défaut
 **Nemotron-3.5-Bolt-E4B-UD-Q4_K_XL** (5 060 482 240 octets) qui est chargé
 automatiquement au démarrage par `llama-swap` (`12-power-sensors.txt`,
 `15-llama-child.txt`) :
@@ -252,19 +268,26 @@ automatiquement au démarrage par `llama-swap` (`12-power-sensors.txt`,
 | -2 (`26c37efe`) | 09:27:54,741 | 09:28:12,083 | **17,34 s** |
 | 0 (`789e3b01`) | 09:36:03,742 | 09:36:18,726 | **14,98 s** |
 
-Soit **14,98–17,67 s**, débit effectif moyen **~286–337 Mo/s** pour 5,06 Go
-(lecture + init + upload GPU). Les gros modèles (Qwen3.6 10,76 Go, Muse 12,44 Go,
-GLM 12,91 Go) ne sont pas chargés par cette passe ; le ticket retient **20–33 s**
-pour leur chargement, non re-mesuré ici. Des écarts plus larges (9 à 45 s) sont
-visibles sur d'autres invocations dans le journal (ex. 00:30:12->00:30:57 =
-44,6 s, 01:49:36->01:49:45 = 9,1 s) : le temps de chargement dépend de l'état du
-cache disque/GPU, à ne pas traiter comme une constante.
+Soit **14,98–17,67 s** pour l'intervalle écoute -> sonde health réussie. Ce sont
+des **bornes**, pas une mesure du temps de chargement du modèle : l'intervalle
+englobe le lancement du processus enfant, son initialisation et la sonde `health`
+de `llama-swap`. Aucun log enfant n'est disponible pour ce boot
+(`15-llama-child.txt` : `BOOT0_CHILD_COUNT=0` ; `14-llama-server-load.txt`
+vide) : la part revenant à la lecture disque, à l'init GPU, au lancement ou à la
+sonde n'est pas instrumentée. La conversion ~286–337 Mo/s pour 5,06 Go suppose
+que tout l'intervalle soit de la lecture disque ; c'est une **hypothèse non
+instrumentée**, pas un débit mesuré. Les gros modèles (Qwen3.6 10,76 Go, Muse
+12,44 Go, GLM 12,91 Go) ne sont pas chargés par cette passe ; le ticket retient
+**20–33 s** pour leur chargement, non re-mesuré ici. Des écarts plus larges (9 à
+45 s) sont visibles sur d'autres invocations dans le journal (ex.
+00:30:12->00:30:57 = 44,6 s, 01:49:36->01:49:45 = 9,1 s) : la variabilité est
+réelle mais sa cause n'est pas tranchée ici.
 
 ## 3. Leviers de démarrage chiffrés
 
 | # | Levier | Gain mesuré / borne | Risque | Effort | Prérequis opérateur | Décision |
 |---|---|---|---|---|---|---|
-| L1 | **Rétention CMOS/RTC** (CR2032 saine) avec coupure de prise | Supprime le boot 8192 M + `uma-converge` : **-43,7 à -80,7 s de POST** + **-12,0 s de boot** + POST 512 M (déjà compté dans le boot suivant). Ramène 101–137 s à **~45–48 s** (POST chaud 14–18 s + 30,14 s). | Faible (matériel) | Achat/pose CR2032 | Oui : remplacer la pile, vérifier `VBat` ~3,0 V, re-mesurer 3 cycles | **Priorité 1** |
+| L1 | **Rétention CMOS/RTC** (CR2032 saine) avec coupure de prise | Supprime le boot 8192 M + `uma-converge` : **-42,1 à -79,1 s avant le noyau** (POST + GRUB ; 43,7–80,7 s jusqu'à la première ligne) + **-12,0 s de boot** + boot 512 M (déjà compté dans le boot suivant). Ramène 101–137 s à **~45–48 s** (POST chaud 14–18 s + 30,14 s). | Faible (matériel) | Achat/pose CR2032 | Oui : remplacer la pile, vérifier `VBat` ~3,0 V, re-mesurer 3 cycles | **Priorité 1** |
 | L2 | **S5 doux + WoL Magic Packet** (garde 5VSB, CMOS/RTC) | Même gain que L1 si CMOS conservé ; à la place de la coupure de prise. `Wake-on: g` possible (`pumbg`), mais non testé en S5. | Moyen : dépend BIOS/5VSB/PME S5 ; configuration `ethtool -s ... wol g` à faire | 1 fenêtre opérateur | Oui : autoriser une extinction S5 et une trame Magic Packet sur le LAN ; vérifier l'option BIOS | **Priorité 2** (après pile) |
 | L3 | **`GRUB_TIMEOUT=0/1`** | Déjà `timeout=1` / `timeout_style=menu` dans `/boot/grub2/grub.cfg` (généré par bootupd ; pas de `/etc/default/grub`). Gain max **<= 1 s**. | Élevé pour le gain : fichier régénéré à chaque MAJ, accès menu perdu | Élevé/inutile | Aucun, mais hors logique Ansible | **Écarté** |
 | L4 | **Masquer `NetworkManager-wait-online.service`** | **-3,371 s** sur `multi-user.target` (14,459 -> 17,831 s) ; **0 s** sur `llama-swap` et Nemotron (15,16/30,14 s). | Moyen : services qui s'appuient sur `network-online.target` (greenboot, etc.) démarreront avant DHCP/carrier | Faible | Décision opérateur ; à tester dans une fenêtre avec `systemd-analyze` | **Non retenu en l'état** (gain service nul) |
@@ -272,8 +295,8 @@ cache disque/GPU, à ne pas traiter comme une constante.
 | L6 | **Désactiver `greenboot-healthcheck`** | **-3,768 s** sur `multi-user.target` (17,834 -> 21,603 s) ; **0 s** sur le service. | Élevé : plus de compteur de rollback vert | Faible | Non recommandé | **Écarté** |
 | L7 | **`bc250-uma-converge` plus tôt** (`After=`) | Déjà `DefaultDependencies=no`, démarre 120 ms après `local-fs.target`, durée 120 ms. Gain max **<= 1,2 s** sur un boot à CMOS perdu ; 0 s sur le boot 512 M. | Moyen : /var pas encore prêt pour `ATTEMPTS` | Faible | Essai unité jetable (le ticket le permet) mais gain négligeable | **Non retenu** |
 | L8 | **Défrag GGUF / Btrfs** | Extents : Qwen3.6 **2**, Nemotron **7**, GLM **17**, Muse **32**, Qwen3.5-4B **138**. `/var` 97 % (16,29 Gio libres). Gain attendu **~0**, non mesuré. | Élevé : balance/défrag à 97 % plein (ENOSPC), I/O inutile | Élevé | — | **Écarté** |
-| L9 | **Cache shaders RADV** | Déjà persistant et chaud : 24 Mio / 3807 fichiers, **0** fichier écrit après 09:35 ; marqueur seul. Gain restant **non mesurable ici** (probablement ~0). | Faible | Faible | — | **Rien à faire** |
-| L10 | **Chargement du modèle** (Nemotron 14,98–17,67 s ; lourds 20–33 s) | Levier restant le plus gros après le double boot, mais hors boot OS : suppose modèle plus petit, chargement paresseux/déféré, ou préchauffage. Non chiffré ici. | À évaluer | Élevé | Charger un modèle lourd = fenêtre de maintenance | **Étude ultérieure** |
+| L9 | **Cache shaders RADV** | Persistant et sans écriture post-boot : 24 Mio / 3807 fichiers, **0** fichier écrit après 09:35 ; marqueur seul côté `radv_builtin_shaders`. Fait observé, cohérent avec un cache déjà alimenté ; le temps de compilation shader n'est pas mesuré et le gain restant est **non mesurable ici**. | Faible | Faible | — | **Rien à faire** |
+| L10 | **Chargement du modèle** (borne écoute -> health : Nemotron 14,98–17,67 s ; lourds 20–33 s ticket) | Levier restant le plus gros après le double boot, mais hors boot OS : suppose modèle plus petit, chargement paresseux/déféré, ou préchauffage. La borne inclut lancement enfant + sonde health ; répartition non instrumentée. Non chiffré ici. | À évaluer | Élevé | Charger un modèle lourd = fenêtre de maintenance | **Étude ultérieure** |
 | L11 | **Deep-idle 500 MHz @ 700 mV** | N'affecte pas le temps de boot ; économie d'énergie au repos **non mesurée**. | Tension/fréquence tant que #359 ouvert | Moyen | Protocole §6 après #359 | **Plus tard** |
 
 Cohérence rôle/carte : `bc250-uma-converge.service` déployée (`systemctl cat`)
@@ -350,10 +373,17 @@ Relevés : `11-storage-shaders.txt`, `12-power-sensors.txt`.
   quasi contigus ; le petit Qwen3.5-4B a 138 extents mais pèse 3,5 Go. Le gain
   d'un défrag est **non mesuré et attendu négligeable** ; `btrfs balance` ou
   défrag à 97 % plein est déconseillé (risque ENOSPC, I/O inutile). Ne rien lancer.
-- Débit de chargement : Nemotron 5,06 Go en 14,98–17,67 s -> **~286–337 Mo/s**
-  effectifs, cohérent avec un chargement séquentiel + upload GPU sur un lien
-  NVMe par ailleurs dégradé à 5 GT/s x2 (#359). Les lourds (10,8–12,9 Go) à
-  20–33 s (ticket) donnent ~326–538 Mo/s. Ce n'est pas un problème de fragments.
+- Chargement : la seule borne mesurée est l'intervalle écoute -> sonde health,
+  **14,98–17,67 s** pour Nemotron (5,06 Go). Il inclut le lancement de l'enfant,
+  son initialisation et la sonde `health` de `llama-swap` ; aucun log enfant
+  n'est exploitable pour ce boot (`15-llama-child.txt` : `BOOT0_CHILD_COUNT=0` ;
+  `14-llama-server-load.txt` vide). La répartition disque / init GPU / lancement
+  / sonde n'est donc **pas instrumentée** et on ne tranche pas entre ces causes.
+  L'équivalent **~286–337 Mo/s** (et ~326–538 Mo/s pour les lourds à 20–33 s du
+  ticket) suppose que tout l'intervalle soit de la lecture séquentielle : c'est
+  une hypothèse cohérente avec un lien NVMe par ailleurs dégradé à 5 GT/s x2
+  (#359), pas une mesure de débit. Les 2–32 extents des gros GGUF ne sont qu'un
+  indice contre la fragmentation, pas une preuve de cause.
 - Cache shaders de `bc250-llm` (uid 1002) : pas de `MESA_SHADER_CACHE_DIR` dans
   `/etc/bc250/llama-server.env` ni dans l'environnement du `llama-server` en
   cours (`LD_LIBRARY_PATH`, `GGML_VK_VISIBLE_DEVICES=0` seulement) -> Mesa utilise
@@ -362,10 +392,12 @@ Relevés : `11-storage-shaders.txt`, `12-power-sensors.txt`.
   01:48, `marker` du 09:03 ; `radv_builtin_shaders` : **2,4 Mio, 102 fichiers**,
   mtime Oct 31, `marker` du 09:03. **Aucun fichier** de `mesa_shader_cache`
   modifié après 09:35 (boot courant) ; 1 seul fichier (marqueur) côté
-  `radv_builtin_shaders` -> le cache est **déjà chaud** au démarrage, aucune
-  compilation de shader significative n'a eu lieu pendant le chargement de
-  Nemotron. Gain d'un réglage cache : **0 démontré** ; pas de benchmark lourd ni
-  de compilation provoquée.
+  `radv_builtin_shaders`. C'est le **fait démontré** : le cache persiste et n'a
+  pas été réécrit pendant le boot/chargement, ce qui est cohérent avec un cache
+  déjà alimenté. Le temps de compilation shader lui-même n'est pas mesuré et
+  l'absence d'écriture ne prouve pas à elle seule qu'aucune compilation n'a eu
+  lieu. Gain d'un réglage cache : **non démontré** ; pas de benchmark lourd ni de
+  compilation provoquée.
 
 ## 6. Deep-idle 500 MHz @ 700 mV
 
@@ -376,10 +408,11 @@ au rôle) : plage `[frequency-range] min = 1000, max = 1850` MHz ; cible de char
 **Le point 500@700 est dans la table mais inatteignable** tant que `min = 1000`.
 État observé pendant la production (27/12 10:38 EST, Nemotron actif, **pas au
 repos**) : `edge 77–78 °C`, `Tctl 79,1 °C`, `vddgfx 837–843 mV`,
-`vddnb 1,09–1,11 V`, `freq1_input 1 170 MHz` (pstate 1), `power1_average`
-**70,76 W** (`power1_input` 86,85 W, moyenne affichée 96,89 W), `PWM 227`,
-ventilateur 2097 tr/min ; garde-fou `throttled=0 cap_mhz=1850` ; ACPI/PPT ne
-mesure que le SoC, pas la prise. `bc250-plug` est absent de la carte (`which`
+`vddnb 1,09–1,11 V`, `freq1_input 1 170 MHz` (pstate 1) ; `sensors` PPT
+**70,76 W** (avg 96,89 W) ; hwmon `power1_average` **89,25 W**, `power1_input`
+86,85 W ; PWM 227, canal **Pump Fan** 2097 tr/min (`fan1_input=0`) ; garde-fou
+`throttled=0 cap_mhz=1850` ; ACPI/PPT ne mesure que le SoC, pas la prise.
+`bc250-plug` est absent de la carte (`which`
 échoue) et du PATH local de la session : **aucune puissance secteur ni état de
 prise n'est disponible dans cette passe**. Aucune mesure au repos n'a donc été
 faite, et aucune fréquence/tension n'a été modifiée.
@@ -435,9 +468,10 @@ rôle n'est donc proposé ici.
 1. **P0 - Remplacer la CR2032** (opérateur), vérifier `VBat ~3,0 V`, puis
    2–3 cycles prise coupée/rebranchée avec contrôle `Detected VRAM RAM=512M` et
    RTC correcte. Objectif : supprimer le boot 8192 M + `bc250-uma-converge`.
-   Gain mesuré attendu : **-43,7 à -80,7 s de POST + -12,0 s de boot ~= -56 à
-   -93 s**, soit un cold start ramené de **101–137 s à ~45–48 s** (POST d'un
-   seul boot 512 M : 14–18 s mesuré à chaud + 30,14 s noyau->Nemotron prêt).
+   Gain mesuré attendu : **-42,1 à -79,1 s avant le noyau (POST + GRUB) +
+   -12,0 s de boot ~= -54 à -91 s**, soit un cold start ramené de **101–137 s à
+   ~45–48 s** (POST d'un seul boot 512 M : 14–18 s mesuré à chaud + 30,14 s
+   noyau->Nemotron prêt).
 2. **P0 - Définir la métrique de « prêt »** : côté passerelle, est-ce le port
    HTTP `llama-swap` (15,16 s après noyau) ou le modèle chargé (30,14 s) ?
    Sans cette précision, l'objectif < 30 s n'a pas de sens : le noyau seul ->
@@ -449,11 +483,16 @@ rôle n'est donc proposé ici.
 4. **P1 - Instrumenter la prise** (`bc250-plug`) pour mesurer plug-on -> SSH/
    health et la consommation S5/repos. Les logs prise ne sont pas dans le
    périmètre de cette passe.
-5. **P2 - Si l'objectif < 30 s est maintenu** : il faut réduire le chargement du
-   modèle (14,98–17,67 s pour Nemotron ; 20–33 s pour les lourds) et/ou le boot
-   utilisateur (15,16 s jusqu'à l'écoute). Pistes à chiffrer plus tard, hors
-   audit : modèle par défaut plus petit/lazy, préchargement, réduction de
-   l'initrd (7,1 s) et de `udev-settle` (1,85 s). Ne pas masquer `wait-online`
+5. **P2 - Si l'objectif < 30 s est maintenu** : il faut réduire le temps jusqu'à
+   la sonde health du modèle (borne écoute -> health : 14,98–17,67 s pour
+   Nemotron ; 20–33 s pour les lourds, ticket) et/ou le boot utilisateur
+   (15,16 s jusqu'à l'écoute). Pistes à chiffrer plus tard, hors
+   audit : modèle par défaut plus petit/lazy, préchargement, éventuelle
+   réduction de l'initrd (7,1 s mesurés, gain non chiffré). Réduire
+   `systemd-udev-settle` (1,85 s) ne peut pas être présenté comme un gain :
+   il tourne en parallèle et n'est pas dans la chaîne critique de
+   `multi-user.target` (il n'est donc pas démontré qu'y toucher accélère quoi
+   que ce soit). Ne pas masquer `wait-online`
    ou `greenboot` en espérant gagner sur le service : gain mesuré nul.
 6. **Ne pas faire** : défrag/balance Btrfs, édition de `grub.cfg`, masquage
    greenboot, changement gouverneur/tension avant #359.
@@ -476,10 +515,13 @@ CMOS via 5VSB (à tester) ou modifier le firmware/le bootloader (hors périmètr
   ceux du ticket, non re-mesurés ; seuls les démarrages Nemotron par défaut sont
   mesurés. Aucune mesure de prefill.
 - Aucune puissance prise (`bc250-plug` absent/non interrogé) ni mesure au repos
-  du gouverneur ; les valeurs 70,76 W / 96,89 W sont celles du SoC sous charge de
-  production, pas une mesure de deep-idle. Aucun gain en watts n'est estimé.
+  du gouverneur ; les valeurs `sensors` PPT 70,76 W (avg 96,89 W) et hwmon
+  `power1_average` 89,25 W / `power1_input` 86,85 W sont celles du SoC sous
+  charge de production, pas une mesure de deep-idle. Aucun gain en watts n'est
+  estimé.
 - Le POST d'un démarrage par **mise sous tension de la prise** n'a pas été
-  horodaté dans cette passe : les écarts 43,7–80,7 s concernent des redémarrages
+  horodaté dans cette passe : les écarts 43,7–80,7 s (jusqu'à la première ligne
+  du journal, soit 42,1–79,1 s avant le noyau) concernent des redémarrages
   après reset ; le chiffre « 73,3 s » du ticket n'a pas pu être reproduit
   exactement (définition côté passerelle inconnue, logs prise/gateway non
   consultés). Les 5 cycles reset -> modèle prêt (101–137 s) sont, eux, mesurés.
@@ -489,7 +531,8 @@ CMOS via 5VSB (à tester) ou modifier le firmware/le bootloader (hors périmètr
 - WoL S5 non testé (option BIOS, 5VSB, PME S5 inconnus) ; rétention CMOS avec
   CR2032 neuve non testée.
 - Le gain d'un cache shaders « froid » n'a pas été mesuré (on n'a pas vidé le
-  cache) ; on constate seulement qu'il est persistant et chaud.
+  cache) ; on constate seulement qu'il est persistant et qu'aucun fichier n'a été
+  réécrit après le boot (fait observé, sans mesure du temps de compilation).
 
 ## 10. Preuves brutes
 
