@@ -97,29 +97,36 @@ class ApprovisionnementEpingle(unittest.TestCase):
         url = re.search(r'^bc250_llama_url:\s*"([^"]+)"', defauts, re.MULTILINE)
         self.assertIsNotNone(url, "bc250_llama_url absent des defaults")
         self.assertIn("{{ bc250_llama_version }}", url.group(1))
-        # Le pin courant est la release vérifiée patched-ca717f3-v3 (run 51963427851,
-        # asset 15 547 999 octets, SHA256 contrôlé sur l'asset téléchargé,
-        # SHA256SUMS.txt et le digest API).
-        self.assertEqual(version.group(1), "patched-ca717f3-v3")
+        # Le pin courant est la release vérifiée patched-a08d6ab7-v4 (run 52114222397,
+        # asset 15 642 988 octets, SHA256 contrôlé sur l'asset téléchargé,
+        # SHA256SUMS.txt et le digest API GitHub).
+        self.assertEqual(version.group(1), "patched-a08d6ab7-v4")
         self.assertIn(
-            'bc250_llama_sha256: "a2d51e71a7e310cfb3d8deda2f79dcbea5c7651585329750a1c8ddf8449232ff"',
+            'bc250_llama_sha256: "ce6c009e5c6f74ca23785aa88804a8db32f99f1f86841775320aaf40d857f2d2"',
             defauts,
         )
         rendue = url.group(1).replace("{{ bc250_llama_version }}", version.group(1))
         self.assertEqual(
             rendue,
             "https://github.com/atostivint/bc250-ansible/releases/download/"
-            "patched-ca717f3-v3/llama-patched-ca717f3-v3-bin-ubuntu-vulkan-x64.tar.gz",
+            "patched-a08d6ab7-v4/llama-patched-a08d6ab7-v4-bin-ubuntu-vulkan-x64.tar.gz",
         )
-        # L'ancien pin v2 reste documenté dans l'historique des defaults, mais
-        # n'est plus la version épinglée.
-        self.assertNotIn('bc250_llama_version: "patched-ca717f3-v2"', defauts)
-        self.assertNotIn(
-            'bc250_llama_sha256: "7c48912b8ca86a2804d80fc8d3f525abb34d79522f20c6c47005f0b9e79a05df"',
-            defauts,
-        )
-        self.assertIn("7c48912b8ca86a2804d80fc8d3f525abb34d79522f20c6c47005f0b9e79a05df", defauts)
-        self.assertIn("patched-ca717f3-v2", defauts)
+        # Les anciens pins v3 et v2 restent documentés dans l'historique des
+        # defaults, mais ne sont plus les versions épinglées.
+        for ancienne_version, ancien_sha in (
+            (
+                "patched-ca717f3-v3",
+                "a2d51e71a7e310cfb3d8deda2f79dcbea5c7651585329750a1c8ddf8449232ff",
+            ),
+            (
+                "patched-ca717f3-v2",
+                "7c48912b8ca86a2804d80fc8d3f525abb34d79522f20c6c47005f0b9e79a05df",
+            ),
+        ):
+            self.assertNotIn(f'bc250_llama_version: "{ancienne_version}"', defauts)
+            self.assertNotIn(f'bc250_llama_sha256: "{ancien_sha}"', defauts)
+            self.assertIn(ancienne_version, defauts)
+            self.assertIn(ancien_sha, defauts)
         # tasks/inference.yml consomme la variable, jamais l'URL amont codée en dur.
         inference = _lire(ROLE / "tasks/inference.yml")
         self.assertIn('url: "{{ bc250_llama_url }}"', inference)
@@ -222,15 +229,16 @@ class PatchVulkanMoEArchive(unittest.TestCase):
 
     Les patches sont archivés dans `roles/bc250_node/files/patches/`,
     avec leur SHA256 et leur taille. Depuis le ticket #368 ils sont **rebasés
-    sur `a08d6ab7`** (v4, release `patched-a08d6ab7-v4` à construire en
-    phase 2) : les quatre fichiers portent les blobs `index` et les numéros
-    de ligne `@@` de `a08d6ab7`. Le workflow CI `build-llama-patched.yml`
-    les applique hors carte ; le pin déployé reste `patched-ca717f3-v3`
-    (run 51963427851, base `ca717f3`, tests d'épinglage ci-dessus inchangés).
-    Historique : `patched-ca717f3-v1` (v2 + fa-fix) puis
-    `patched-ca717f3-v2` (trois premiers patches). Aucune tâche Ansible ne
-    les copie ni ne les applique. Le déploiement et la validation sur la carte
-    restent à faire (BLOQUÉ carte, endormie/injoignable le 27/12/2026).
+    sur `a08d6ab7`** : les quatre fichiers portent les blobs `index` et les
+    numéros de ligne `@@` de `a08d6ab7`, et la release
+    `patched-a08d6ab7-v4` a été construite par le run CI 52114222397 (succès)
+    puis épinglée dans `00_core.yml` (tests d'épinglage ci-dessus). Le
+    workflow CI `build-llama-patched.yml` les applique hors carte.
+    Historique : `patched-ca717f3-v1` (v2 + fa-fix), `patched-ca717f3-v2`
+    (trois premiers patches) puis `patched-ca717f3-v3` (run 51963427851, base
+    `ca717f3`, pin précédent). Aucune tâche Ansible ne les copie ni ne les
+    applique. Le déploiement et la validation sur la carte restent à faire
+    (BLOQUÉ carte, endormie/injoignable le 27/12/2026).
     """
 
     PATCHES = ROLE / "files/patches"
@@ -395,19 +403,34 @@ class PatchVulkanMoEArchive(unittest.TestCase):
                 "https://github.com/atostivint/bc250-ansible/releases/download/"
                 "patched-ca717f3-v3/llama-patched-ca717f3-v3-bin-ubuntu-vulkan-x64.tar.gz"
             ),
+            # Release v4 (ticket #368, phase 2) : run, asset, taille, SHA256 et
+            # URL vérifiés puis épinglés comme pin courant.
+            "52114222397",
+            "15 642 988",
+            "ce6c009e5c6f74ca23785aa88804a8db32f99f1f86841775320aaf40d857f2d2",
+            "llama-patched-a08d6ab7-v4-bin-ubuntu-vulkan-x64.tar.gz",
+            (
+                "https://github.com/atostivint/bc250-ansible/releases/download/"
+                "patched-a08d6ab7-v4/llama-patched-a08d6ab7-v4-bin-ubuntu-vulkan-x64.tar.gz"
+            ),
         ):
             self.assertIn(fragment, readme, msg=fragment)
-        # La phase 2 v3 est faite : le README ne doit plus présenter la v3 comme
-        # non construite ni le pin v2 comme courant.
-        # La v4 est explicitement non construite (ticket #368, phase 2 à faire) ;
-        # les formulations présentant la v3 comme non construite ou v2 comme pin
-        # courant restent interdites.
+        # Les phases 2 v3 et v4 sont faites : le README ne doit plus présenter
+        # la v4 comme non construite/non épinglée, ni la v3 comme non construite
+        # ou le pin v2 comme courant.
         for obsolete in (
             "PAS ENCORE FAITE",
             "patched-ca717f3-v3` n'est pas encore construite",
             "reste volontairement sur `patched-ca717f3-v2`",
             "La v3 reste à dispatcher",
             "Release v3 (workflow prêt, PAS encore construite)",
+            "PAS construite",
+            "PAS épinglée",
+            "n'est pas encore construite",
+            "La v4 n'a pas encore été dispatchée",
+            "sa release n'existe pas",
+            "préparée, non construite",
+            "diffèrent volontairement",
         ):
             self.assertNotIn(obsolete, readme, msg=obsolete)
         # Aucun patch n'est copié/appliqué par le rôle : le build CI le fait
@@ -419,11 +442,12 @@ class PatchVulkanMoEArchive(unittest.TestCase):
         self.assertNotIn("rms-norm-wg1024", taches)
         defauts = _lire_defauts()
         # Les patches restent hors des defaults Ansible aussi (seul le README
-        # et le workflow les nomment) : le pin courant est v3.
+        # et le workflow les nomment) : le pin courant est v4.
         self.assertNotIn("rms-norm-wg1024", defauts)
-        self.assertIn('bc250_llama_version: "patched-ca717f3-v3"', defauts)
+        self.assertIn('bc250_llama_version: "patched-a08d6ab7-v4"', defauts)
         self.assertIn(
-            'bc250_llama_sha256: "a2d51e71a7e310cfb3d8deda2f79dcbea5c7651585329750a1c8ddf8449232ff"',
+            'bc250_llama_sha256: "ce6c009e5c6f74ca23785aa88804a8db32f99f1f86841775320aaf40d857f2d2"',
             defauts,
         )
         self.assertIn("bc250_llama_url:", defauts)
+        self.assertNotIn('bc250_llama_version: "patched-ca717f3-v3"', defauts)

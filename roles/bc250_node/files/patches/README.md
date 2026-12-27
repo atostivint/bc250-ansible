@@ -6,12 +6,15 @@ sont **ni copiés ni appliqués par Ansible** : aucune tâche ne référence ce
 dossier.
 
 État au 27/12/2026 (ticket #368) : les quatre patches sont **rebasés sur
-llama.cpp `a08d6ab7`** pour préparer la release **`patched-a08d6ab7-v4`**
-(7 optimisations `ggml-vulkan` amont + les 4 correctifs ci-dessous). Cette
-release **n'est pas encore construite** : le binaire du chat reste la release
-`patched-ca717f3-v3` (base `ca717f3`), toujours épinglée dans
-`defaults/main/00_core.yml`, et les pins v3 ne sont pas modifiés dans cette
-passe. Ordre d'application dans le workflow CI :
+llama.cpp `a08d6ab7`** et la release **`patched-a08d6ab7-v4`**
+(7 optimisations `ggml-vulkan` amont + les 4 correctifs ci-dessous) est
+**construite et publiée** par le workflow CI (run **52114222397**, succès, sur
+`main` `12b6660`) : asset `llama-patched-a08d6ab7-v4-bin-ubuntu-vulkan-x64.tar.gz`,
+**15 642 988 octets**, SHA256
+`ce6c009e5c6f74ca23785aa88804a8db32f99f1f86841775320aaf40d857f2d2`. Elle est
+**épinglée dans `defaults/main/00_core.yml`** (pin courant ; la release
+précédente `patched-ca717f3-v3`, base `ca717f3`, reste documentée comme
+historique). Ordre d'application dans le workflow CI :
 
 ```
 bc250-vulkan-opt-v2.patch → fa-fix.patch → loyal-puli-hadamard.patch → rms-norm-wg1024.patch
@@ -22,11 +25,11 @@ soit, mis en forme pour les tests :
 `bc250-vulkan-opt-v2.patch` → `fa-fix.patch` → `loyal-puli-hadamard.patch` →
 `rms-norm-wg1024.patch`
 
-La carte BC-250 était **endormie et injoignable** pendant cette passe
+La carte BC-250 était **endormie et injoignable** pendant la passe de rebase
 (préflight `ready=false`, wake désactivé) : aucune session SSH, aucun
 `POST /admin/wake`, aucun cycle d'alimentation. Tout ce qui suit est **hors
-carte** (patchs, validateurs statiques, docs, tests, workflow) ; aucune mesure
-n'a été faite et aucun gain n'est annoncé.
+carte** (patchs, validateurs statiques, docs, tests, workflow, release CI) ;
+aucune mesure n'a été faite sur la carte et aucun gain n'est annoncé.
 
 ## Fichiers archivés (v4, rebasés sur `a08d6ab7`)
 
@@ -249,7 +252,7 @@ appliqués avec décalage). Aucun gain n'est ré-annoncé ici : la validation
 carte reste à faire. En v3, le build hors carte a été construit et publié par
 le run 51963427851 (voir « État du déploiement » et « Build CI and release »).
 
-## État du déploiement : binaire v3 publié et épinglé ; v4 préparée hors carte, non construite
+## État du déploiement : binaire v4 publié et épinglé ; validation carte à faire
 
 Le rôle ne construit pas llama.cpp : sur Bazzite, il n'y a ni `cmake` ni
 `glslc` (voir `defaults/main/60_extensions.yml`, runtimes SenseNova / Olala /
@@ -259,30 +262,43 @@ CI ci-dessous : le run GitHub Actions **51163015822** (22/12/2026, `main`) a
 réussi et publié la release `patched-ca717f3-v1` (v2 + fa-fix), puis le run
 **51315571395** (23/12/2026, `main` au commit 5760aea, 8 min 44 s) a réussi
 et publié la release `patched-ca717f3-v2` (v2 + fa-fix +
-loyal-puli-hadamard), et enfin le run **51963427851** (26/12/2026, `main`) a
+loyal-puli-hadamard), le run **51963427851** (26/12/2026, `main`) a
 réussi et publié la release `patched-ca717f3-v3` (les quatre patches : v2 +
-fa-fix + loyal-puli-hadamard + rms-norm-wg1024).
+fa-fix + loyal-puli-hadamard + rms-norm-wg1024), et enfin le run
+**52114222397** (27/12/2026, `main` `12b6660`) a réussi et publié la release
+`patched-a08d6ab7-v4` (les quatre patches rebasés sur `a08d6ab7`).
 
-- **Asset réel (v3, pin courant)** :
-  `llama-patched-ca717f3-v3-bin-ubuntu-vulkan-x64.tar.gz`,
-  **15 547 999 octets**, publié le 26/12/2026 par le run
-  51963427851 ; taille et SHA256 relevés sur l'asset téléchargé, recoupés avec
-  `SHA256SUMS.txt` et le digest API (`sha256:a2d51e71…4232ff`) :
-  <https://github.com/atostivint/bc250-ansible/releases/download/patched-ca717f3-v3/llama-patched-ca717f3-v3-bin-ubuntu-vulkan-x64.tar.gz>
-- **SHA256 réel (v3, vérifié)** :
-  `a2d51e71a7e310cfb3d8deda2f79dcbea5c7651585329750a1c8ddf8449232ff`
-- **Contenu de la release v3** : les quatre patches dans l'ordre
+- **Asset réel (v4, pin courant)** :
+  `llama-patched-a08d6ab7-v4-bin-ubuntu-vulkan-x64.tar.gz`,
+  **15 642 988 octets**, publié le 27/12/2026 par le run
+  52114222397 ; taille et SHA256 relevés sur l'asset téléchargé, recoupés avec
+  `SHA256SUMS.txt` et le digest API GitHub (`sha256:ce6c009e…f2d2`) :
+  <https://github.com/atostivint/bc250-ansible/releases/download/patched-a08d6ab7-v4/llama-patched-a08d6ab7-v4-bin-ubuntu-vulkan-x64.tar.gz>
+- **SHA256 réel (v4, vérifié)** :
+  `ce6c009e5c6f74ca23785aa88804a8db32f99f1f86841775320aaf40d857f2d2`
+- **Contenu de la release v4** : les quatre patches dans l'ordre
   `bc250-vulkan-opt-v2.patch` → `fa-fix.patch` → `loyal-puli-hadamard.patch` →
-  `rms-norm-wg1024.patch` ; les notes de release nomment ces quatre patches,
-  GGML_VULKAN=ON et GGML_NATIVE=OFF (ubuntu-24.04).
+  `rms-norm-wg1024.patch`, rebasés sur le commit amont
+  `a08d6ab729313aececdd998b2c803edce9600b87` ; les notes de release nomment
+  ces quatre patches (« rebasés v4, ticket #368 »), GGML_VULKAN=ON et
+  GGML_NATIVE=OFF (ubuntu-24.04).
 - **Consommation par le rôle** : `defaults/main/00_core.yml` épingle
-  `bc250_llama_version: "patched-ca717f3-v3"`, `bc250_llama_url` (gabarit
-  piloté par `bc250_llama_version`) et `bc250_llama_sha256` ;
+  `bc250_llama_version: "patched-a08d6ab7-v4"`, `bc250_llama_url` (gabarit
+  piloté par `bc250_llama_version`, qui résout l'URL de l'asset ci-dessus) et
+  `bc250_llama_sha256` ;
   `tasks/inference.yml` télécharge cette URL via `get_url` avec
   `checksum: "sha256:{{ bc250_llama_sha256 }}"`, puis déballe le tarball dans
   `bc250_llama_root` (`creates: bc250_llama_bin_dir/llama-server`). Les
   patches restent uniquement archivés ici : aucun n'est copié ou appliqué par
   Ansible, le workflow CI les applique hors carte.
+- **Release précédente (v3, historique)** : asset
+  `llama-patched-ca717f3-v3-bin-ubuntu-vulkan-x64.tar.gz`,
+  **15 547 999 octets**, publiée le 26/12/2026 par le run 51963427851 ; taille
+  et SHA256 recoupés avec `SHA256SUMS.txt` et le digest API
+  (`sha256:a2d51e71…4232ff`) :
+  <https://github.com/atostivint/bc250-ansible/releases/download/patched-ca717f3-v3/llama-patched-ca717f3-v3-bin-ubuntu-vulkan-x64.tar.gz>
+  — SHA256
+  `a2d51e71a7e310cfb3d8deda2f79dcbea5c7651585329750a1c8ddf8449232ff`.
 - **Release précédente (v2, historique)** : asset
   `llama-patched-ca717f3-v2-bin-ubuntu-vulkan-x64.tar.gz`,
   **15 546 332 octets**, taille et SHA256 relevés sur l'asset téléchargé et
@@ -295,27 +311,37 @@ fa-fix + loyal-puli-hadamard + rms-norm-wg1024).
   octets**, SHA256
   `50ddd7525e66f2bff479ab3650b9f9448e8cf95f6fe87bc83594ad47359b353c`.
 
-### v4 (`patched-a08d6ab7-v4`, ticket #368) — préparée, PAS construite, PAS épinglée
+### v4 (`patched-a08d6ab7-v4`, ticket #368) — construite (run 52114222397), épinglée
 
 - Patchs v4 archivés et vérifiés statiquement : `git apply --check` puis
   application réelle des quatre dans l'ordre sur un clone local de
   `ggml-org/llama.cpp` au commit `a08d6ab729313aececdd998b2c803edce9600b87`
   (exit 0, arbre final identique aux patches v3 appliqués avec décalage).
-- Workflow `.github/workflows/build-llama-patched.yml` mis à jour : ref
-  amont exacte `a08d6ab7…`, défaut `patched-a08d6ab7-v4`, notes de release
-  v4, même ordre des quatre patches.
-- **Pins inchangés** : `defaults/main/00_core.yml` reste sur
-  `patched-ca717f3-v3` / son SHA256 / son URL. Le défaut du workflow (v4) et
-  le pin déployé (v3) diffèrent volontairement jusqu'à la phase 2.
-- **Rien n'a été mesuré sur la carte** : elle était endormie/injoignable
-  (préflight `ready=false`, wake désactivé). Aucune session SSH, aucun
-  `POST /admin/wake`, aucun cycle alimentation. Aucun build local n'a été
-  fait non plus (Windows sans `glslc` ni SDK Vulkan) : build CI et mesures
-  restent à la phase 2.
-- À faire en phase 2 : dispatcher le workflow après revue/merge, lire le run,
-  relever taille/SHA256/URL de l'asset v4, puis mettre à jour
-  `bc250_llama_version` / `bc250_llama_url` / `bc250_llama_sha256` et les
-  tests d'épinglage ensemble.
+- Workflow `.github/workflows/build-llama-patched.yml` : ref amont exacte
+  `a08d6ab7…`, défaut `patched-a08d6ab7-v4`, notes de release v4, même ordre
+  des quatre patches.
+- **Build CI et publication (phase 2 faite)** : le run **52114222397**
+  (succès, 27/12/2026, sur `main` `12b6660`) a construit et publié la release
+  `patched-a08d6ab7-v4`. Asset
+  `llama-patched-a08d6ab7-v4-bin-ubuntu-vulkan-x64.tar.gz`, **15 642 988
+  octets**, SHA256
+  `ce6c009e5c6f74ca23785aa88804a8db32f99f1f86841775320aaf40d857f2d2`
+  (concordant entre l'asset téléchargé, `SHA256SUMS.txt` et le digest API
+  GitHub) :
+  <https://github.com/atostivint/bc250-ansible/releases/download/patched-a08d6ab7-v4/llama-patched-a08d6ab7-v4-bin-ubuntu-vulkan-x64.tar.gz>
+- **Épinglage** : `defaults/main/00_core.yml` porte
+  `bc250_llama_version: "patched-a08d6ab7-v4"`, le gabarit
+  `bc250_llama_url` inchangé (qui résout exactement l'URL ci-dessus) et
+  `bc250_llama_sha256: "ce6c…f2d2"`. Le défaut du workflow et le pin courant
+  coïncident désormais sur v4. Les tests d'épinglage
+  (`test_atomic_and_pins.py`, `test_inference_and_presets.py`,
+  `test_llama_build_workflow.py`, `test_rebase_v4.py`) ont été mis à jour
+  ensemble.
+- **Aucune mesure carte, aucun apply carte** : la carte était
+  endormie/injoignable (préflight `ready=false`, wake désactivé). Aucune
+  session SSH, aucun `POST /admin/wake`, aucun cycle alimentation. Aucun build
+  local n'a été fait non plus (Windows sans `glslc` ni SDK Vulkan) : le build
+  est celui du run CI ci-dessus, les mesures runtime restent à faire sur carte.
 - Mesures carte différées (aucune n'est faite / aucun gain annoncé) :
   `test-backend-ops` et parité greedy des modèles MoE ; bench A/B de la
   release v4 vs v3 ; micro-tests A/B `GGML_VK_SPIRV_OPT=0`, KV
@@ -329,9 +355,8 @@ Reste à faire côté carte — `BLOQUÉ`, rien n'a été appliqué ni mesuré i
    (non faits : carte occupée/endormie, préflight non vert) ;
 2. apply via le CI/CD de `rouedad-infra` (pas d'apply manuel depuis un agent) ;
 3. validation sur la BC-250 : apply idempotent, smoke test `llama-swap`,
-   `test-backend-ops` et parité greedy sur les modèles MoE concernés ;
-4. build CI v4, dispatch, relevé du SHA256, puis pins v4 et tests carte de la
-   release v4.
+   `test-backend-ops`, parité greedy sur les modèles MoE concernés et bench
+   A/B de la release v4 vs v3.
 
 Aucun gain de performance n'est annoncé pour `patched-a08d6ab7-v4`, ni pour
 `patched-ca717f3-v3` (ni pour `patched-ca717f3-v2` et
@@ -341,8 +366,8 @@ Aucun gain de performance n'est annoncé pour `patched-a08d6ab7-v4`, ni pour
 
 ## Build CI and release (ticket #215)
 
-Depuis le ticket #368, ce workflow prépare la v4 (`patched-a08d6ab7-v4`) sur la
-base amont `a08d6ab7`, en plus des releases v1–v3 déjà publiées. Un workflow
+Depuis le ticket #368, ce workflow construit la v4 (`patched-a08d6ab7-v4`) sur
+la base amont `a08d6ab7`, en plus des releases v1–v3 déjà publiées. Un workflow
 reproductible, `.github/workflows/build-llama-patched.yml`, construit
 le binaire patché **hors de la carte** sur un runner GitHub-hosted
 `ubuntu-24.04` (Bazzite n'a ni `cmake` ni `glslc`). Il n'utilise aucun secret :
@@ -353,8 +378,10 @@ le binaire patché **hors de la carte** sur un runner GitHub-hosted
   (run 51163015822), v2 (run 51315571395) et v3 (run 51963427851) avaient été
   produites avec `version: patched-ca717f3-v1`, `patched-ca717f3-v2` puis le
   défaut `patched-ca717f3-v3`). Cette valeur sert à la fois de **tag de
-  release** et de nom du répertoire de premier niveau de l'archive. La v4
-  n'a pas encore été dispatchée ; sa release n'existe pas.
+  release** et de nom du répertoire de premier niveau de l'archive. La v4 a
+  été dispatchée avec ce défaut et publiée par le run **52114222397** (succès,
+  27/12/2026, `main` `12b6660`) ; sa release `patched-a08d6ab7-v4` existe et
+  porte l'asset `llama-patched-a08d6ab7-v4-bin-ubuntu-vulkan-x64.tar.gz`.
 - **Source** : `ggml-org/llama.cpp` épinglé au commit complet
   `a08d6ab729313aececdd998b2c803edce9600b87` (`a08d6ab7`, v4) ; en v3 c'était
   `ca717f3052fc52acb9c0849df901ced6dab34150`. Application séquentielle de
@@ -393,21 +420,24 @@ le binaire patché **hors de la carte** sur un runner GitHub-hosted
   du run GitHub Actions. Le récupérer tel quel après un run réussi ; ne jamais
   inventer de condensat ni d'URL avant ce run.
 
-**Phase 2 (faite pour `patched-ca717f3-v1`, `patched-ca717f3-v2` puis
-`patched-ca717f3-v3` ; PAS encore faite pour `patched-a08d6ab7-v4`)** : le
-SHA256 réel et l'URL de l'asset ont été relevés puis renseignés dans
+**Phase 2 (faite pour `patched-ca717f3-v1`, `patched-ca717f3-v2`,
+`patched-ca717f3-v3` puis `patched-a08d6ab7-v4`)** : le SHA256 réel et l'URL
+de l'asset ont été relevés puis renseignés dans
 `roles/bc250_node/defaults/main/00_core.yml` (`bc250_llama_version`,
-`bc250_llama_url`, `bc250_llama_sha256` pour v1/v2/v3), et
+`bc250_llama_url`, `bc250_llama_sha256` pour v1/v2/v3 puis v4), et
 `tasks/inference.yml` consomme `bc250_llama_url` à la place de l'ancienne URL
 amont codée en dur. Les tests d'épinglage (`tests/test_atomic_and_pins.py`)
-vérifient ces valeurs (le pin courant est v3 ; voir « État du déploiement »).
+vérifient ces valeurs (le pin courant est v4 ; voir « État du déploiement »).
 Pour la v3 (ticket #284), le run 51963427851 du 26/12/2026 a été lu, le
 SHA256 réel de l'asset publié relevé (asset 15 547 999 octets, SHA256
 `a2d51e71a7e310cfb3d8deda2f79dcbea5c7651585329750a1c8ddf8449232ff`), puis
 les trois variables et les tests d'épinglage mis à jour ensemble. Pour la v4
-(ticket #368), seuls les patches, le workflow et les tests statiques sont
-prêts : le pin reste v3 jusqu'au run v4 vérifié. La validation sur la carte
-reste à faire (voir « État du déploiement »).
+(ticket #368), le run 52114222397 du 27/12/2026 a été lu, le SHA256 réel de
+l'asset publié relevé (asset `llama-patched-a08d6ab7-v4-bin-ubuntu-vulkan-x64.tar.gz`,
+15 642 988 octets, SHA256
+`ce6c009e5c6f74ca23785aa88804a8db32f99f1f86841775320aaf40d857f2d2`), puis
+les trois variables et les tests d'épinglage mis à jour ensemble. La
+validation sur la carte reste à faire (voir « État du déploiement »).
 
 ## Comment les appliquer (recette de build, hors rôle)
 
@@ -424,14 +454,13 @@ git apply roles/bc250_node/files/patches/rms-norm-wg1024.patch
 puis compiler avec `-DGGML_VULKAN=ON` (les shaders SPIR-V sont générés par
 `glslc`) et `-DGGML_NATIVE=OFF`. Cette recette est celle appliquée par le
 workflow CI pour produire `patched-ca717f3-v1`, `patched-ca717f3-v2`,
-`patched-ca717f3-v3` (pin courant) puis, après dispatch et vérification,
-`patched-a08d6ab7-v4` (préparée, non construite) ; `bc250_llama_version` et
-`bc250_llama_sha256` ne doivent être changés qu'à partir d'un artefact
-réellement publié et vérifié. Le rebase v4 a été vérifié le 27/12/2026 sur un
+`patched-ca717f3-v3` (historique) puis `patched-a08d6ab7-v4` (pin courant,
+run 52114222397) ; `bc250_llama_version` et `bc250_llama_sha256` ne doivent
+être changés qu'à partir d'un artefact réellement publié et vérifié. Le rebase v4 a été vérifié le 27/12/2026 sur un
 clone local de `ggml-org/llama.cpp` : `git apply --check` puis application
 réelle des quatre patches dans l'ordre sur `a08d6ab7`, exit 0, zéro décalage,
 arbre final identique à l'application des patches v3 avec décalage. Aucun
-build local n'a été tenté (Windows sans `glslc` ni SDK Vulkan) : compilation
-et benchmarks restent à la CI (phase 2) et à la carte, qui était endormie et
-injoignable. La conversion Loyal-Puli (`convert_loyal_puli_to_gguf.py`) et le
-benchmark sur carte restent à faire.
+build local n'a été tenté (Windows sans `glslc` ni SDK Vulkan) : la
+compilation est faite par le run CI 52114222397, et les benchmarks restent à
+la carte, qui était endormie et injoignable. La conversion Loyal-Puli
+(`convert_loyal_puli_to_gguf.py`) et le benchmark sur carte restent à faire.

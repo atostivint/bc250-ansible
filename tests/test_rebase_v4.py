@@ -5,8 +5,9 @@ rebasés sur llama.cpp `a08d6ab729313aececdd998b2c803edce9600b87` : ce module
 vérifie, sans réseau ni dépôt llama.cpp, leur contenu exact (taille, lignes,
 SHA256, nombre de fichiers/hunks), la chaîne des blobs `index` pré/post qui
 prouve l'ordre d'application, la ref amont et le défaut `v4` du workflow,
-ainsi que le maintien du pin déployé v3 dans `00_core.yml` (phase 2 non
-faite). Stdlib uniquement (la CI n'installe ni pyyaml ni ansible).
+ainsi que le pin courant v4 dans `00_core.yml` (release construite par le run
+52114222397, phase 2 faite ; historique v3 conservé). Stdlib uniquement (la CI
+n'installe ni pyyaml ni ansible).
 """
 
 from __future__ import annotations
@@ -26,6 +27,13 @@ RAPPORT = RACINE / "docs/bc250/issue-368-rebase-v4.md"
 COMMIT_V4 = "a08d6ab729313aececdd998b2c803edce9600b87"
 VERSION_V4 = "patched-a08d6ab7-v4"
 PIN_V3 = "patched-ca717f3-v3"
+SHA256_V4 = "ce6c009e5c6f74ca23785aa88804a8db32f99f1f86841775320aaf40d857f2d2"
+SHA256_V3 = "a2d51e71a7e310cfb3d8deda2f79dcbea5c7651585329750a1c8ddf8449232ff"
+RUN_CI_V4 = "52114222397"
+URL_V4 = (
+    "https://github.com/atostivint/bc250-ansible/releases/download/"
+    "patched-a08d6ab7-v4/llama-patched-a08d6ab7-v4-bin-ubuntu-vulkan-x64.tar.gz"
+)
 
 #: Ordre impératif d'application sur a08d6ab7.
 ORDRE = (
@@ -219,7 +227,7 @@ class PatchesRebasesV4(unittest.TestCase):
 
 
 class WorkflowEtPinV4(unittest.TestCase):
-    """Workflow v4 (ref a08d6ab7, défaut v4) et pin v3 inchangé jusqu'à phase 2."""
+    """Workflow v4 (ref a08d6ab7, défaut v4) et pin courant v4 (run 52114222397)."""
 
     def setUp(self) -> None:
         self.workflow = _lire(WORKFLOW)
@@ -229,7 +237,7 @@ class WorkflowEtPinV4(unittest.TestCase):
         self.assertIn(f'default: "{VERSION_V4}"', self.workflow)
         self.assertNotIn("ref: ca717f3052fc52acb9c0849df901ced6dab34150", self.workflow)
         self.assertNotIn('default: "patched-ca717f3-v3"', self.workflow)
-        self.assertIn(f"VERSION: $" + "{{ inputs.version }}", self.workflow)
+        self.assertIn("VERSION: $" + "{{ inputs.version }}", self.workflow)
         # Notes de release : commit amont v4 exact + 4 patches + mention v4.
         notes = next(l for l in self.workflow.splitlines() if "NOTES=" in l)
         self.assertIn(COMMIT_V4, notes)
@@ -246,15 +254,26 @@ class WorkflowEtPinV4(unittest.TestCase):
             self.assertIn(f"roles/bc250_node/files/patches/{nom}", ligne)
             self.assertIn("$GITHUB_WORKSPACE", ligne)
 
-    def test_pin_deploye_reste_v3_et_v4_non_epinglee(self):
+    def test_pin_courant_est_v4_et_coherent_avec_url_sha_release(self):
         defauts = _lire(DEFAUTS)
-        self.assertIn(f'bc250_llama_version: "{PIN_V3}"', defauts)
-        self.assertIn(
-            'bc250_llama_sha256: "a2d51e71a7e310cfb3d8deda2f79dcbea5c7651585329750a1c8ddf8449232ff"',
-            defauts,
-        )
-        self.assertNotIn(VERSION_V4, defauts)
-        self.assertNotIn("a08d6ab7", defauts)
+        version = re.search(r'^bc250_llama_version:\s*"([^"]+)"', defauts, re.MULTILINE)
+        self.assertIsNotNone(version, "bc250_llama_version absent des defaults")
+        self.assertEqual(version.group(1), VERSION_V4)
+        self.assertIn(f'bc250_llama_version: "{VERSION_V4}"', defauts)
+        self.assertIn(f'bc250_llama_sha256: "{SHA256_V4}"', defauts)
+        url = re.search(r'^bc250_llama_url:\s*"([^"]+)"', defauts, re.MULTILINE)
+        self.assertIsNotNone(url, "bc250_llama_url absent des defaults")
+        self.assertIn("{{ bc250_llama_version }}", url.group(1))
+        self.assertEqual(url.group(1).replace("{{ bc250_llama_version }}", version.group(1)), URL_V4)
+        # Le SHA courant est bien un condensat complet, pas une troncature.
+        self.assertRegex(SHA256_V4, r"^[0-9a-f]{64}$")
+        # Le pin v3 (release précédente) n'est plus qu'historique.
+        self.assertNotIn(f'bc250_llama_version: "{PIN_V3}"', defauts)
+        self.assertNotIn(f'bc250_llama_sha256: "{SHA256_V3}"', defauts)
+        self.assertIn(PIN_V3, defauts)
+        self.assertIn(SHA256_V3, defauts)
+        # Le défaut du workflow coïncide avec le pin courant.
+        self.assertIn(f'default: "{VERSION_V4}"', self.workflow)
         # Les patches restent hors des tâches et des defaults Ansible.
         taches = "\n".join(_lire(p) for p in sorted((ROLE / "tasks").glob("*.yml")))
         self.assertNotIn("files/patches", taches)
@@ -272,6 +291,13 @@ class WorkflowEtPinV4(unittest.TestCase):
             "endormie",
             "injoignable",
             "Aucun gain de performance n'est annoncé pour `patched-a08d6ab7-v4`",
+            # Phase 2 : release v4 construite (run 52114222397) et épinglée.
+            RUN_CI_V4,
+            "15 642 988",
+            SHA256_V4,
+            "llama-patched-a08d6ab7-v4-bin-ubuntu-vulkan-x64.tar.gz",
+            URL_V4,
+            "épinglée",
         ):
             self.assertIn(fragment, readme, msg=fragment)
         for nom, attendu in ATTENDUS.items():
@@ -279,6 +305,8 @@ class WorkflowEtPinV4(unittest.TestCase):
             self.assertIn(attendu["sha256"], readme)
         for taille in ("28 632", "755", "7 314", "3 572"):
             self.assertIn(taille, readme)
+        for obsolete in ("PAS construite", "PAS épinglée", "non construite"):
+            self.assertNotIn(obsolete, readme, msg=obsolete)
         rapport = _lire(RAPPORT)
         for fragment in (
             "368",
@@ -300,8 +328,17 @@ class WorkflowEtPinV4(unittest.TestCase):
             "parité greedy",
             "bench A/B",
             "phase 2",
+            # Phase 2 : run, asset, taille, SHA256 et épinglage documentés.
+            RUN_CI_V4,
+            "15 642 988",
+            SHA256_V4,
+            URL_V4,
+            "épinglée",
+            "bc250_llama_version",
         ):
             self.assertIn(fragment, rapport, msg=fragment)
+        for obsolete in ("release v4 non construite", "pins v3 inchangés", "PAS encore"):
+            self.assertNotIn(obsolete, rapport, msg=obsolete)
 
 
 if __name__ == "__main__":
