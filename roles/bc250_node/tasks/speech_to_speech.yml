@@ -17,7 +17,9 @@
 # routeur (`bc250_llama_port`) devient injoignable et la passerelle coupe la
 # prise.
 - name: Serveur speech-to-speech
-  when: bc250_s2s_enabled | bool and 'LFM3-Audio-2B-Q4_K_M' in bc250_model_ids_active
+  # Ticket #357 : le Live n'utilise plus LFM3-Audio-2B (swap exclusif) mais le
+  # processus audiocpp `tts-fr` (alias parakeet-tdt-v3 + pocket-tts-fr).
+  when: bc250_s2s_enabled | bool and bc250_tts_active | bool and bc250_audio_extra_models_enabled | bool
   block:
     - name: Répertoires du serveur vocal
       ansible.builtin.file:
