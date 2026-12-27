@@ -654,3 +654,103 @@ class CoResidenceAudioCpp(unittest.TestCase):
             '"max_loaded_models": {{ bc250_audio_max_loaded_models | int }},', self.kokoro
         )
         self.assertNotIn('"max_loaded_models": 1,', self.kokoro)
+
+
+class STTLiveParakeetEtTTSCoResident(unittest.TestCase):
+    """Ticket #357 : STT Live HTTP Parakeet-TDT-v3 + TTS PocketTTS-FR alba.
+
+    Mesures carte du 27/12/2026 (docs/bc250/issue-357-s2s-subsecond.md) :
+    faster-whisper-small CPU 2,69-2,85 s/clip contre 0,11-0,16 s/clip pour
+    Parakeet via `--stt openai` (WER 1,85 %) ; PocketTTS alba WAV bufferisé
+    0,11-0,20 s contre LFM3 flux 0,08-0,16 s mais chargement à froid 7,4 s.
+    Les deux modèles vivent dans le même processus audiocpp `tts-fr` et restent
+    co-résidents grâce à `max_loaded_models: 2`.
+    """
+
+    def setUp(self) -> None:
+        self.defauts = _lire_defauts()
+        self.unite = _lire(ROLE / "templates/speech-to-speech.service.j2")
+        self.taches = _lire(ROLE / "tasks/speech_to_speech.yml")
+
+    def _valeur(self, variable: str) -> str:
+        trouve = re.search(
+            rf'^{variable}: "?([^"\s]+)"?\s*$', self.defauts, re.MULTILINE
+        )
+        self.assertIsNotNone(trouve, f"{variable} doit être défini dans les defaults")
+        return trouve.group(1)
+
+    def test_stt_live_appelle_parakeet_par_http_openai(self):
+        self.assertEqual(self._valeur("bc250_s2s_stt_backend"), "openai")
+        self.assertEqual(self._valeur("bc250_s2s_stt_model"), "parakeet-tdt-v3")
+        self.assertEqual(self._valeur("bc250_s2s_stt_language"), "fr")
+        self.assertEqual(self._valeur("bc250_s2s_stt_response_format"), "json")
+        self.assertIn(
+            'bc250_s2s_stt_base_url: "http://127.0.0.1:{{ bc250_llama_port }}/v1"',
+            self.defauts,
+        )
+        # Plus de faster-whisper comme backend par défaut (le paquet reste
+        # installé pour rollback, mais l'unité ne le charge plus).
+        self.assertNotIn("Systran/faster-whisper-small", self.defauts)
+        for fragment in (
+            "--stt {{ bc250_s2s_stt_backend }}",
+            "--openai_stt_base_url {{ bc250_s2s_stt_base_url }}",
+            "--openai_stt_model {{ bc250_s2s_stt_model }}",
+            "--openai_stt_language {{ bc250_s2s_stt_language }}",
+            "--openai_stt_response_format {{ bc250_s2s_stt_response_format }}",
+            "--openai_stt_timeout {{ bc250_s2s_stt_timeout }}",
+        ):
+            with self.subTest(fragment=fragment):
+                self.assertIn(fragment, self.unite)
+        self.assertNotIn("--stt faster-whisper", self.unite)
+        self.assertNotIn("faster_whisper_stt", self.unite)
+
+    def test_tts_live_pockettts_coresident_en_wav(self):
+        self.assertEqual(self._valeur("bc250_s2s_tts_backend"), "openai")
+        self.assertEqual(self._valeur("bc250_s2s_openai_tts_model"), "pocket-tts-fr")
+        self.assertEqual(self._valeur("bc250_s2s_openai_tts_voice"), "alba")
+        # audio.cpp renvoie toujours audio/wav : le handler speech-to-speech
+        # refuse WAV quand on demande pcm, d'où response_format=wav.
+        self.assertEqual(self._valeur("bc250_s2s_openai_tts_response_format"), "wav")
+        self.assertIn(
+            'bc250_s2s_openai_tts_base_url: "http://127.0.0.1:{{ bc250_llama_port }}/v1"',
+            self.defauts,
+        )
+        self.assertNotIn('bc250_s2s_openai_tts_model: "LFM3-Audio-2B-Q4_K_M"', self.defauts)
+        for fragment in (
+            "--tts {{ bc250_s2s_tts_backend }}",
+            "--openai_tts_base_url {{ bc250_s2s_openai_tts_base_url }}",
+            "--openai_tts_model {{ bc250_s2s_openai_tts_model }}",
+            '--openai_tts_voice "{{ bc250_s2s_openai_tts_voice }}"',
+            "--openai_tts_response_format {{ bc250_s2s_openai_tts_response_format }}",
+        ):
+            with self.subTest(fragment=fragment):
+                self.assertIn(fragment, self.unite)
+        self.assertNotIn("LFM3-Audio-2B-Q4_K_M", self.unite)
+
+    def test_activation_suit_le_pack_audio_sans_lfm3(self):
+        # LFM3 n'est plus requis : le Live dépend d'audio.cpp (`tts-fr`) et du
+        # pack étendu qui porte les alias parakeet-tdt-v3 et pocket-tts-fr.
+        self.assertNotIn("LFM3-Audio-2B-Q4_K_M", self.taches)
+        self.assertIn(
+            "when: bc250_s2s_enabled | bool and bc250_tts_active | bool "
+            "and bc250_audio_extra_models_enabled | bool",
+            self.taches,
+        )
+
+    def test_alias_audio_cpp_presents_dans_le_pack_etendu(self):
+        # Les modèles configurés pour le Live doivent être des alias du pack
+        # audio.cpp (`tts-fr`) : un renommage d'alias côté pack ou un modèle
+        # hors `bc250_audio_extra_models` doit faire échouer ce test.
+        bloc = self.defauts.split("bc250_audio_extra_models:")[1].split(
+            "bc250_pocket_tts_fr_embeddings:"
+        )[0]
+        ids_pack = set(re.findall(r'^\s*- id: "([^"]+)"', bloc, re.MULTILINE))
+        for model_id in ("parakeet-tdt-v3", "pocket-tts-fr"):
+            with self.subTest(model_id=model_id):
+                self.assertIn(model_id, ids_pack)
+        self.assertEqual(self._valeur("bc250_s2s_stt_backend"), "openai")
+        self.assertEqual(self._valeur("bc250_s2s_tts_backend"), "openai")
+        self.assertIn(self._valeur("bc250_s2s_stt_model"), ids_pack)
+        self.assertIn(self._valeur("bc250_s2s_openai_tts_model"), ids_pack)
+        # max_loaded_models=2 est la condition de co-résidence Parakeet+Pocket.
+        self.assertRegex(self.defauts, r"(?m)^bc250_audio_max_loaded_models: 2\s*$")

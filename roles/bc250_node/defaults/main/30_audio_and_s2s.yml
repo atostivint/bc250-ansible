@@ -160,23 +160,35 @@ bc250_s2s_host: "0.0.0.0"
 bc250_s2s_port: 8765
 # Un seul pipeline : Conduit Local Live n'autorise qu'un appel Live par profil.
 bc250_s2s_pipelines: 1
-# 18/11/2026 soir : small remplace large-v3-turbo. Mesuré sur la carte avec un
-# seul pipeline et la langue forcée : 2,35-3,21 s par clip contre 11-15 s, avec
-# la même transcription sur trois clips français. tiny est plus rapide mais
-# perd des mots sur les énoncés courts.
-bc250_s2s_stt_model: "Systran/faster-whisper-small"
+# Ticket #357 (campagne du 27/12/2026) : le STT Live n'est plus faster-whisper
+# CPU (2,69-2,85 s/clip mesuré) mais le backend HTTP OpenAI-compatible du paquet
+# speech-to-speech 1.1.0 (`--stt openai`), qui appelle l'alias llama-swap
+# `parakeet-tdt-v3` (audio.cpp Vulkan, 0,11-0,16 s/clip à chaud, WER 1,85 %).
+# Le même processus audiocpp sert le TTS `pocket-tts-fr` (voix alba, WAV
+# bufferisé, 0,11-0,20 s à chaud) : max_loaded_models=2 garde Parakeet et
+# PocketTTS co-résidents, sans swap exclusif avec LFM3-Audio-2B.
+# faster-whisper reste installé dans le venv (pin ci-dessous) pour rollback,
+# mais n'est plus chargé par l'unité.
+bc250_s2s_stt_backend: "openai"
+bc250_s2s_stt_base_url: "http://127.0.0.1:{{ bc250_llama_port }}/v1"
+bc250_s2s_stt_model: "parakeet-tdt-v3"
 bc250_s2s_stt_language: "fr"
+bc250_s2s_stt_response_format: "json"
+bc250_s2s_stt_timeout: 30
 # Backend TTS : le serveur vocal appelle /v1/audio/speech du routeur llama-swap
-# local (LFM3-Audio-2B), tandis que le LLM reste Conduit Local Live
-# (deepseek-v4.1-flash côté Hermes). Le handler OpenAI impose un champ voice :
-# LFM3 accepte une voix vide, passée explicitement dans l'unité.
+# local (alias `pocket-tts-fr` -> modèle llama-swap `tts-fr`/audiocpp), tandis
+# que le LLM reste Conduit Local Live (deepseek-v4.1-flash côté Hermes).
+# audio.cpp renvoie toujours un WAV bufferisé (audio/wav) même avec
+# response_format=pcm : le handler speech-to-speech exige response_format=wav
+# pour ce type MIME (sinon « returned wav audio for requested pcm format »).
+# TTFA = durée de synthèse de la première phrase (stream_batch_sentences=1).
 bc250_s2s_tts_backend: "openai"
 bc250_s2s_openai_tts_base_url: "http://127.0.0.1:{{ bc250_llama_port }}/v1"
-bc250_s2s_openai_tts_model: "LFM3-Audio-2B-Q4_K_M"
-bc250_s2s_openai_tts_voice: ""
+bc250_s2s_openai_tts_model: "pocket-tts-fr"
+bc250_s2s_openai_tts_voice: "alba"
 bc250_s2s_openai_tts_api_key: ""
 bc250_s2s_openai_tts_language: "fr"
-bc250_s2s_openai_tts_response_format: "pcm"
+bc250_s2s_openai_tts_response_format: "wav"
 bc250_s2s_openai_tts_sample_rate: 24000
 bc250_s2s_conduit_base_url: ""
 # Versions épinglées. Python 3.15 du système ne va pas (onnxruntime n'a pas de
