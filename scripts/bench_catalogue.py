@@ -6,6 +6,15 @@ Usage :
   python3 scripts/bench_catalogue.py --out-jsonl /tmp/campagne.jsonl --out-md /tmp/campagne.md
   python3 scripts/bench_catalogue.py --skip-embeddings --reasoning-effort low \
       --out-jsonl /tmp/campagne.jsonl --out-md /tmp/campagne.md
+  python3 scripts/bench_catalogue.py --profile agent-code --dry-run --models id1,id2
+  python3 scripts/bench_catalogue.py --profile agent-code --models id1,id2 \
+      --out-jsonl /tmp/agent-code.jsonl --out-md /tmp/agent-code.md
+
+Profil `agent-code` (#417) : prefill longs 8k/16k déterministes (TTFT, débit,
+ratio cache_reuse exposé par le serveur ou 0 explicite), scénario d'outils
+multi-tours (read_file, edit_file, grep, run_command, list_files ; schémas
+JSON stricts), patches Python vérifiés par exécution locale en bac temporaire
+borné. Le profil `standard` (défaut) garde exactement son comportement.
 
 Le script benche en séquence une liste de modèles du catalogue avec une grille
 homogène et débruitée : `seed=42`, `temperature=0`, décodage prose + code,
@@ -26,11 +35,15 @@ codée en dur : la passerelle et la cible SSH viennent de l'environnement via
 from __future__ import annotations
 
 import argparse
+import ast
 import contextlib
 import json
+import os
 import pathlib
 import re
+import subprocess
 import sys
+import tempfile
 from datetime import datetime, timezone
 
 _ICI = pathlib.Path(__file__).resolve().parent
@@ -67,6 +80,39 @@ COLONNES_NUMERIQUES = {
 
 _RE_ID = re.compile(r'^  - id: "?([^"\n]+)"?\s*$')
 _RE_AUDIO = re.compile(r'^bc250_audio_chat_model:\s*"([^"]+)"', re.MULTILINE)
+
+# --- Profil agent-code (#417) --------------------------------------------
+PROFILES = ("standard", "agent-code")
+PREFILL_TARGETS_DEFAUT = (8000, 16000)
+MAX_TOKENS_PREFILL_AGENT = 16
+MAX_TOKENS_TOOL_AGENT = 512
+MAX_TOKENS_PATCH = 512
+PATCH_TIMEOUT_S = 5.0
+_CTX_CHARS_PAR_TOKEN = 4  # estimation grossière pour dimensionner le contexte
+
+TABLE_COLONNES_AGENT = (
+    "id", "decode_prose", "decode_code", "prefill_8k", "ttft_8k_ms",
+    "prefill_16k", "ttft_16k_ms", "cache_reuse", "tool", "patch",
+    "mem_avail_min_mib", "temp_max_c", "sclk_mhz", "statut",
+)
+COLONNES_NUMERIQUES_AGENT = {
+    "decode_prose", "decode_code", "prefill_8k", "ttft_8k_ms",
+    "prefill_16k", "ttft_16k_ms", "cache_reuse", "tool_ratio", "patch_ratio",
+    "mem_avail_min_mib", "gtt_used", "temp_max_c", "sclk_mhz",
+}
+COLONNES_TRI_AGENT = set(TABLE_COLONNES_AGENT) | {"tool_ratio", "patch_ratio"}
+
+AGENT_SYSTEM = {
+    "role": "system",
+    "content": (
+        "Tu es un agent de développement logiciel. Utilise les outils fournis quand "
+        "c'est nécessaire et réponds brièvement en français."
+    ),
+}
+AGENT_PREFILL_QUESTION = (
+    "\n\n---\nD'après les modules ci-dessus, réponds en une phrase : quel module "
+    "contient la fonction de facturation et que fait-elle ?"
+)
 
 
 class BenchError(RuntimeError):
@@ -180,6 +226,8 @@ def resolve_models(args, swap_path: pathlib.Path = SWAP_DEFAUT):
 
 
 def format_plan(modeles, ignores, args) -> str:
+    if getattr(args, "profile", "standard") == "agent-code":
+        return format_plan_agent(modeles, ignores, args)
     lignes = [
         "=== bench_catalogue — plan d'exécution (dry-run) ===",
         f"Modèles ({len(modeles)}) : " + (", ".join(modeles) if modeles else "(aucun)"),
@@ -461,13 +509,17 @@ def _valeur_tri(rec: dict, colonne: str):
     return rec.get(colonne)
 
 
-def sort_records(records, sort_by: str | None):
+def sort_records(records, sort_by: str | None, profile: str = "standard"):
     """Trie une copie : métriques numériques décroissantes (n/a en dernier)."""
     if not sort_by:
         return list(records)
-    if sort_by not in TABLE_COLONNES:
+    if profile == "agent-code":
+        colonnes_tri, numeriques = COLONNES_TRI_AGENT, COLONNES_NUMERIQUES_AGENT
+    else:
+        colonnes_tri, numeriques = set(TABLE_COLONNES), COLONNES_NUMERIQUES
+    if sort_by not in colonnes_tri:
         raise ValueError(f"colonne de tri inconnue : {sort_by}")
-    if sort_by in COLONNES_NUMERIQUES:
+    if sort_by in numeriques:
         def est_nombre(r):
             v = _valeur_tri(r, sort_by)
             return isinstance(v, (int, float)) and not isinstance(v, bool)
@@ -515,9 +567,41 @@ def _format_statut(rec: dict) -> str:
     return "erreur: " + _echapper(err)
 
 
-def _cellule(rec: dict, colonne: str) -> str:
+def _format_tool(rec: dict) -> str:
+    t = rec.get("tool")
+    if not isinstance(t, dict):
+        return "n/a"
+    return (
+        f"appels:{t.get('calls_valid')}/{t.get('calls_total')} "
+        f"tours:{t.get('turns_ok')}/{t.get('turns_total')}"
+    )
+
+
+def _format_patch(rec: dict) -> str:
+    p = rec.get("patch")
+    if not isinstance(p, dict):
+        return "n/a"
+    return f"{p.get('passed')}/{p.get('total')}"
+
+
+def _cellule(rec: dict, colonne: str, profile: str = "standard") -> str:
     if colonne == "id":
         return _echapper(rec.get("model") or "")
+    if profile == "agent-code":
+        if colonne in ("decode_prose", "decode_code", "prefill_8k", "ttft_8k_ms",
+                       "prefill_16k", "ttft_16k_ms", "temp_max_c"):
+            return _fmt_nombre(rec.get(colonne), 1)
+        if colonne == "cache_reuse":
+            return _fmt_nombre(rec.get(colonne), 3)
+        if colonne in ("mem_avail_min_mib", "gtt_used", "sclk_mhz"):
+            return _fmt_nombre(rec.get(colonne), None)
+        if colonne == "tool":
+            return _format_tool(rec)
+        if colonne == "patch":
+            return _format_patch(rec)
+        if colonne == "statut":
+            return _format_statut(rec)
+        return "n/a"
     if colonne in ("decode_prose", "decode_code", "prefill_800", "ttft_ms", "temp_max_c"):
         return _fmt_nombre(rec.get(colonne), 1)
     if colonne in ("mem_avail_min_mib", "gtt_used", "sclk_mhz"):
@@ -529,20 +613,21 @@ def _cellule(rec: dict, colonne: str) -> str:
     return "n/a"
 
 
-def render_markdown(records) -> str:
+def render_markdown(records, profile: str = "standard") -> str:
     """Tableau Markdown comparatif, une ligne par modèle (erreurs incluses)."""
+    colonnes = TABLE_COLONNES_AGENT if profile == "agent-code" else TABLE_COLONNES
     lignes = [
-        "| " + " | ".join(TABLE_COLONNES) + " |",
-        "| " + " | ".join("---" for _ in TABLE_COLONNES) + " |",
+        "| " + " | ".join(colonnes) + " |",
+        "| " + " | ".join("---" for _ in colonnes) + " |",
     ]
     for rec in records:
-        lignes.append("| " + " | ".join(_cellule(rec, c) for c in TABLE_COLONNES) + " |")
+        lignes.append("| " + " | ".join(_cellule(rec, c, profile) for c in colonnes) + " |")
     return "\n".join(lignes) + "\n"
 
 
-def _ecrire_markdown(chemin: pathlib.Path, records) -> None:
+def _ecrire_markdown(chemin: pathlib.Path, records, profile: str = "standard") -> None:
     with open(chemin, "w", encoding="utf-8", newline="\n") as f:
-        f.write(render_markdown(records))
+        f.write(render_markdown(records, profile))
 
 
 def run_campaign(
@@ -555,8 +640,13 @@ def run_campaign(
     generate_fn=None,
     memory_fn=None,
     api_fn=None,
+    profile: str = "standard",
+    prefill_targets=PREFILL_TARGETS_DEFAUT,
+    patch_timeout_s: float = PATCH_TIMEOUT_S,
 ):
     """Exécute le lot : keep-awake unique, erreurs isolées, exports incrémentaux."""
+    if profile not in PROFILES:
+        raise ValueError(f"profil inconnu : {profile}")
     records: list[dict] = []
     chemin_jsonl = pathlib.Path(out_jsonl) if out_jsonl else None
     chemin_md = pathlib.Path(out_md) if out_md else None
@@ -572,21 +662,1235 @@ def run_campaign(
         with keep_awake(api_fn):
             for modele in modeles:
                 try:
-                    rec = bench_model(
-                        modele,
-                        reasoning_effort=reasoning_effort,
-                        generate_fn=generate_fn,
-                        memory_fn=memory_fn,
-                    )
+                    if profile == "agent-code":
+                        rec = bench_model_agent_code(
+                            modele,
+                            reasoning_effort=reasoning_effort,
+                            generate_fn=generate_fn,
+                            memory_fn=memory_fn,
+                            prefill_targets=prefill_targets,
+                            patch_timeout_s=patch_timeout_s,
+                        )
+                    else:
+                        rec = bench_model(
+                            modele,
+                            reasoning_effort=reasoning_effort,
+                            generate_fn=generate_fn,
+                            memory_fn=memory_fn,
+                        )
                 except Exception as exc:  # noqa: BLE001 - dernier filet par modèle
-                    rec = _record_erreur(modele, exc, reasoning_effort)
+                    if profile == "agent-code":
+                        rec = _record_erreur_agent(
+                            modele, exc, reasoning_effort,
+                            prefill_targets, patch_timeout_s,
+                        )
+                    else:
+                        rec = _record_erreur(modele, exc, reasoning_effort)
                 records.append(rec)
                 if flux is not None:
                     flux.write(json.dumps(rec, ensure_ascii=False) + "\n")
                     flux.flush()
                 if chemin_md is not None:
-                    _ecrire_markdown(chemin_md, sort_records(records, sort_by))
+                    _ecrire_markdown(
+                        chemin_md,
+                        sort_records(records, sort_by, profile=profile),
+                        profile=profile,
+                    )
     return records
+
+
+# ---------------------------------------------------------------------------
+# Profil agent-code (#417) : prefill longs 8k/16k, cache_reuse, outils
+# multi-tours, patches Python exécutés en bac temporaire.
+# ---------------------------------------------------------------------------
+
+
+def _est_nombre(valeur) -> bool:
+    return isinstance(valeur, (int, float)) and not isinstance(valeur, bool)
+
+
+def estimate_tokens(texte: str) -> int:
+    """Estimation locale grossière (~4 caractères par jeton), jamais un timing."""
+    return max(1, (len(texte or "") + _CTX_CHARS_PAR_TOKEN - 1) // _CTX_CHARS_PAR_TOKEN)
+
+
+def _module_code(index: int) -> str:
+    """Extrait de code déterministe (aucun aléa, aucune horloge)."""
+    a = (index * 2654435761) % 97 + 1
+    b = (index * 40503) % 31 + 2
+    nom = f"module_{index:04d}"
+    return (
+        f"# fichier {nom}.py — extrait de depot (deterministe)\n"
+        "from dataclasses import dataclass\n\n\n"
+        f"@dataclass\nclass Config{index}:\n"
+        f"    retries: int = {a}\n"
+        f"    timeout_s: float = {b}.5\n\n\n"
+        f"def normaliser_{nom}(valeurs: list[int]) -> list[int]:\n"
+        f"    \"\"\"Ramene chaque valeur dans [0, {a}].\"\"\"\n"
+        f"    return [min(max(v, 0), {a}) for v in valeurs]\n\n\n"
+        f"def total_{nom}(valeurs: list[int]) -> int:\n"
+        f"    return sum(normaliser_{nom}(valeurs))\n\n\n"
+        f"def filtre_{nom}(valeurs: list[int]) -> list[int]:\n"
+        f"    return [v for v in valeurs if v % {b} == 0]\n\n"
+    )
+
+
+def build_code_context(target_tokens: int, seed: int = SEED) -> str:
+    """Contexte type dépôt de code, déterministe, dimensionné par estimation.
+
+    La taille réelle en jetons n'est connue que du serveur (`prompt_n`,
+    `usage.prompt_tokens`) : `target_tokens` ne pilote que la génération locale.
+    """
+    if not isinstance(target_tokens, int) or isinstance(target_tokens, bool) or target_tokens < 1:
+        raise ValueError("target_tokens doit être un entier strictement positif")
+    morceaux = [f"# Contexte depot synthetique — cible ~{target_tokens} jetons (seed={seed})\n"]
+    total_chars = len(morceaux[0])
+    index = 0
+    seuil = target_tokens * _CTX_CHARS_PAR_TOKEN
+    while total_chars < seuil:
+        index += 1
+        bloc = _module_code(index)
+        morceaux.append(bloc)
+        total_chars += len(bloc)
+    return "".join(morceaux)
+
+
+# --- Outils et validation stricte des arguments ----------------------------
+
+TOOLS_AGENT_CODE = [
+    {
+        "type": "function",
+        "function": {
+            "name": "read_file",
+            "description": "Lit un fichier du dépôt (lignes numérotées à partir de 1, bornes incluses).",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string", "description": "Chemin relatif du fichier"},
+                    "start_line": {"type": "integer", "minimum": 1},
+                    "end_line": {"type": "integer", "minimum": 1},
+                },
+                "required": ["path"],
+                "additionalProperties": False,
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "edit_file",
+            "description": "Remplace old_string par new_string dans un fichier du dépôt.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string"},
+                    "old_string": {"type": "string"},
+                    "new_string": {"type": "string"},
+                    "replace_all": {"type": "boolean"},
+                },
+                "required": ["path", "old_string", "new_string"],
+                "additionalProperties": False,
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "grep",
+            "description": "Cherche une expression régulière dans les fichiers du dépôt.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "pattern": {"type": "string"},
+                    "path": {"type": "string"},
+                    "max_results": {"type": "integer", "minimum": 1, "maximum": 100},
+                },
+                "required": ["pattern"],
+                "additionalProperties": False,
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "run_command",
+            "description": "Exécute une commande shell dans le dépôt (tests, etc.).",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "command": {"type": "string"},
+                    "cwd": {"type": "string"},
+                    "timeout_s": {"type": "integer", "minimum": 1, "maximum": 600},
+                },
+                "required": ["command"],
+                "additionalProperties": False,
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "list_files",
+            "description": "Liste les fichiers d'un répertoire du dépôt.",
+            "parameters": {
+                "type": "object",
+                "properties": {"path": {"type": "string"}},
+                "required": [],
+                "additionalProperties": False,
+            },
+        },
+    },
+]
+
+
+def _type_ok(valeur, attendu) -> bool:
+    if attendu == "string":
+        return isinstance(valeur, str)
+    if attendu == "integer":
+        return isinstance(valeur, int) and not isinstance(valeur, bool)
+    if attendu == "number":
+        return _est_nombre(valeur)
+    if attendu == "boolean":
+        return isinstance(valeur, bool)
+    if attendu == "array":
+        return isinstance(valeur, list)
+    if attendu == "object":
+        return isinstance(valeur, dict)
+    return True
+
+
+def validate_arguments(nom, arguments, tools=None):
+    """Valide les arguments d'un outil contre son schéma JSON strict.
+
+    Retourne `(ok, erreur, arguments_parsés)`. Rejette : outil inconnu, JSON
+    invalide, arguments non-objet, champ requis manquant, champ parasite
+    (`additionalProperties: false`), type incorrect (booléen refusé pour un
+    entier) et bornes `minimum`/`maximum`.
+    """
+    tools = TOOLS_AGENT_CODE if tools is None else tools
+    schemas = {}
+    for outil in tools or []:
+        try:
+            fn = outil["function"]
+            schemas[fn["name"]] = fn.get("parameters") or {}
+        except (TypeError, KeyError):
+            continue
+    if not isinstance(nom, str) or nom not in schemas:
+        return False, f"outil inconnu: {nom!r}", None
+    schema = schemas[nom] if isinstance(schemas[nom], dict) else {}
+    if isinstance(arguments, str):
+        try:
+            arguments = json.loads(arguments)
+        except (json.JSONDecodeError, TypeError, ValueError) as exc:
+            return False, f"arguments JSON invalide: {str(exc)[:80]}", None
+    elif arguments is None:
+        arguments = {}
+    if not isinstance(arguments, dict):
+        return False, f"arguments doivent etre un objet JSON (recu {type(arguments).__name__})", None
+    props = schema.get("properties") or {}
+    required = schema.get("required") or []
+    manquants = [c for c in required if c not in arguments]
+    if manquants:
+        return False, "champs requis manquants: " + ",".join(str(c) for c in manquants), None
+    if schema.get("additionalProperties") is False:
+        parasites = sorted(set(arguments) - set(props))
+        if parasites:
+            return False, "champ parasite: " + ",".join(parasites), None
+    for cle, valeur in arguments.items():
+        spec = props.get(cle)
+        if not isinstance(spec, dict):
+            continue
+        attendu = spec.get("type")
+        if attendu and not _type_ok(valeur, attendu):
+            return (
+                False,
+                f"type invalide pour {cle}: attendu {attendu}, recu {type(valeur).__name__}",
+                None,
+            )
+        if _est_nombre(valeur) and not isinstance(valeur, bool):
+            minimum, maximum = spec.get("minimum"), spec.get("maximum")
+            if _est_nombre(minimum) and valeur < minimum:
+                return False, f"{cle} < minimum {minimum}", None
+            if _est_nombre(maximum) and valeur > maximum:
+                return False, f"{cle} > maximum {maximum}", None
+    return True, None, arguments
+
+
+def validate_tool_call(call, tools=None):
+    """Valide un appel normalisé `{"name", "arguments_raw"}` ou OpenAI."""
+    if not isinstance(call, dict):
+        return {"ok": False, "name": None, "arguments": None, "error": "appel non objet"}
+    nom = call.get("name")
+    brut = call.get("arguments_raw", call.get("arguments"))
+    if nom is None and isinstance(call.get("function"), dict):
+        nom = call["function"].get("name")
+        brut = call["function"].get("arguments", brut)
+    ok, erreur, args = validate_arguments(nom, brut, tools)
+    return {
+        "ok": ok,
+        "name": nom if isinstance(nom, str) else None,
+        "arguments": args if ok else None,
+        "error": erreur,
+    }
+
+
+def _normaliser_candidat(obj, fallback_id):
+    if not isinstance(obj, dict):
+        return None
+    if isinstance(obj.get("function"), dict):
+        fn = obj["function"]
+        nom = fn.get("name")
+        brut = fn.get("arguments", fn.get("parameters"))
+        cid = obj.get("id")
+    else:
+        nom = obj.get("name")
+        brut = obj.get("arguments", obj.get("parameters", obj.get("input")))
+        cid = obj.get("id")
+    if not isinstance(nom, str) or not nom.strip():
+        return None
+    if brut is None:
+        brut = {}
+    return {
+        "id": cid if isinstance(cid, str) and cid else fallback_id,
+        "name": nom.strip(),
+        "arguments_raw": brut,
+    }
+
+
+def _candidats_depuis_json(obj, prefixe):
+    appels = []
+    if isinstance(obj, dict) and isinstance(obj.get("tool_calls"), list):
+        for i, item in enumerate(obj["tool_calls"]):
+            c = _normaliser_candidat(item, f"{prefixe}_{i + 1}")
+            if c:
+                appels.append(c)
+        if appels:
+            return appels
+    if isinstance(obj, list):
+        for i, item in enumerate(obj):
+            c = _normaliser_candidat(item, f"{prefixe}_{i + 1}")
+            if c:
+                appels.append(c)
+        return appels
+    c = _normaliser_candidat(obj, f"{prefixe}_1")
+    return [c] if c else []
+
+
+def extract_tool_calls(resp):
+    """Extrait les appels d'outils d'une réponse chat, sans jamais lever.
+
+    Formats reconnus : `message.tool_calls` natif, balises
+    `<tool_call>{...}</tool_call>`, blocs ```json, contenu JSON entier
+    (`{"name","arguments"}`, `{"tool_calls":[...]}`, liste d'appels, style
+    OpenAI `{"function":{...}}`). Le texte libre ne produit aucun appel
+    (`mode="none"`), avec le texte intégral retourné comme réponse finale.
+    Retourne `(appels, texte, mode)`.
+    """
+    texte = ""
+    try:
+        if not isinstance(resp, dict):
+            return [], "", "none"
+        choix = resp.get("choices")
+        if not isinstance(choix, list) or not choix or not isinstance(choix[0], dict):
+            return [], "", "none"
+        message = choix[0].get("message")
+        if not isinstance(message, dict):
+            return [], "", "none"
+        contenu = message.get("content")
+        texte = contenu if isinstance(contenu, str) else ""
+        natifs = message.get("tool_calls")
+        if isinstance(natifs, list) and natifs:
+            appels = []
+            for i, item in enumerate(natifs):
+                c = _normaliser_candidat(item, f"call_{i + 1}")
+                if c is not None:
+                    appels.append(c)
+            if appels:
+                return appels, texte, "native"
+        if not texte.strip():
+            return [], texte, "none"
+        balises = re.findall(r"<tool_call>\s*(.*?)\s*</tool_call>", texte, re.DOTALL)
+        if balises:
+            appels = []
+            for i, brut in enumerate(balises):
+                try:
+                    obj = json.loads(brut)
+                except (json.JSONDecodeError, TypeError, ValueError):
+                    continue
+                appels.extend(_candidats_depuis_json(obj, f"call_{i + 1}"))
+            if appels:
+                texte_nu = re.sub(r"<tool_call>.*?</tool_call>", "", texte, flags=re.DOTALL).strip()
+                return appels, texte_nu, "content_json"
+        fences = re.findall(r"```(?:json|tool_call)?\s*\n?(.*?)```", texte, re.DOTALL)
+        for i, brut in enumerate(fences):
+            try:
+                obj = json.loads(brut.strip())
+            except (json.JSONDecodeError, TypeError, ValueError):
+                continue
+            appels = _candidats_depuis_json(obj, f"call_{i + 1}")
+            if appels:
+                return appels, texte, "content_json"
+        debarrasse = texte.strip()
+        if debarrasse.startswith("```"):
+            debarrasse = re.sub(r"^```[a-zA-Z_]*\s*", "", debarrasse)
+            debarrasse = re.sub(r"```$", "", debarrasse).strip()
+        try:
+            obj = json.loads(debarrasse)
+        except (json.JSONDecodeError, TypeError, ValueError):
+            pos = debarrasse.find("{")
+            if pos <= 0:
+                return [], texte, "none"
+            try:
+                obj, _fin = json.JSONDecoder().raw_decode(debarrasse[pos:])
+            except (json.JSONDecodeError, TypeError, ValueError):
+                return [], texte, "none"
+        appels = _candidats_depuis_json(obj, "call_1")
+        if appels:
+            return appels, texte, "content_json"
+        return [], texte, "none"
+    except Exception:  # noqa: BLE001 - une réponse tordue ne fait jamais planter le banc
+        return [], texte if isinstance(texte, str) else "", "none"
+
+
+def _content_sur(resp) -> str:
+    try:
+        if not isinstance(resp, dict):
+            return ""
+        choix = resp.get("choices")
+        if not isinstance(choix, list) or not choix or not isinstance(choix[0], dict):
+            return ""
+        message = choix[0].get("message")
+        if not isinstance(message, dict):
+            return ""
+        contenu = message.get("content")
+        return contenu if isinstance(contenu, str) else ""
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+# --- Scénario multi-tours d'outils (dépôt simulé déterministe) -------------
+
+BUGGY_PRICING = (
+    "def total_ttc(sous_total, remise, tva=0.20):\n"
+    "    \"\"\"Retourne le total TTC apres remise.\"\"\"\n"
+    "    total = sous_total + remise\n"
+    "    return round(total * (1 + tva), 2)\n"
+)
+FAUX_DEPOT = {
+    "pricing.py": BUGGY_PRICING,
+    "README.md": "# Depot exemple\n\nModule de facturation : pricing.py\n",
+    "test_pricing.py": (
+        "from pricing import total_ttc\n\n\n"
+        "def test_remise():\n"
+        "    assert total_ttc(100, 10) == 108.0\n"
+    ),
+}
+SCENARIO_TOOL_USER = (
+    "Dans le depot, le calcul du total TTC de pricing.py applique la remise a l'envers. "
+    "Utilise les outils pour identifier la ligne fautive, corrige-la avec edit_file, "
+    "puis reponds."
+)
+SCENARIO_TOOL_ETAPES = ("decouverte", "edition", "finale")
+
+
+def _etat_scenario() -> dict:
+    return {"pricing": BUGGY_PRICING, "modified": False}
+
+
+def _basename_posix(chemin) -> str:
+    return str(chemin or "").replace("\\", "/").rstrip("/").split("/")[-1]
+
+
+def simulate_tool_result(nom, args, state):
+    """Résultat d'outil simulé, déterministe et borné (jamais le vrai dépôt)."""
+    args = args if isinstance(args, dict) else {}
+    if nom == "list_files":
+        return "\n".join(sorted(FAUX_DEPOT))
+    if nom == "read_file":
+        chemin = str(args.get("path") or "")
+        base = _basename_posix(chemin)
+        if base not in FAUX_DEPOT:
+            return ("erreur: fichier introuvable: " + chemin)[:200]
+        contenu = state["pricing"] if base == "pricing.py" else FAUX_DEPOT[base]
+        lignes = contenu.splitlines()
+        debut = args.get("start_line")
+        fin = args.get("end_line")
+        if isinstance(debut, int) and not isinstance(debut, bool) and debut >= 1:
+            lignes = lignes[debut - 1:]
+        if isinstance(fin, int) and not isinstance(fin, bool) and fin >= 1:
+            lignes = lignes[: max(0, fin - (debut - 1 if isinstance(debut, int) and not isinstance(debut, bool) and debut >= 1 else 0))]
+        return "\n".join(lignes)[:2000]
+    if nom == "grep":
+        motif = str(args.get("pattern") or "")
+        try:
+            rx = re.compile(motif, re.IGNORECASE)
+        except re.error as exc:
+            return f"erreur: regex invalide: {str(exc)[:80]}"
+        maxi = args.get("max_results")
+        if not isinstance(maxi, int) or isinstance(maxi, bool) or maxi < 1:
+            maxi = 20
+        maxi = min(maxi, 50)
+        resultats = []
+        for fichier in sorted(FAUX_DEPOT):
+            contenu = state["pricing"] if fichier == "pricing.py" else FAUX_DEPOT[fichier]
+            for numero, ligne in enumerate(contenu.splitlines(), 1):
+                if rx.search(ligne):
+                    resultats.append(f"{fichier}:{numero}: {ligne.strip()}")
+                    if len(resultats) >= maxi:
+                        break
+            if len(resultats) >= maxi:
+                break
+        return ("\n".join(resultats) if resultats else "aucune correspondance")[:2000]
+    if nom == "edit_file":
+        base = _basename_posix(args.get("path"))
+        if base != "pricing.py":
+            return ("erreur: fichier introuvable: " + str(args.get("path") or ""))[:200]
+        ancien = args.get("old_string")
+        nouveau = args.get("new_string")
+        if not isinstance(ancien, str) or not isinstance(nouveau, str):
+            return "erreur: old_string et new_string doivent etre des chaines"
+        if ancien == nouveau:
+            return "erreur: old_string et new_string identiques"
+        occurrences = state["pricing"].count(ancien) if ancien else 0
+        if occurrences == 0:
+            return "erreur: old_string introuvable dans pricing.py"
+        if args.get("replace_all") is True:
+            state["pricing"] = state["pricing"].replace(ancien, nouveau)
+            remplaces = occurrences
+        else:
+            state["pricing"] = state["pricing"].replace(ancien, nouveau, 1)
+            remplaces = 1
+        state["modified"] = True
+        return f"OK: pricing.py modifie ({remplaces} remplacement(s))."
+    if nom == "run_command":
+        commande = str(args.get("command") or "").strip()[:200]
+        if any(mot in commande.lower() for mot in ("pytest", "python", "unittest", "test")):
+            return "3 passed" if state["modified"] else "2 failed, 1 passed"
+        return ("commande executee (simulation): " + commande)[:200]
+    return "outil non simule"
+
+
+def _tour_decouverte(validated) -> bool:
+    return any(
+        v["ok"] and v.get("name") in ("read_file", "grep", "list_files") for v in validated
+    )
+
+
+def _tour_edition(validated) -> bool:
+    for v in validated:
+        if not (v["ok"] and v.get("name") == "edit_file"):
+            continue
+        args = v.get("arguments") or {}
+        if _basename_posix(args.get("path")) != "pricing.py":
+            continue
+        ancien, nouveau = args.get("old_string"), args.get("new_string")
+        if (
+            isinstance(ancien, str)
+            and isinstance(nouveau, str)
+            and ancien
+            and ancien in BUGGY_PRICING
+            and nouveau.strip()
+            and nouveau != ancien
+        ):
+            return True
+    return False
+
+
+def run_tool_scenario(generer, *, tools=None, max_tokens=MAX_TOKENS_TOOL_AGENT,
+                      user=SCENARIO_TOOL_USER):
+    """Scénario multi-tours scoré : découverte -> edition -> finale/run_command.
+
+    `generer(messages, max_tokens, tools=...)` retourne `(reponse, ecoule)`.
+    Chaque tour émet au plus un lot d'appels ; les appels valides sont
+    simulés par `simulate_tool_result` et réinjectés en messages `tool`.
+    Un tour échoué interrompt la chaîne (les tours planifiés non atteints
+    comptent comme non réussis : `turns_total` reste constant).
+    """
+    tools = TOOLS_AGENT_CODE if tools is None else tools
+    messages = [AGENT_SYSTEM, {"role": "user", "content": user}]
+    state = _etat_scenario()
+    rounds = []
+    calls_total = 0
+    calls_valid = 0
+    turns_ok = 0
+    for idx, etape in enumerate(SCENARIO_TOOL_ETAPES):
+        reponse, _ = generer(messages, max_tokens, tools=tools)
+        calls, texte, mode = extract_tool_calls(reponse)
+        validated = []
+        for i, c in enumerate(calls):
+            cid = c.get("id") or f"call_{idx + 1}_{i + 1}"
+            c["id"] = cid
+            v = validate_tool_call(c, tools)
+            v["id"] = cid
+            v["name"] = v["name"] or str(c.get("name") or "")
+            calls_total += 1
+            if v["ok"]:
+                calls_valid += 1
+            validated.append(v)
+        if idx == 0:
+            turn_ok = _tour_decouverte(validated)
+            kind = "decouverte"
+            detail = "appel attendu: read_file|grep|list_files avec arguments valides"
+        elif idx == 1:
+            turn_ok = _tour_edition(validated)
+            kind = "edition"
+            detail = (
+                "appel attendu: edit_file valide sur pricing.py (old_string present "
+                "dans le fichier, new_string different et non vide)"
+            )
+        else:
+            if calls:
+                turn_ok = all(v["ok"] for v in validated) and any(
+                    v["ok"] and v.get("name") == "run_command" for v in validated
+                )
+                kind = "tool_call" if turn_ok else "tool_call_invalide"
+                detail = "reponse finale attendue: texte non vide ou run_command valide"
+            elif texte.strip():
+                turn_ok = True
+                kind = "final_text"
+                detail = "reponse finale attendue: texte non vide ou run_command valide"
+            else:
+                turn_ok = False
+                kind = "vide"
+                detail = "reponse finale attendue: texte non vide ou run_command valide"
+        if turn_ok:
+            turns_ok += 1
+        rounds.append(
+            {
+                "turn": idx + 1,
+                "step": etape,
+                "kind": kind,
+                "format": mode,
+                "turn_ok": bool(turn_ok),
+                "detail": detail,
+                "calls": [
+                    {"name": v["name"], "ok": v["ok"], "error": v["error"]}
+                    for v in validated
+                ],
+                "text_head": (texte or "")[:160],
+            }
+        )
+        if idx == len(SCENARIO_TOOL_ETAPES) - 1 or not turn_ok:
+            break
+        assistant_calls = []
+        for v, c in zip(validated, calls):
+            brut = c.get("arguments_raw")
+            args_str = (
+                brut
+                if isinstance(brut, str)
+                else json.dumps(brut if brut is not None else {}, ensure_ascii=False)
+            )
+            assistant_calls.append(
+                {
+                    "id": c["id"],
+                    "type": "function",
+                    "function": {"name": v["name"], "arguments": args_str},
+                }
+            )
+        messages.append({"role": "assistant", "content": texte or "", "tool_calls": assistant_calls})
+        for v in validated:
+            if v["ok"]:
+                resultat = simulate_tool_result(v["name"], v["arguments"] or {}, state)
+            else:
+                resultat = "erreur: arguments invalides: " + str(v["error"] or "inconnu")
+            messages.append(
+                {"role": "tool", "tool_call_id": v["id"], "content": str(resultat)[:2000]}
+            )
+    total = len(SCENARIO_TOOL_ETAPES)
+    return {
+        "calls_valid": calls_valid,
+        "calls_total": calls_total,
+        "calls_ratio": round(calls_valid / calls_total, 3) if calls_total else 0.0,
+        "turns_ok": turns_ok,
+        "turns_total": total,
+        "turns_ratio": round(turns_ok / total, 3) if total else 0.0,
+        "reached_turns": len(rounds),
+        "ok": bool(turns_ok == total and calls_total > 0 and calls_valid == calls_total),
+        "rounds": rounds,
+    }
+
+
+# --- Patches Python vérifiables par exécution locale en bac temporaire -----
+
+PATCH_TASKS = (
+    {
+        "id": "clamp_bornes",
+        "buggy_code": (
+            "def clamp(x, lo, hi):\n"
+            "    \"\"\"Borne x dans [lo, hi] ; leve ValueError si lo > hi.\"\"\"\n"
+            "    if lo > hi:\n"
+            "        raise ValueError(\"lo > hi\")\n"
+            "    return min(lo, max(x, hi))\n"
+        ),
+        "checks": (
+            "assert solution.clamp(5, 0, 10) == 5\n"
+            "assert solution.clamp(-3, 0, 10) == 0\n"
+            "assert solution.clamp(42, 0, 10) == 10\n"
+            "assert solution.clamp(2.5, 0.0, 1.0) == 1.0\n"
+            "try:\n"
+            "    solution.clamp(1, 5, 2)\n"
+            "except ValueError:\n"
+            "    pass\n"
+            "else:\n"
+            "    raise AssertionError(\"lo > hi doit lever ValueError\")\n"
+        ),
+    },
+    {
+        "id": "moyenne_ponderee",
+        "buggy_code": (
+            "def moyenne_ponderee(values, weights):\n"
+            "    \"\"\"Moyenne ponderee ; leve ValueError si listes vides ou de tailles differentes.\"\"\"\n"
+            "    if len(values) != len(weights) or not values:\n"
+            "        raise ValueError(\"listes invalides\")\n"
+            "    total = sum(v * w for v, w in zip(values, weights))\n"
+            "    return total / len(values)\n"
+        ),
+        "checks": (
+            "assert abs(solution.moyenne_ponderee([10, 20], [1, 3]) - 17.5) < 1e-9\n"
+            "assert abs(solution.moyenne_ponderee([2, 4], [1, 1]) - 3.0) < 1e-9\n"
+            "assert abs(solution.moyenne_ponderee([5], [2]) - 5.0) < 1e-9\n"
+            "for valeurs, poids in (([1, 2], [1]), ([], [])):\n"
+            "    try:\n"
+            "        solution.moyenne_ponderee(valeurs, poids)\n"
+            "    except ValueError:\n"
+            "        pass\n"
+            "    else:\n"
+            "        raise AssertionError(\"entrees invalides doivent lever ValueError\")\n"
+        ),
+    },
+    {
+        "id": "index_premiere_occurrence",
+        "buggy_code": (
+            "def index_premiere_occurrence(items, cible):\n"
+            "    \"\"\"Index de la premiere occurrence de cible dans items trie, ou -1.\"\"\"\n"
+            "    gauche, droite = 0, len(items) - 1\n"
+            "    resultat = -1\n"
+            "    while gauche <= droite:\n"
+            "        milieu = (gauche + droite) // 2\n"
+            "        if items[milieu] == cible:\n"
+            "            resultat = milieu\n"
+            "            gauche = milieu + 1\n"
+            "        elif items[milieu] < cible:\n"
+            "            gauche = milieu + 1\n"
+            "        else:\n"
+            "            droite = milieu - 1\n"
+            "    return resultat\n"
+        ),
+        "checks": (
+            "assert solution.index_premiere_occurrence([1, 2, 2, 2, 3], 2) == 1\n"
+            "assert solution.index_premiere_occurrence([1, 2, 2, 5], 2) == 1\n"
+            "assert solution.index_premiere_occurrence([0], 0) == 0\n"
+            "assert solution.index_premiere_occurrence([1, 3, 5], 4) == -1\n"
+            "assert solution.index_premiere_occurrence([], 1) == -1\n"
+            "assert solution.index_premiere_occurrence([1, 2, 3], 3) == 2\n"
+        ),
+    },
+)
+
+
+def patch_prompt(task) -> str:
+    return (
+        "Corrige le bug de ce module Python sans changer son API. "
+        "Réponds uniquement avec le module corrigé complet dans un bloc ```python.\n\n"
+        "```python\n" + task["buggy_code"] + "```\n"
+    )
+
+
+def _corrige_code(task) -> str:
+    """Code corrigé de référence d'une tâche (dérivé par remplacement explicite)."""
+    remplacements = {
+        "clamp_bornes": ("    return min(lo, max(x, hi))\n", "    return max(lo, min(x, hi))\n"),
+        "moyenne_ponderee": ("    return total / len(values)\n", "    return total / sum(weights)\n"),
+        "index_premiere_occurrence": (
+            "            resultat = milieu\n            gauche = milieu + 1\n",
+            "            resultat = milieu\n            droite = milieu - 1\n",
+        ),
+    }
+    ancien, nouveau = remplacements.get(task["id"], (None, None))
+    if ancien is None or ancien not in task["buggy_code"]:
+        return task["buggy_code"]
+    return task["buggy_code"].replace(ancien, nouveau, 1)
+
+
+def _depuis_json_patch(obj, buggy_code):
+    """Retourne `(code, forme, erreur)` ou `None` si l'objet n'est pas un patch."""
+    if not isinstance(obj, dict):
+        return None
+    for k_old, k_new in (
+        ("old_string", "new_string"),
+        ("old", "new"),
+        ("search", "replace"),
+        ("old_code", "new_code"),
+        ("before", "after"),
+    ):
+        ancien, nouveau = obj.get(k_old), obj.get(k_new)
+        if isinstance(ancien, str) and isinstance(nouveau, str):
+            if ancien and ancien in buggy_code:
+                return buggy_code.replace(ancien, nouveau, 1), "json_search_replace", None
+            return None, None, "old_string absent du code fourni"
+    for cle in ("code", "fixed_code", "content", "file"):
+        if isinstance(obj.get(cle), str) and obj[cle].strip():
+            return obj[cle], "json_full_file", None
+    return None
+
+
+def extract_patch(texte, buggy_code):
+    """Extrait le code corrigé d'une réponse modèle.
+
+    Formes reconnues, dans l'ordre : JSON `old_string`/`new_string` (ou
+    `code`), deux blocs ```python``` ancien/nouveau, bloc ```python``` unique
+    (fichier complet), texte entier qui compile et définit une fonction.
+    Retourne `(code|None, forme|None, erreur|None)`.
+    """
+    if not isinstance(texte, str) or not texte.strip():
+        return None, None, "reponse vide"
+    candidats_json = [c.strip() for c in re.findall(r"```(?:json)?\s*\n?(.*?)```", texte, re.DOTALL)]
+    candidats_json.append(texte.strip())
+    for brut in candidats_json:
+        try:
+            obj = json.loads(brut)
+        except (json.JSONDecodeError, TypeError, ValueError):
+            continue
+        resultat = _depuis_json_patch(obj, buggy_code)
+        if resultat is not None:
+            return resultat
+    blocs = [
+        m.group(1)
+        for m in re.finditer(r"```[ \t]*(?:python3?|py)?[ \t]*\r?\n(.*?)```", texte, re.DOTALL)
+    ]
+    if blocs:
+        if len(blocs) >= 2:
+            premier, dernier = blocs[0], blocs[-1]
+            if premier.strip() and premier in buggy_code and dernier.strip() and dernier != premier:
+                return buggy_code.replace(premier, dernier, 1), "fenced_search_replace", None
+        return blocs[-1], "fenced_full_file", None
+    net = texte.strip()
+    try:
+        arbre = ast.parse(net)
+    except SyntaxError:
+        return None, None, "aucun code extrait"
+    if any(isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) for n in arbre.body):
+        return net, "plain_full_file", None
+    return None, None, "aucun code extrait"
+
+
+def _executer_bac(solution_code, checks_source, timeout_s):
+    """Exécute le candidat dans un bac temporaire créé par le banc, borné.
+
+    Le harnais importe `solution` depuis le bac et lance les assertions de la
+    tâche. Isolation : répertoire temporaire dédié, `python -I`, environnement
+    minimal, timeout strict. Ce n'est pas une sandbox noyau/OS : le code du
+    modèle tourne avec les droits de l'utilisateur du banc.
+    """
+    try:
+        timeout = float(timeout_s)
+    except (TypeError, ValueError):
+        timeout = PATCH_TIMEOUT_S
+    if not (timeout > 0):
+        timeout = PATCH_TIMEOUT_S
+    if timeout > 3600:
+        timeout = 3600.0
+    with tempfile.TemporaryDirectory(prefix="bc250-bench-patch-") as tmp:
+        bac = pathlib.Path(tmp)
+        (bac / "solution.py").write_text(solution_code, encoding="utf-8")
+        harnais = (
+            "import os, sys\n"
+            "sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))\n"
+            "import solution\n"
+            + checks_source
+            + "\nprint('PATCH_OK')\n"
+        )
+        (bac / "check_solution.py").write_text(harnais, encoding="utf-8")
+        env = {
+            "PATH": os.environ.get("PATH", ""),
+            "PYTHONIOENCODING": "utf-8",
+            "PYTHONDONTWRITEBYTECODE": "1",
+        }
+        try:
+            p = subprocess.run(
+                [sys.executable, "-I", "check_solution.py"],
+                cwd=str(bac),
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+                check=False,
+            )
+        except subprocess.TimeoutExpired:
+            return {"ok": False, "reason": f"timeout {timeout:g}s"}
+        except OSError as exc:
+            return {"ok": False, "reason": f"execution impossible: {type(exc).__name__}: {exc}"[:200]}
+        if p.returncode == 0 and "PATCH_OK" in (p.stdout or ""):
+            return {"ok": True, "reason": None}
+        lignes = (p.stderr or p.stdout or "").strip().splitlines()
+        fin = lignes[-1] if lignes else f"code retour {p.returncode}"
+        return {"ok": False, "reason": fin[:200]}
+
+
+def evaluate_patch_task(task, texte, *, timeout_s=PATCH_TIMEOUT_S):
+    """Extrait le patch puis le note par exécution Python locale bornée."""
+    code, forme, erreur = extract_patch(texte, task["buggy_code"])
+    if code is None or not str(code).strip():
+        return {
+            "id": task["id"],
+            "passed": False,
+            "form": forme,
+            "reason": erreur or "aucun code extrait",
+            "timeout_s": timeout_s,
+        }
+    try:
+        ast.parse(code)
+    except SyntaxError as exc:
+        return {
+            "id": task["id"],
+            "passed": False,
+            "form": forme,
+            "reason": f"syntaxe: {exc}"[:200],
+            "timeout_s": timeout_s,
+        }
+    execution = _executer_bac(code, task["checks"], timeout_s)
+    return {
+        "id": task["id"],
+        "passed": bool(execution["ok"]),
+        "form": forme,
+        "reason": execution["reason"],
+        "timeout_s": timeout_s,
+    }
+
+
+def run_patch_suite(generer, *, tasks=None, timeout_s=PATCH_TIMEOUT_S,
+                    max_tokens=MAX_TOKENS_PATCH):
+    tasks = PATCH_TASKS if tasks is None else tasks
+    resultats = []
+    for task in tasks:
+        reponse, _ = generer(
+            [AGENT_SYSTEM, {"role": "user", "content": patch_prompt(task)}], max_tokens
+        )
+        resultats.append(evaluate_patch_task(task, _content_sur(reponse), timeout_s=timeout_s))
+    passed = sum(1 for r in resultats if r["passed"])
+    total = len(resultats)
+    return {
+        "passed": passed,
+        "total": total,
+        "ratio": round(passed / total, 3) if total else 0.0,
+        "ok": bool(total > 0 and passed == total),
+        "tasks": resultats,
+    }
+
+
+# --- Mesure prefill long + cache_reuse -------------------------------------
+
+def prefill_metrics(reponse) -> dict:
+    """Timings de prefill et cache_reuse d'une réponse llama-server.
+
+    `cache_reuse_ratio = cache_n / total_prompt`. `cache_n` vient de
+    `timings.cache_n` ou, à défaut, `usage.prompt_tokens_details.cached_tokens`.
+    Si le serveur n'expose aucun des deux : `cache_n=None`, ratio `0.0`
+    explicite et `cache_reuse_source="absent"` (jamais un chiffre inventé).
+    Le total prompt vient de `usage.prompt_tokens` s'il est présent, sinon de
+    `timings.prompt_n + cache_n` (llama.cpp compte les jetons réutilisés à
+    part de `prompt_n`).
+    """
+    if not isinstance(reponse, dict):
+        reponse = {}
+    timings = reponse.get("timings") if isinstance(reponse.get("timings"), dict) else {}
+    usage = reponse.get("usage") if isinstance(reponse.get("usage"), dict) else {}
+
+    def nombre(cle):
+        v = timings.get(cle)
+        return v if _est_nombre(v) else None
+
+    prompt_n = nombre("prompt_n")
+    prompt_ms = nombre("prompt_ms")
+    predicted_n = nombre("predicted_n")
+    predicted_ms = nombre("predicted_ms")
+    usage_prompt = usage.get("prompt_tokens") if _est_nombre(usage.get("prompt_tokens")) else None
+    cache_n = None
+    source = None
+    if _est_nombre(timings.get("cache_n")):
+        cache_n = int(timings["cache_n"])
+        source = "timings.cache_n"
+    else:
+        details = usage.get("prompt_tokens_details")
+        if isinstance(details, dict) and _est_nombre(details.get("cached_tokens")):
+            cache_n = int(details["cached_tokens"])
+            source = "usage.prompt_tokens_details.cached_tokens"
+    if usage_prompt is not None:
+        total = int(usage_prompt)
+    elif prompt_n is not None and cache_n is not None:
+        total = int(prompt_n) + cache_n
+    elif prompt_n is not None:
+        total = int(prompt_n)
+    else:
+        total = None
+    if cache_n is not None and total:
+        ratio = round(cache_n / total, 4)
+        ratio_source = source
+    elif cache_n is not None:
+        ratio = 0.0
+        ratio_source = f"{source} (total prompt inconnu)"
+    else:
+        ratio = 0.0
+        ratio_source = "absent"
+    prompt_ms_arrondi = round(float(prompt_ms), 1) if prompt_ms is not None else None
+    return {
+        "prompt_n": int(prompt_n) if prompt_n is not None else None,
+        "prompt_ms": prompt_ms_arrondi,
+        "ttft_ms": prompt_ms_arrondi,
+        "prefill_tok_s": _tok_s(timings.get("prompt_per_second"), prompt_n, prompt_ms),
+        "predicted_n": int(predicted_n) if predicted_n is not None else None,
+        "predicted_ms": round(float(predicted_ms), 1) if predicted_ms is not None else None,
+        "usage_prompt_tokens": int(usage_prompt) if usage_prompt is not None else None,
+        "prompt_tokens_total": total,
+        "cache_n": cache_n,
+        "cache_reuse_ratio": ratio,
+        "cache_reuse_source": ratio_source,
+    }
+
+
+def _label_taille(taille: int) -> str:
+    if taille >= 1000 and taille % 1000 == 0:
+        return f"{taille // 1000}k"
+    return str(taille)
+
+
+def parse_prefill_sizes(texte) -> tuple:
+    """Parse `--prefill-sizes` (ex. `8000,16000`) en tuple d'entiers positifs."""
+    if isinstance(texte, (list, tuple)):
+        valeurs = list(texte)
+    else:
+        morceaux = [m.strip() for m in str(texte or "").split(",") if m.strip()]
+        if not morceaux:
+            raise ValueError("--prefill-sizes vide")
+        try:
+            valeurs = [int(m) for m in morceaux]
+        except ValueError:
+            raise ValueError(f"--prefill-sizes invalide : {texte!r}") from None
+    vus = []
+    for v in valeurs:
+        if not isinstance(v, int) or isinstance(v, bool) or v < 1 or v > 131072:
+            raise ValueError(f"taille de prefill invalide : {v!r} (attendu 1..131072)")
+        if v not in vus:
+            vus.append(v)
+    if not vus:
+        raise ValueError("--prefill-sizes vide")
+    return tuple(vus)
+
+
+def _nouveau_record_agent_code(modele, reasoning_effort, prefill_targets, patch_timeout_s):
+    rec = {
+        "model": modele,
+        "ts": datetime.now(timezone.utc).isoformat(),
+        "profile": "agent-code",
+        "status": None,
+        "error": None,
+        "params": {
+            "seed": SEED,
+            "temperature": TEMPERATURE,
+            "reasoning_effort": reasoning_effort,
+            "max_tokens_decode": MAX_TOKENS_DECODE,
+            "profile": "agent-code",
+            "prefill_targets": list(prefill_targets),
+            "patch_timeout_s": patch_timeout_s,
+        },
+        "load_s": None,
+        "decode_prose": None,
+        "decode_code": None,
+        "prefills": {},
+        "cache_reuse": None,
+        "cache_reuse_source": None,
+        "tool": None,
+        "tool_calls_valid": None,
+        "tool_calls_total": None,
+        "tool_turns_ok": None,
+        "tool_turns_total": None,
+        "tool_ratio": None,
+        "tool_turns_ratio": None,
+        "patch": None,
+        "patch_passed": None,
+        "patch_total": None,
+        "patch_ratio": None,
+        "mem_avail_min_mib": None,
+        "gtt_used": None,
+        "temp_max_c": None,
+        "sclk_mhz": None,
+    }
+    for taille in prefill_targets:
+        label = _label_taille(taille)
+        rec[f"prefill_{label}"] = None
+        rec[f"ttft_{label}_ms"] = None
+        rec[f"cache_reuse_{label}"] = None
+    return rec
+
+
+def bench_model_agent_code(
+    modele: str,
+    *,
+    reasoning_effort: str | None = None,
+    generate_fn=None,
+    memory_fn=None,
+    prefill_targets=PREFILL_TARGETS_DEFAUT,
+    patch_timeout_s: float = PATCH_TIMEOUT_S,
+) -> dict:
+    """Grille agent-code : decode, prefill 8k/16k + cache, outils, patches.
+
+    Les mêmes garanties que `bench_model` : seed=42, temperature=0,
+    `reasoning_effort` transmis tel quel, erreur consignée sans lever, sonde
+    mémoire/GPU réutilisée (`mem_avail_min_mib` etc. restent None si absente).
+    """
+    try:
+        cibles = parse_prefill_sizes(prefill_targets)
+    except ValueError:
+        cibles = tuple(PREFILL_TARGETS_DEFAUT)
+    generate = generate_fn or bench.generate
+    sonde_memoire = memory_fn or bench.memory
+    rec = _nouveau_record_agent_code(modele, reasoning_effort, cibles, patch_timeout_s)
+
+    def generer(messages, max_tokens, **extra):
+        payload = {"seed": SEED, "temperature": TEMPERATURE}
+        if reasoning_effort:
+            payload["reasoning_effort"] = reasoning_effort
+        payload.update(extra)
+        reponse, ecoule = generate(modele, messages, max_tokens, **payload)
+        _check(reponse)
+        return reponse, ecoule
+
+    def echantillon():
+        _absorber(rec, _lire_memoire(sonde_memoire))
+
+    try:
+        _, load_s = generer([bench.SYSTEM, {"role": "user", "content": LOAD_USER}], 8)
+        rec["load_s"] = load_s
+        echantillon()
+
+        r, _ = generer(
+            [bench.SYSTEM, {"role": "user", "content": bench.SPEED_USER}],
+            MAX_TOKENS_DECODE, ignore_eos=True, timings_per_token=True,
+        )
+        t = bench.timings(r)
+        rec["decode_prose"] = _tok_s(
+            t.get("predicted_per_second"), t.get("predicted_n"), t.get("predicted_ms")
+        )
+        echantillon()
+
+        r, _ = generer(
+            [bench.SYSTEM, {"role": "user", "content": CODE_USER}],
+            MAX_TOKENS_DECODE, ignore_eos=True, timings_per_token=True,
+        )
+        t = bench.timings(r)
+        rec["decode_code"] = _tok_s(
+            t.get("predicted_per_second"), t.get("predicted_n"), t.get("predicted_ms")
+        )
+        echantillon()
+
+        for taille in cibles:
+            label = _label_taille(taille)
+            contexte = build_code_context(taille)
+            messages = [
+                AGENT_SYSTEM,
+                {"role": "user", "content": contexte + AGENT_PREFILL_QUESTION},
+            ]
+            r1, e1 = generer(messages, MAX_TOKENS_PREFILL_AGENT, timings_per_token=True)
+            m1 = prefill_metrics(r1)
+            r2, e2 = generer(messages, MAX_TOKENS_PREFILL_AGENT, timings_per_token=True)
+            m2 = prefill_metrics(r2)
+            gain = None
+            if _est_nombre(m1["prompt_ms"]) and _est_nombre(m2["prompt_ms"]) and m2["prompt_ms"] > 0:
+                gain = round(float(m1["prompt_ms"]) / float(m2["prompt_ms"]), 2)
+            rec["prefills"][label] = {
+                "target_tokens": taille,
+                "context_chars": len(contexte),
+                "context_estimated_tokens": estimate_tokens(contexte),
+                "cold": dict(m1, elapsed_s=e1),
+                "second": dict(m2, elapsed_s=e2, ttft_speedup=gain),
+            }
+            rec[f"prefill_{label}"] = m1["prefill_tok_s"]
+            rec[f"ttft_{label}_ms"] = m1["ttft_ms"]
+            rec[f"cache_reuse_{label}"] = m2["cache_reuse_ratio"]
+            rec["cache_reuse"] = m2["cache_reuse_ratio"]
+            rec["cache_reuse_source"] = m2["cache_reuse_source"]
+            echantillon()
+
+        outils = run_tool_scenario(generer)
+        rec["tool"] = outils
+        rec["tool_calls_valid"] = outils["calls_valid"]
+        rec["tool_calls_total"] = outils["calls_total"]
+        rec["tool_turns_ok"] = outils["turns_ok"]
+        rec["tool_turns_total"] = outils["turns_total"]
+        rec["tool_ratio"] = outils["calls_ratio"]
+        rec["tool_turns_ratio"] = outils["turns_ratio"]
+        echantillon()
+
+        patch = run_patch_suite(generer, timeout_s=patch_timeout_s)
+        rec["patch"] = patch
+        rec["patch_passed"] = patch["passed"]
+        rec["patch_total"] = patch["total"]
+        rec["patch_ratio"] = patch["ratio"]
+        echantillon()
+
+        rec["status"] = "ok"
+    except Exception as exc:  # noqa: BLE001 - isole erreurs HTTP, timeout, OOM
+        rec["status"] = "error"
+        rec["error"] = _format_error(exc)
+    return rec
+
+
+def _record_erreur_agent(modele: str, exc: BaseException, reasoning_effort,
+                         prefill_targets, patch_timeout_s) -> dict:
+    rec = _nouveau_record_agent_code(modele, reasoning_effort, prefill_targets, patch_timeout_s)
+    rec["status"] = "error"
+    rec["error"] = _format_error(exc)
+    return rec
+
+
+def format_plan_agent(modeles, ignores, args) -> str:
+    cibles = getattr(args, "prefill_targets", None) or PREFILL_TARGETS_DEFAUT
+    timeout = getattr(args, "patch_timeout_s", PATCH_TIMEOUT_S)
+    lignes = [
+        "=== bench_catalogue — plan d'exécution (dry-run) ===",
+        "Profil : agent-code",
+        f"Modèles ({len(modeles)}) : " + (", ".join(modeles) if modeles else "(aucun)"),
+    ]
+    if ignores:
+        lignes.append(f"Ignorés — embeddings ({len(ignores)}) : " + ", ".join(ignores))
+    lignes += [
+        (
+            f"Grille agent-code : seed={SEED}, temperature={TEMPERATURE}, "
+            f"reasoning_effort={args.reasoning_effort or 'défaut passerelle'}"
+        ),
+        (
+            f"  - decode prose/code : {MAX_TOKENS_DECODE} jetons max, ignore_eos, "
+            "timings_per_token (identique au profil standard)"
+        ),
+        (
+            "  - prefill longs : "
+            + "/".join(_label_taille(int(t)) for t in cibles)
+            + f" jetons cibles (contexte code déterministe, ~{_CTX_CHARS_PAR_TOKEN} car./jeton estimé), "
+            f"{MAX_TOKENS_PREFILL_AGENT} jetons générés, TTFT = prompt_ms, second envoi identique (cache slot)"
+        ),
+        (
+            "  - cache_reuse : cache_n / total prompt depuis timings/usage llama-server ; "
+            "0 explicite (source=absent) si non exposé"
+        ),
+        (
+            f"  - outils : {len(TOOLS_AGENT_CODE)} outils stricts (additionalProperties=false), "
+            f"scénario multi-tours {len(SCENARIO_TOOL_ETAPES)} tours ({' -> '.join(SCENARIO_TOOL_ETAPES)})"
+        ),
+        (
+            f"  - patchs : {len(PATCH_TASKS)} tâches Python, extraction bloc/JSON, "
+            f"exécution en bac temporaire, timeout {timeout:g}s/tâche"
+        ),
+        "  - mémoire/GPU : MemAvailable min, gtt_used max, température max, SCLK max (sonde DRM)",
+        "Keep-awake : posé une fois au début si inactif, rendu en finally",
+        (
+            f"Sorties : JSONL={args.out_jsonl or '(stdout uniquement)'} ; "
+            f"MD={args.out_md or '(stdout)'}"
+        ),
+    ]
+    if args.sort_by:
+        lignes.append(f"Tri : {args.sort_by}")
+    lignes.append("Aucun appel réseau/SSH : dry-run.")
+    return "\n".join(lignes)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -617,6 +1921,26 @@ def build_parser() -> argparse.ArgumentParser:
         help="niveau transmis tel quel (reasoning_effort) à chaque appel",
     )
     ap.add_argument(
+        "--profile",
+        choices=PROFILES,
+        default="standard",
+        help=(
+            "standard (défaut, grille historique inchangée) ou agent-code "
+            "(prefill 8k/16k, cache_reuse, outils multi-tours, patches Python)"
+        ),
+    )
+    ap.add_argument(
+        "--prefill-sizes",
+        default="8000,16000",
+        help="tailles cibles des prefill longs du profil agent-code (défaut 8000,16000)",
+    )
+    ap.add_argument(
+        "--patch-timeout",
+        type=float,
+        default=PATCH_TIMEOUT_S,
+        help=f"timeout par tâche de patch en secondes (profil agent-code, défaut {PATCH_TIMEOUT_S:g})",
+    )
+    ap.add_argument(
         "--out-jsonl",
         default=None,
         help="export incrémental JSONL (une ligne par modèle, vidé après chaque modèle)",
@@ -624,7 +1948,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--out-md", default=None, help="tableau Markdown comparatif")
     ap.add_argument(
         "--sort-by",
-        choices=TABLE_COLONNES,
+        choices=tuple(dict.fromkeys(TABLE_COLONNES + TABLE_COLONNES_AGENT + ("tool_ratio", "patch_ratio"))),
         default=None,
         help="trie le tableau Markdown (métriques décroissantes, id/statut croissants)",
     )
@@ -645,6 +1969,24 @@ def main(argv=None) -> int:
         ap.error(str(exc))
     if not modeles:
         ap.error("aucun modèle à bencher (liste vide ou tous filtrés par --skip-embeddings)")
+    profile = args.profile
+    try:
+        cibles = parse_prefill_sizes(args.prefill_sizes) if profile == "agent-code" else PREFILL_TARGETS_DEFAUT
+    except ValueError as exc:
+        ap.error(str(exc))
+    if profile == "agent-code" and not (args.patch_timeout > 0):
+        ap.error("--patch-timeout doit être > 0")
+    args.prefill_targets = cibles
+    args.patch_timeout_s = args.patch_timeout
+    if profile == "agent-code":
+        try:
+            sort_probe = args.sort_by
+            if sort_probe and sort_probe not in COLONNES_TRI_AGENT:
+                raise ValueError(f"colonne de tri inconnue pour agent-code : {sort_probe}")
+        except ValueError as exc:
+            ap.error(str(exc))
+    elif args.sort_by and args.sort_by not in TABLE_COLONNES:
+        ap.error(f"colonne de tri inconnue pour le profil standard : {args.sort_by}")
     if args.dry_run:
         print(format_plan(modeles, ignores, args))
         return 0
@@ -654,8 +1996,11 @@ def main(argv=None) -> int:
         out_md=args.out_md,
         reasoning_effort=args.reasoning_effort,
         sort_by=args.sort_by,
+        profile=profile,
+        prefill_targets=cibles,
+        patch_timeout_s=args.patch_timeout,
     )
-    print(render_markdown(sort_records(records, args.sort_by)), end="")
+    print(render_markdown(sort_records(records, args.sort_by, profile=profile), profile=profile), end="")
     return 0
 
 
