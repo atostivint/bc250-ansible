@@ -195,11 +195,20 @@ def _supprimer_sans_toucher_prod(chemin, prod_dir=None) -> None:
 
 
 def _parent_existant(chemin) -> pathlib.Path:
-    """Parent existant le plus proche, sans jamais créer ``chemin``."""
-    p = pathlib.Path(chemin).parent
-    while not p.exists() and p != p.parent:
-        p = p.parent
-    return p
+    """Point existant dont dépend le volume d'écriture, sans jamais créer ``chemin``.
+
+    Si ``chemin`` existe déjà (répertoire, point de montage ou lien symbolique),
+    on renvoie son chemin résolu pour mesurer le volume où les fichiers seront
+    réellement écrits. Sinon on remonte les parents jusqu'au premier existant,
+    là aussi résolu.
+    """
+    p = pathlib.Path(chemin)
+    if p.exists():
+        return p.resolve()
+    parent = p.parent
+    while not parent.exists() and parent != parent.parent:
+        parent = parent.parent
+    return parent.resolve() if parent.exists() else parent
 
 
 def _espace_libre_disque(chemin) -> int:
@@ -1117,8 +1126,9 @@ def run_candidate(
 
         taille = resoudre_taille_attendue(url, expected_size, head_fn)
         metrics["taille_attendue_octets"] = taille
-        # La sonde disque s'appuie sur le parent existant : aucun répertoire de
-        # travail n'est créé avant que les gardes disque soient passées.
+        # La sonde disque interroge le work-dir résolu s'il existe déjà (montage
+        # ou lien symbolique compris), sinon son parent existant : aucun répertoire
+        # de travail n'est créé avant que les gardes disque soient passées.
         sonde_disque = _parent_existant(work)
         libre = int(
             free_bytes_fn(sonde_disque)
@@ -1603,18 +1613,18 @@ def main(
         )
     except CandidatError as exc:
         ap.error(str(exc))
-    print(
-        json.dumps(
-            {
-                "model": record["model"],
-                "verdict": record["verdict"],
-                "reasons": record["reasons"],
-                "sha256": record["sha256"],
-                "yaml_output": record["yaml_output"],
-            },
-            ensure_ascii=False,
-        )
-    )
+    resume = {
+        "model": record["model"],
+        "verdict": record["verdict"],
+        "reasons": record["reasons"],
+        "sha256": record["sha256"],
+        "yaml_output": record["yaml_output"],
+    }
+    if record.get("journal_erreur"):
+        resume["journal_erreur"] = record["journal_erreur"]
+    if record.get("error"):
+        resume["error"] = record["error"]
+    print(json.dumps(resume, ensure_ascii=False))
     return 0 if record["ok"] else 1
 
 

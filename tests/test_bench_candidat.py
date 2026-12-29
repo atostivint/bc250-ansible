@@ -364,6 +364,41 @@ class TestGardeDisque(unittest.TestCase):
             self.assertFalse(work.exists())
             self.assertIn("bac de travail non créé", record.get("journal_erreur", ""))
 
+    def test_sonde_disque_sur_work_existant_resolu(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            work = pathlib.Path(tmp) / "work"
+            work.mkdir()
+            vus = []
+            kwargs, _faux, _prod, _data, _appels = _args_candidat(
+                tmp,
+                work_dir=str(work),
+                free_bytes_fn=lambda chemin: (vus.append(pathlib.Path(chemin)), 1024)[1],
+            )
+            record = candidat.run_candidate("https://exemple.invalid/candidat.gguf", **kwargs)
+            self.assertIn("disque_insuffisant", record["reasons"])
+            self.assertEqual(vus, [work.resolve()])
+            self.assertNotEqual(vus[0], work.parent.resolve())
+            self.assertTrue(work.exists())
+
+    def test_sonde_disque_sur_lien_symbolique_resolu(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cible = pathlib.Path(tmp) / "cible"
+            cible.mkdir()
+            lien = pathlib.Path(tmp) / "lien"
+            try:
+                os.symlink(cible, lien, target_is_directory=True)
+            except (OSError, NotImplementedError):
+                self.skipTest("création de lien symbolique indisponible")
+            vus = []
+            kwargs, _faux, _prod, _data, _appels = _args_candidat(
+                tmp,
+                work_dir=str(lien),
+                free_bytes_fn=lambda chemin: (vus.append(pathlib.Path(chemin)), 1024)[1],
+            )
+            record = candidat.run_candidate("https://exemple.invalid/candidat.gguf", **kwargs)
+            self.assertIn("disque_insuffisant", record["reasons"])
+            self.assertEqual(vus, [cible.resolve()])
+
     def test_taille_resolue_par_head_et_priorite_parametre(self):
         vus = []
 
@@ -1141,6 +1176,84 @@ class TestTelechargement(unittest.TestCase):
         for mauvais in ("../a.gguf", "/tmp/a.gguf", "a\\b.gguf", "a.bin", ""):
             with self.assertRaises(candidat.CandidatError):
                 candidat.valider_nom_fichier(mauvais)
+
+
+class TestCliResumeJournal(unittest.TestCase):
+    def test_cli_stdout_expose_journal_erreur_non_vide(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = pathlib.Path(tmp)
+            data = b"GGUF-CANDIDAT-DEMO"
+            blocage = tmp / "blocage"
+            blocage.write_text("fichier, pas un répertoire", encoding="utf-8")
+            faux = _FauxServeur()
+            sortie = io.StringIO()
+            with contextlib.redirect_stdout(sortie):
+                code = candidat.main(
+                    [
+                        "https://exemple.invalid/candidat.gguf",
+                        "--id", "candidat-demo",
+                        "--expected-size", str(len(data)),
+                        "--disk-margin-mib", "0",
+                        "--mem-poll-s", "0",
+                        "--work-dir", str(tmp / "work"),
+                        "--out-jsonl", str(blocage / "verdicts.jsonl"),
+                        "--out-yaml", str(tmp / "extraits.yaml"),
+                    ],
+                    free_bytes_fn=lambda _chemin: 100 * 1024 * 1024,
+                    open_fn=lambda url, headers, timeout: _ReponseTelechargement(data),
+                    mem_probe_fn=lambda: 2048,
+                    launcher_factory=lambda: faux,
+                    http_post_fn=_http_faux(),
+                    standard_bench_fn=_std_fn(),
+                    agent_bench_fn=_agent_fn(),
+                    now_fn=lambda: "2026-12-29T00:00:00+00:00",
+                )
+            self.assertEqual(code, 0)  # candidat accepté : code de sortie inchangé
+            lignes = [ligne for ligne in sortie.getvalue().splitlines() if ligne.strip()]
+            resume = json.loads(lignes[-1])
+            self.assertEqual(resume["model"], "candidat-demo")
+            self.assertEqual(resume["verdict"], "accepte")
+            self.assertEqual(resume["reasons"], [])
+            self.assertIn("sha256", resume)
+            self.assertTrue(resume["sha256"])
+            self.assertIn("yaml_output", resume)
+            self.assertIn("journal_erreur", resume)
+            self.assertTrue(resume["journal_erreur"])
+            self.assertNotIn("error", resume)
+
+    def test_cli_stdout_expose_journal_erreur_et_error_apres_refus_precoce(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = pathlib.Path(tmp)
+            work = tmp / "work-absent"
+            sortie = io.StringIO()
+            with contextlib.redirect_stdout(sortie):
+                code = candidat.main(
+                    [
+                        "https://exemple.invalid/candidat.gguf",
+                        "--id", "candidat-demo",
+                        "--expected-size", "18",
+                        "--disk-margin-mib", "1",
+                        "--mem-poll-s", "0",
+                        "--work-dir", str(work),
+                    ],
+                    free_bytes_fn=lambda _chemin: 1024,
+                    open_fn=_interdit,
+                    mem_probe_fn=lambda: 2048,
+                    launcher_factory=_interdit,
+                    http_post_fn=_interdit,
+                    standard_bench_fn=_interdit,
+                    agent_bench_fn=_interdit,
+                )
+            self.assertEqual(code, 1)
+            self.assertFalse(work.exists())
+            lignes = [ligne for ligne in sortie.getvalue().splitlines() if ligne.strip()]
+            resume = json.loads(lignes[-1])
+            self.assertEqual(resume["verdict"], "rejete")
+            self.assertIn("disque_insuffisant", resume["reasons"])
+            self.assertIn("journal_erreur", resume)
+            self.assertTrue(resume["journal_erreur"])
+            self.assertIn("error", resume)
+            self.assertTrue(resume["error"])
 
 
 class TestIntegrationBancsReelsAvecFauxHttp(unittest.TestCase):
