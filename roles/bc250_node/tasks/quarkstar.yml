@@ -1,0 +1,115 @@
+---
+# ── QuarkStar (q36-server) : build + installation OPT-IN (#203) ─────────────
+# Garde unique : bc250_quarkstar_enabled (défaut false dans 27_quarkstar.yml).
+# Aucune tâche n'est jouée par défaut ; aucune ne télécharge de GGUF et aucune
+# ne lance de benchmark. Recette, flags vérifiés et validation différée :
+# docs/bc250/issue-203-quarkstar-llamaswap.md.
+#
+# Dépendances de build identifiées par l'audit : glslangValidator (le wrapper
+# `./glslc` du dépôt l'appelle), en-têtes Vulkan (vulkan/vulkan.h) et le lien
+# `libvulkan.so`/`libvulkan.so.1`. Même mécanisme que tasks/cu.yml : paquets en
+# couche rpm-ostree (persistants après redémarrage, pas de dnf éphémère).
+
+- name: QuarkStar (q36-server) — build et installation opt-in
+  when: bc250_quarkstar_enabled | bool
+  block:
+    - name: Référence git q36 épinglée (SHA complet, jamais un tag mouvant)
+      ansible.builtin.assert:
+        that:
+          - bc250_q36_git_ref | string is match('^[0-9a-f]{40}$')
+        fail_msg: >-
+          bc250_q36_git_ref doit être un SHA git complet de 40 caractères
+          hexadécimaux (reçu : {{ bc250_q36_git_ref }}).
+
+    - name: Paquets en couche requis par le build QuarkStar
+      ansible.builtin.command:
+        cmd: "rpm-ostree install --idempotent {{ item }}"
+      loop: "{{ bc250_quarkstar_build_packages }}"
+      register: bc250_q36_layering
+      changed_when: "'Added' in (bc250_q36_layering.stdout | default(''))"
+      failed_when: >-
+        bc250_q36_layering.rc | default(0) != 0
+        and 'already requested' not in (bc250_q36_layering.stderr | default(''))
+
+    # Une couche rpm-ostree n'est visible qu'après redémarrage : on vérifie
+    # explicitement les outils plutôt que de lancer un make voué à échouer.
+    - name: Outils de build QuarkStar présents (glslang, en-têtes et lien Vulkan)
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop:
+        - /usr/bin/gcc
+        - /usr/bin/make
+        - /usr/bin/glslangValidator
+        - /usr/include/vulkan/vulkan.h
+        - /usr/lib64/libvulkan.so
+        - /usr/lib64/libvulkan.so.1
+      register: bc250_q36_toolchain
+
+    - name: Chaîne de build QuarkStar complète (sinon redémarrer après la couche)
+      ansible.builtin.assert:
+        that:
+          - bc250_q36_toolchain.results | rejectattr('stat.exists') | list | length == 0
+        fail_msg: >-
+          Outils manquants pour `make vulkan-bc250` :
+          {{ bc250_q36_toolchain.results | rejectattr('stat.exists')
+             | map(attribute='item') | list | join(', ') }}.
+          Si rpm-ostree vient d'ajouter une couche, redémarrer la carte puis
+          relancer ; sinon vérifier bc250_quarkstar_build_packages.
+
+    - name: Répertoire racine des builds QuarkStar
+      ansible.builtin.file:
+        path: "{{ bc250_q36_src_dir | dirname }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Dépôt QuarkStar (Ninnix/q36) au commit épinglé
+      ansible.builtin.git:
+        repo: "{{ bc250_q36_git_repo }}"
+        dest: "{{ bc250_q36_src_dir }}"
+        version: "{{ bc250_q36_git_ref }}"
+
+    - name: Build QuarkStar Vulkan pour BC-250 (make vulkan-bc250)
+      ansible.builtin.command:
+        cmd: make vulkan-bc250
+        chdir: "{{ bc250_q36_src_dir }}"
+        creates: "{{ bc250_q36_src_dir }}/q36-server"
+
+    - name: Répertoire runtime QuarkStar (shaders Vulkan lus depuis le cwd)
+      ansible.builtin.file:
+        path: "{{ bc250_q36_runtime_dir }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Shaders Vulkan compilés de QuarkStar
+      ansible.builtin.copy:
+        src: "{{ bc250_q36_src_dir }}/vulkan/"
+        dest: "{{ bc250_q36_runtime_dir }}/vulkan/"
+        remote_src: true
+        owner: root
+        group: root
+        mode: "0644"
+        directory_mode: "0755"
+      notify: Redémarrer llama-swap (unité utilisateur)
+
+    - name: Installation du binaire q36-server
+      ansible.builtin.copy:
+        src: "{{ bc250_q36_src_dir }}/q36-server"
+        dest: "{{ bc250_q36_bin }}"
+        remote_src: true
+        owner: root
+        group: root
+        mode: "0755"
+      notify: Redémarrer llama-swap (unité utilisateur)
+
+    - name: Rappel activation QuarkStar (#203)
+      ansible.builtin.debug:
+        msg: >-
+          q36-server installé sous {{ bc250_q36_bin }} (shaders :
+          {{ bc250_q36_runtime_dir }}/vulkan). Les GGUF QuarkStar ne sont PAS
+          téléchargés par le rôle : fournir les SHA256 vides de
+          bc250_quarkstar_models après téléchargement vérifié, puis valider
+          swap et bench A/B selon docs/bc250/issue-203-quarkstar-llamaswap.md.

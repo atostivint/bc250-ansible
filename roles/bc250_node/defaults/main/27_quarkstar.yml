@@ -1,0 +1,119 @@
+---
+# ── QuarkStar (q36-server) : moteur alternatif OPT-IN (#203) ────────────────
+# DÉSACTIVÉ PAR DÉFAUT : bc250_quarkstar_enabled: false laisse le rendu de
+# llama-swap strictement identique (aucune entrée QuarkStar, aucun build q36).
+# Le ticket #203 est un travail dépôt uniquement : aucun GGUF n'est téléchargé
+# ici, aucun build q36 n'est exécuté, aucune validation carte n'est faite.
+# Rapport, CLI vérifiée sur le commit épinglé, points NON VÉRIFIÉS et protocole
+# différé : docs/bc250/issue-203-quarkstar-llamaswap.md.
+bc250_quarkstar_enabled: false
+bc250_q36_bin: "/usr/local/bin/q36-server"
+bc250_q36_git_repo: "https://github.com/Ninnix/q36.git"
+# Commit vérifié via l'API GitHub le 30/12/2026 (a18f173842c6f807b3256ddc313ffebba5e69617,
+# daté 2026-12-28) et utilisé pour relire q36_server.c / q36_vulkan.c / Makefile.
+# Monter cette référence = relire la CLI et re-valider les flags du gabarit.
+bc250_q36_git_ref: "a18f173842c6f807b3256ddc313ffebba5e69617"
+bc250_q36_root: "/usr/local/lib/bc250/q36"
+bc250_q36_runtime_dir: "{{ bc250_q36_root }}/q36-{{ bc250_q36_git_ref }}"
+bc250_q36_src_dir: "{{ bc250_base_dir }}/build/q36-{{ bc250_q36_git_ref }}"
+# Paquets en couche Bazzite (même mécanisme que cu.yml : rpm-ostree install
+# --idempotent, puis redémarrage). Uniquement joués si bc250_quarkstar_enabled.
+bc250_quarkstar_build_packages:
+  - gcc
+  - make
+  - glslang
+  - vulkan-headers
+  - vulkan-loader-devel
+
+# Catalogue ET presets runtime QuarkStar (les champs catalogue url/sha256/
+# size_* sont ignorés par la boucle llama-swap). Les 4 entrées ne rejoignent
+# `bc250_swap_models` QUE si bc250_quarkstar_enabled | bool est vrai.
+#
+# SHA256 : laissé VIDE explicitement (`""`) — AUCUN téléchargement réel n'a eu
+# lieu dans #203 et aucun condensat n'est inventé. `download_model.sh` de
+# Ninnix/q36 vérifie taille et SHA-256 LFS au téléchargement ; pour activer,
+# fournir les SHA256 après un téléchargement réel vérifié (ou utiliser le
+# script q36 puis reporter les valeurs). Taille `size_bytes` reprise du script
+# `download_model.sh` au commit épinglé ; `size_gib` = size_bytes / 2^30.
+#
+# Vision (mmproj) : HORS PÉRIMÈTRE de la première passe, non déclarée ici.
+# Arbitrage doublons (à décider/opérer plus tard, AUCUNE suppression dans #203) :
+#   Qwen4-35B-A3B-QuarkStar remplacerait Qwen4-35B-A3B-UD-IQ1_S + les 3 LoRA
+#   (Cyber/Hermes-Concise/OMP-v3) ; Muse-Glimmer-1.5-30B-QuarkStar remplacerait
+#   Muse-Glimmer-1.5-30B-12.4G-DMix-IQ3_M ; Qwen3.6-35B-A3B-QuarkStar-Q2
+#   remplacerait Qwen3.6-35B-A3B-UD-IQ2_XXS + Distill-LoRA ; Inkling-2-Mini-
+#   QuarkStar remplacerait Inkling-2-Mini-UD-IQ2_XXS. Détails et bilan disque
+#   dans docs/bc250/issue-203-quarkstar-llamaswap.md.
+bc250_quarkstar_models:
+  - id: Qwen4-35B-A3B-QuarkStar
+    name: Qwen4-35B-A3B QuarkStar (UD-IQ2_XXS + engram Q8_0, MTP)
+    engine: quarkstar
+    file: Qwen4-35B-A3B-UD-IQ2_XXS-00001-of-00002.gguf
+    url: "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/main/UD-IQ2_XXS/Qwen4-35B-A3B-UD-IQ2_XXS-00001-of-00002.gguf"
+    sha256: ""
+    size_bytes: 11876524128
+    size_gib: 11.06
+    # MTP embarqué : le gabarit rend `--mtp` sans argument (vérifié q36_server.c).
+    mtp: true
+    # Champ séparé ; en pratique REQUIS par q36 pour Qwen4 (q36 refuse sans
+    # engram compatible). Auto-découvert beside le modèle si le fichier garde
+    # ce nom exact (`q36_q4_open_ngrams`), sinon Q36_QWEN4_ENGRAM.
+    engram:
+      file: Qwen4-35B-A3B-engram-Q8_0.gguf_file
+      url: "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/main/engram/Qwen4-35B-A3B-engram-Q8_0.gguf_file"
+      sha256: ""
+      size_bytes: 21760487616
+      size_gib: 20.27
+    ctx: 32768
+    ttl: 300
+
+  - id: Muse-Glimmer-1.5-30B-QuarkStar
+    name: Muse Glimmer 1.5 30B QuarkStar (UD-IQ3_XXS + DFlash2 Q2-600M)
+    engine: quarkstar
+    file: Muse-Glimmer-1.5-30B-UD-IQ3_XXS.gguf
+    url: "https://huggingface.co/unsloth/Muse-Glimmer-1.5-30B-GGUF/resolve/main/Muse-Glimmer-1.5-30B-UD-IQ3_XXS.gguf"
+    sha256: ""
+    size_bytes: 13124419872
+    size_gib: 12.22
+    # Tête séparée : le gabarit rend `--mtp <bc250_models_dir>/<fichier>`.
+    mtp: Muse-Glimmer-1.5-30B-DFlash2-Q2-600M.gguf
+    mtp_url: "https://huggingface.co/Ninnix96/Muse-Glimmer-1.5-30B-DFlash2-GGUF/resolve/main/Muse-Glimmer-1.5-30B-DFlash2-Q2-600M.gguf"
+    mtp_sha256: ""
+    mtp_size_bytes: 596810112
+    mtp_size_gib: 0.56
+    ctx: 65536
+    ttl: 300
+
+  - id: Qwen3.6-35B-A3B-QuarkStar-Q2
+    name: Qwen3.6-35B-A3B QuarkStar (Ninnix96 IQ2XXS-Q2K-Q8 + MTP)
+    engine: quarkstar
+    file: Qwen3.6-35B-A3B-IQ2XXS-Q2K-Q8.gguf
+    url: "https://huggingface.co/Ninnix96/Qwen3.6-35B-A3B-gguf/resolve/main/Qwen3.6-35B-A3B-IQ2XXS-Q2K-Q8.gguf"
+    sha256: ""
+    size_bytes: 12070095168
+    size_gib: 11.24
+    # MTP embarqué (bloc de 333 Mo dans le GGUF) : `--mtp` seul.
+    mtp: true
+    ctx: 65536
+    ttl: 300
+
+  - id: Inkling-2-Mini-QuarkStar
+    name: Inkling 2 Mini QuarkStar (GSQ-RCO IQ3_S, DSpark optionnel)
+    engine: quarkstar
+    file: Inkling-2-Mini-GSQ-RCO-IQ3_S.gguf
+    url: "https://huggingface.co/ISTA-DASLab/Inkling-2-Mini-GSQ-RCO-GGUF/resolve/main/Inkling-2-Mini-GSQ-RCO-IQ3_S.gguf"
+    sha256: ""
+    size_bytes: 11425259648
+    size_gib: 10.64
+    # Variante q36 officielle (download_model.sh inkling2-mini). Alternative
+    # unsloth Inkling-2-Mini-UD-IQ3_XXS.gguf NON retenue ici (non validée q36).
+    # Tête DSpark OPTIONNELLE non passée par défaut : pour l'activer après
+    # téléchargement, remplacer `mtp: false` par le nom du fichier ci-dessous.
+    mtp: false
+    mtp_optional: Inkling-2-Mini-DSpark-333M.gguf
+    mtp_optional_url: "https://huggingface.co/Ninnix96/Inkling-2-Mini-DSpark-GGUF/resolve/main/Inkling-2-Mini-DSpark-333M.gguf"
+    mtp_optional_sha256: ""
+    mtp_optional_size_bytes: 333053536
+    mtp_optional_size_gib: 0.31
+    ctx: 16384
+    ttl: 300

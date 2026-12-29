@@ -31,6 +31,12 @@
   ansible.builtin.import_tasks: inference.yml
   tags: [inference]
 
+# Désactivé par défaut (bc250_quarkstar_enabled: false) : aucune tâche jouée
+# tant que l'opt-in #203 n'est pas activé (docs/bc250/issue-203-quarkstar-llamaswap.md).
+- name: QuarkStar (q36-server) opt-in — build et installation (#203)
+  ansible.builtin.import_tasks: quarkstar.yml
+  tags: [quarkstar, inference]
+
 - name: Routeur vocal (llama-swap, remplace le routeur natif)
   ansible.builtin.import_tasks: audio.yml
   tags: [audio, inference]
