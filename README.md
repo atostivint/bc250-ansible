@@ -136,6 +136,34 @@ strict. Il pose et rend le `keep-awake` si celui-ci n'était pas déjà actif.
 Recopier les chiffres dans le commentaire de `bc250_models` et dans
 `docs/bc250/etat-<date>.md` du dépôt parent.
 
+## Banc d'un GGUF candidat (#418)
+
+Pour évaluer un GGUF **hors catalogue de production** sans toucher aux defaults
+ni à `/var/lib/bc250/models`, `scripts/bench_candidat.py` garde l'espace disque
+et `MemAvailable` (> 512 Mio), télécharge dans `/var/tmp/bc250-bench/` en
+`.part` + rename atomique, lance un serveur éphémère isolé (port dédié 18090,
+`-c 32768`, KV `q8_0/q4_0` puis un seul repli `q4_0`, `--cache-ram 0`), joue
+le banc standard puis le profil `agent-code`, rejette en JSONL sous 15 tok/s,
+tool-calling KO, OOM ou qualité insuffisante, et sur succès calcule le SHA256
+et des extraits YAML « à valider ».
+
+```bash
+python3 scripts/bench_candidat.py --dry-run \
+  --url https://exemple.invalid/candidat.gguf --id mon-candidat \
+  --expected-size <octets>
+
+python3 scripts/bench_candidat.py \
+  https://exemple.invalid/candidat.gguf --id mon-candidat --expected-size <octets> \
+  --work-dir /var/tmp/bc250-bench \
+  --out-jsonl /var/tmp/bc250-bench/verdicts.jsonl \
+  --out-yaml /var/tmp/bc250-bench/extraits-mon-candidat.yaml
+```
+
+**Exécution carte différée** à une fenêtre validée opérateur (stabilité #359,
+resets #368) : voir le protocole, les seuils et les garde-fous dans
+[`docs/bc250/issue-418-bench-candidat.md`](docs/bc250/issue-418-bench-candidat.md).
+Aucun résultat réel de candidat n'est encore mesuré.
+
 ## Banc Hindsight / Nemotron (ticket #206)
 
 Référence mesurée le 21/12/2026 (artefacts lus sur la carte :
