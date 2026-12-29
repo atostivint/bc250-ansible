@@ -41,6 +41,7 @@ import json
 import os
 import pathlib
 import re
+import secrets
 import subprocess
 import sys
 import tempfile
@@ -100,7 +101,7 @@ COLONNES_NUMERIQUES_AGENT = {
     "prefill_16k", "ttft_16k_ms", "cache_reuse", "tool_ratio", "patch_ratio",
     "mem_avail_min_mib", "gtt_used", "temp_max_c", "sclk_mhz",
 }
-COLONNES_TRI_AGENT = set(TABLE_COLONNES_AGENT) | {"tool_ratio", "patch_ratio"}
+COLONNES_TRI_AGENT = set(TABLE_COLONNES_AGENT) | {"tool_ratio", "patch_ratio", "gtt_used"}
 
 AGENT_SYSTEM = {
     "role": "system",
@@ -514,7 +515,8 @@ def sort_records(records, sort_by: str | None, profile: str = "standard", colonn
     if not sort_by:
         return list(records)
     if profile == "agent-code":
-        colonnes_tri = set(colonnes) | {"tool_ratio", "patch_ratio"} if colonnes else set(COLONNES_TRI_AGENT)
+        extras = {"tool_ratio", "patch_ratio", "gtt_used"}
+        colonnes_tri = set(colonnes) | extras if colonnes else set(COLONNES_TRI_AGENT)
         numeriques = set(COLONNES_NUMERIQUES_AGENT)
 
         def est_numerique(colonne):
@@ -1542,13 +1544,19 @@ def _executer_bac(solution_code, checks_source, timeout_s):
 
     Le harnais importe `solution` depuis le bac puis lance les assertions de
     la tâche. Le succès n'est **pas** un marqueur sur stdout (le candidat peut
-    imprimer `PATCH_OK` et sortir proprement) : le harnais écrit un fichier
-    dédié `_resultat_harnais.txt` dans le bac **après** les assertions, et le
-    parent exige à la fois code retour 0 et ce fichier. Une sortie
-    `SystemExit` à l'import est convertie en échec (code 3). Isolation :
-    répertoire temporaire dédié, `python -I`, environnement minimal, timeout
-    strict. Ce n'est pas une sandbox noyau/OS : le code du modèle tourne avec
-    les droits de l'utilisateur du banc.
+    imprimer `PATCH_OK` et sortir proprement) ni un nom de fichier prévisible :
+    le parent tire un nom de résultat aléatoire (`_resultat_<hex>.txt`) et le
+    transmet au harnais par la variable d'environnement `BC250_BENCH_RESULTAT`,
+    que le harnais retire (`os.environ.pop`) **avant** d'importer `solution`
+    (le candidat ne peut donc pas relire le nom dans son environnement, et le
+    fichier n'existe pas avant les assertions). Après les assertions, le
+    harnais écrit `OK` dans ce fichier ; le parent exige code retour 0 **et**
+    ce fichier aléatoire présent avec `OK`. Une sortie `SystemExit` à l'import
+    est convertie en échec (code 3). Isolation : répertoire temporaire dédié,
+    `python -I`, environnement minimal, timeout strict. Ce n'est pas une
+    sandbox noyau/OS : le code du modèle tourne avec les droits de
+    l'utilisateur du banc (un candidat adversarial dans le même processus
+    pourrait en théorie inspecter l'interpréteur).
     """
     try:
         timeout = float(timeout_s)
@@ -1561,26 +1569,42 @@ def _executer_bac(solution_code, checks_source, timeout_s):
     with tempfile.TemporaryDirectory(prefix="bc250-bench-patch-") as tmp:
         bac = pathlib.Path(tmp)
         (bac / "solution.py").write_text(solution_code, encoding="utf-8")
-        resultat = bac / "_resultat_harnais.txt"
+        nom_resultat = f"_resultat_{secrets.token_hex(16)}.txt"
+        resultat = bac / nom_resultat
+        checks_indente = "".join(
+            ("    " + ligne) if ligne.strip() else ligne
+            for ligne in checks_source.splitlines(keepends=True)
+        )
+        if checks_indente and not checks_indente.endswith("\n"):
+            checks_indente += "\n"
         harnais = (
             "import os, sys\n"
             "sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))\n"
-            "_RESULTAT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "
-            "'_resultat_harnais.txt')\n"
-            "try:\n"
-            "    import solution\n"
-            "except SystemExit:\n"
-            "    sys.stderr.write('sortie SystemExit a l import de solution\\n')\n"
-            "    sys.exit(3)\n"
-            + checks_source
-            + "\nwith open(_RESULTAT, 'w', encoding='utf-8') as _f:\n"
-            "    _f.write('OK')\n"
+            "\n"
+            "def _executer_harnais():\n"
+            "    try:\n"
+            "        nom = os.environ.pop('BC250_BENCH_RESULTAT')\n"
+            "    except KeyError:\n"
+            "        sys.stderr.write('variable de resultat absente\\n')\n"
+            "        sys.exit(5)\n"
+            "    try:\n"
+            "        import solution\n"
+            "    except SystemExit:\n"
+            "        sys.stderr.write('sortie SystemExit a l import de solution\\n')\n"
+            "        sys.exit(3)\n"
+            + checks_indente
+            + "    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), nom), "
+            "'w', encoding='utf-8') as _f:\n"
+            "        _f.write('OK')\n"
+            "\n"
+            "_executer_harnais()\n"
         )
         (bac / "check_solution.py").write_text(harnais, encoding="utf-8")
         env = {
             "PATH": os.environ.get("PATH", ""),
             "PYTHONIOENCODING": "utf-8",
             "PYTHONDONTWRITEBYTECODE": "1",
+            "BC250_BENCH_RESULTAT": nom_resultat,
         }
         try:
             p = subprocess.run(
@@ -2097,7 +2121,7 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help=(
             "trie le tableau Markdown (métriques décroissantes, id/statut croissants) ; "
-            "colonnes validées selon le profil (celles du tableau, plus tool_ratio/patch_ratio)"
+            "colonnes validées selon le profil (celles du tableau, plus tool_ratio/patch_ratio/gtt_used en agent-code)"
         ),
     )
     ap.add_argument(
@@ -2137,7 +2161,7 @@ def main(argv=None) -> int:
     args.patch_timeout_s = args.patch_timeout
     colonnes = colonnes_agent(cibles) if profile == "agent-code" else TABLE_COLONNES
     if profile == "agent-code":
-        colonnes_tri = set(colonnes) | {"tool_ratio", "patch_ratio"}
+        colonnes_tri = set(colonnes) | {"tool_ratio", "patch_ratio", "gtt_used"}
         if args.sort_by and args.sort_by not in colonnes_tri:
             ap.error(f"colonne de tri inconnue pour agent-code : {args.sort_by}")
     elif args.sort_by and args.sort_by not in TABLE_COLONNES:

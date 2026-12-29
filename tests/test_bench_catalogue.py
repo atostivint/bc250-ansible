@@ -1084,6 +1084,17 @@ class TestExecutionPatch(unittest.TestCase):
             "import os\nprint('PATCH_OK')\nos._exit(0)\n",
             "print('PATCH_OK')\n",
             "import sys\nprint('PATCH_OK')\ndef clamp(x, lo, hi):\n    return x\nsys.exit(0)\n",
+            # Ancien nom de fichier fixe historique : forgeable avant le nom aléatoire.
+            "open('_resultat_harnais.txt', 'w').write('OK')\nimport os\nos._exit(0)\n",
+            (
+                "open('_resultat_harnais.txt', 'w').write('OK')\n"
+                "import sys\nprint('PATCH_OK')\nsys.exit(0)\n"
+            ),
+            # Le candidat ne doit pas retrouver la variable de résultat dans l'environnement.
+            (
+                "import os, sys\nassert os.environ.pop('BC250_BENCH_RESULTAT', None) is None\n"
+                "print('PATCH_OK')\nsys.exit(0)\n"
+            ),
         ):
             res = catalogue.evaluate_patch_task(
                 task, "```python\n" + candidat + "```", timeout_s=2
@@ -1549,6 +1560,42 @@ class TestProfilAgentCodeCampagne(unittest.TestCase):
         self.assertEqual([r["model"] for r in tries], ["b", "a"])
         with self.assertRaises(ValueError):
             catalogue.sort_records(recs, "prefill_300", profile="agent-code")
+
+    def test_tri_gtt_used_agent_code_accepte_et_effectif(self):
+        with (
+            mock.patch.object(catalogue.bench.urllib.request, "urlopen", _interdit),
+            mock.patch.object(catalogue.bench.subprocess, "run", _interdit),
+            contextlib.redirect_stdout(io.StringIO()) as sortie,
+        ):
+            code = catalogue.main([
+                "--dry-run", "--profile", "agent-code", "--models", "m-a",
+                "--sort-by", "gtt_used",
+            ])
+        self.assertEqual(code, 0)
+        self.assertIn("Tri : gtt_used", sortie.getvalue())
+        recs = [
+            {"model": "a", "status": "ok", "gtt_used": 3000},
+            {"model": "b", "status": "ok", "gtt_used": 1000},
+            {"model": "c", "status": "error", "gtt_used": None},
+        ]
+        tries = catalogue.sort_records(recs, "gtt_used", profile="agent-code")
+        self.assertEqual([r["model"] for r in tries], ["a", "b", "c"])
+        tries = catalogue.sort_records(
+            recs, "gtt_used", profile="agent-code", colonnes=catalogue.colonnes_agent((300, 600))
+        )
+        self.assertEqual([r["model"] for r in tries], ["a", "b", "c"])
+        # Le profil standard garde son comportement actuel : gtt_used y est déjà
+        # une colonne triable (TABLE_COLONNES), dry-run accepté et tri identique.
+        with (
+            mock.patch.object(catalogue.bench.urllib.request, "urlopen", _interdit),
+            mock.patch.object(catalogue.bench.subprocess, "run", _interdit),
+            contextlib.redirect_stdout(io.StringIO()) as sortie_std,
+        ):
+            code_std = catalogue.main(["--dry-run", "--models", "m-a", "--sort-by", "gtt_used"])
+        self.assertEqual(code_std, 0)
+        self.assertIn("Tri : gtt_used", sortie_std.getvalue())
+        tries_std = catalogue.sort_records(recs, "gtt_used", profile="standard")
+        self.assertEqual([r["model"] for r in tries_std], ["a", "b", "c"])
 
     def test_fail_on_error_exit_1_et_lot_complet_agent_code(self):
         fake = _FakeAgentBackend()
