@@ -15,7 +15,9 @@ import io
 import json
 import os
 import pathlib
+import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -285,6 +287,7 @@ class TestGardeDisque(unittest.TestCase):
             self.assertIn("disque_insuffisant", record["reasons"])
             telecharge.assert_not_called()
             self.assertEqual(faux.demarrages, 0)
+            self.assertFalse((pathlib.Path(tmp) / "work").exists())
             self.assertFalse((pathlib.Path(tmp) / "work" / "candidat.gguf").exists())
             lignes = (pathlib.Path(tmp) / "verdicts.jsonl").read_text(encoding="utf-8").splitlines()
             self.assertEqual(json.loads(lignes[-1])["verdict"], "rejete")
@@ -310,6 +313,7 @@ class TestGardeDisque(unittest.TestCase):
             self.assertIn("taille_inconnue", record["reasons"])
             telecharge.assert_not_called()
             self.assertEqual(faux.demarrages, 0)
+            self.assertFalse((pathlib.Path(tmp) / "work").exists())
 
     def test_taille_inconnue_allow_unknown_size_documente(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -326,6 +330,39 @@ class TestGardeDisque(unittest.TestCase):
             record = candidat.run_candidate("https://exemple.invalid/candidat.gguf", **kwargs)
             self.assertIn("disque_insuffisant", record["reasons"])
             telecharge.assert_not_called()
+            self.assertFalse((pathlib.Path(tmp) / "work").exists())
+
+    def test_sonde_disque_sur_parent_existant_et_refus_sans_creer_work(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            vus = []
+            work = pathlib.Path(tmp) / "absent" / "work"
+            kwargs, _faux, _prod, _data, _appels = _args_candidat(
+                tmp,
+                work_dir=str(work),
+                out_jsonl=str(pathlib.Path(tmp) / "verdicts.jsonl"),
+                free_bytes_fn=lambda chemin: (vus.append(pathlib.Path(chemin)), 1024)[1],
+            )
+            record = candidat.run_candidate("https://exemple.invalid/candidat.gguf", **kwargs)
+            self.assertIn("disque_insuffisant", record["reasons"])
+            self.assertEqual(len(vus), 1)
+            self.assertTrue(vus[0].exists())
+            self.assertNotEqual(vus[0].resolve(), work.resolve())
+            self.assertFalse(work.exists())
+
+    def test_refus_avant_bac_ne_recree_pas_work_meme_avec_jsonl_defaut(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            work = pathlib.Path(tmp) / "work-absent"
+            kwargs, _faux, _prod, _data, _appels = _args_candidat(
+                tmp,
+                work_dir=str(work),
+                out_jsonl=None,
+                out_yaml=None,
+                free_bytes_fn=lambda _chemin: 1024,
+            )
+            record = candidat.run_candidate("https://exemple.invalid/candidat.gguf", **kwargs)
+            self.assertIn("disque_insuffisant", record["reasons"])
+            self.assertFalse(work.exists())
+            self.assertIn("bac de travail non créé", record.get("journal_erreur", ""))
 
     def test_taille_resolue_par_head_et_priorite_parametre(self):
         vus = []
@@ -475,6 +512,15 @@ class TestPresetsServeur(unittest.TestCase):
             self.assertEqual(len(faux.commandes), 2)
             self.assertFalse(faux.actif)
 
+    def test_plage_ports_llama_swap_refusee(self):
+        self.assertEqual(candidat.PLAGE_SWAP_START, 18100)
+        with self.assertRaises(candidat.CandidatError):
+            candidat.valider_port(candidat.PLAGE_SWAP_START)
+        with self.assertRaises(candidat.CandidatError):
+            candidat.valider_port(18200)
+        self.assertEqual(candidat.valider_port(candidat.DEFAULT_PORT), 18090)
+        self.assertEqual(candidat.valider_port(18089), 18089)
+
     def test_port_prod_refuse(self):
         with self.assertRaises(candidat.CandidatError):
             candidat.valider_port(candidat.PORT_PROD)
@@ -608,6 +654,19 @@ class TestVerdictsEtYaml(unittest.TestCase):
             )
             self.assertEqual(record["verdict"], "accepte", record)
 
+    def test_mesure_decode_agent_code_absente_rejette(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            record, _faux, _prod, _data, _appels = self._run(
+                tmp,
+                agent_bench_fn=_agent_fn(_agent_ok(decode_prose=24.0, decode_code=None)),
+            )
+            self.assertEqual(record["verdict"], "rejete")
+            self.assertIn("decode_insuffisant", record["reasons"])
+            self.assertIs(record["metrics"]["decode_mesures_presentes"], False)
+            self.assertIs(record["metrics"]["decode_mesures"]["agent_decode_code"], False)
+            self.assertIs(record["metrics"]["decode_mesures"]["standard_decode_prose"], True)
+            self.assertIs(record["metrics"]["decode_mesures"]["agent_decode_prose"], True)
+
     def test_tool_ko_rejette(self):
         with tempfile.TemporaryDirectory() as tmp:
             record, _faux, _prod, _data, _appels = self._run(
@@ -713,6 +772,173 @@ class TestNettoyageEtProtectionProd(unittest.TestCase):
             self.assertEqual(
                 sorted(p.name for p in prod.iterdir()), ["sentinel-prod.gguf"]
             )
+
+    def test_baisse_memoire_pendant_sha_ne_laisse_aucun_yaml(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            memoire = {"mib": 2048}
+
+            def sha_avec_chute(_chemin):
+                memoire["mib"] = 100
+                return "a" * 64
+
+            kwargs, faux, prod, _data, _appels = _args_candidat(
+                tmp,
+                mem_probe_fn=lambda: memoire["mib"],
+                sha256_fn=sha_avec_chute,
+                poll_interval_s=0.01,
+            )
+            record = candidat.run_candidate("https://exemple.invalid/candidat.gguf", **kwargs)
+            self.assertEqual(record["verdict"], "rejete")
+            self.assertIn("oom_guard", record["reasons"])
+            self.assertIsNone(record["sha256"])
+            self.assertIsNone(record["yaml_output"])
+            self.assertFalse((pathlib.Path(tmp) / "extraits.yaml").exists())
+            self.assertFalse((pathlib.Path(tmp) / "work" / "extraits-candidat-demo.yaml").exists())
+            self.assertEqual(list((pathlib.Path(tmp) / "work").glob("**/*.gguf")), [])
+            self.assertGreaterEqual(faux.arrets, 1)
+            self.assertEqual(
+                sorted(p.name for p in prod.iterdir()), ["sentinel-prod.gguf"]
+            )
+
+    def test_yaml_supprime_si_garde_tombe_juste_apres_ecriture(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            memoire = {"mib": 2048}
+            vraie_ecriture = candidat._ecrire_yaml_atomique
+
+            def ecrire_puis_chute(chemin, texte, prod_dir=None):
+                vraie_ecriture(chemin, texte, prod_dir)
+                memoire["mib"] = 100
+
+            kwargs, faux, prod, _data, _appels = _args_candidat(
+                tmp, mem_probe_fn=lambda: memoire["mib"]
+            )
+            with mock.patch.object(
+                candidat, "_ecrire_yaml_atomique", side_effect=ecrire_puis_chute
+            ):
+                record = candidat.run_candidate("https://exemple.invalid/candidat.gguf", **kwargs)
+            self.assertEqual(record["verdict"], "rejete")
+            self.assertIn("oom_guard", record["reasons"])
+            self.assertIsNone(record["sha256"])
+            self.assertIsNone(record["yaml_output"])
+            self.assertFalse((pathlib.Path(tmp) / "extraits.yaml").exists())
+            self.assertGreaterEqual(faux.arrets, 1)
+            self.assertEqual(
+                sorted(p.name for p in prod.iterdir()), ["sentinel-prod.gguf"]
+            )
+
+    def test_ecriture_yaml_atomique_sans_residu_si_replace_echoue(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cible = pathlib.Path(tmp) / "extraits.yaml"
+            with (
+                mock.patch.object(candidat.os, "replace", side_effect=OSError("replace KO")),
+                self.assertRaises(OSError),
+            ):
+                candidat._ecrire_yaml_atomique(cible, "bc250_models: []\n")
+            self.assertFalse(cible.exists())
+            self.assertEqual(list(pathlib.Path(tmp).iterdir()), [])
+            candidat._ecrire_yaml_atomique(cible, "bc250_models: []\n")
+            self.assertTrue(cible.exists())
+            self.assertEqual(list(pathlib.Path(tmp).iterdir()), [cible])
+
+    def test_surveillance_memoire_en_tache_de_fond_arrete_le_serveur(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            memoire = {"mib": 2048}
+            kwargs, faux, prod, _data, _appels = _args_candidat(
+                tmp,
+                mem_probe_fn=lambda: memoire["mib"],
+                poll_interval_s=0.01,
+            )
+
+            def banc_attente(_model, _gen, _mem):
+                memoire["mib"] = 100  # chute pendant que la boucle de fond sonde
+                limite = time.monotonic() + 2.0
+                while faux.actif and time.monotonic() < limite:
+                    time.sleep(0.005)
+                return _std_ok()
+
+            kwargs["standard_bench_fn"] = banc_attente
+            record = candidat.run_candidate("https://exemple.invalid/candidat.gguf", **kwargs)
+            self.assertEqual(record["verdict"], "rejete")
+            self.assertIn("oom_guard", record["reasons"])
+            self.assertFalse(faux.actif)
+            self.assertGreaterEqual(faux.arrets, 1)
+            self.assertFalse((pathlib.Path(tmp) / "extraits.yaml").exists())
+            self.assertEqual(
+                sorted(p.name for p in prod.iterdir()), ["sentinel-prod.gguf"]
+            )
+
+    def test_model_id_tiret_refuse_sans_work_ni_serveur(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            kwargs, faux, _prod, _data, _appels = _args_candidat(tmp, model_id="-h")
+            record = candidat.run_candidate("https://exemple.invalid/candidat.gguf", **kwargs)
+            self.assertEqual(record["verdict"], "rejete")
+            self.assertIn("model_id_invalide", record["reasons"])
+            self.assertIn("ne doit pas commencer par '-'", record["error"])
+            self.assertEqual(faux.demarrages, 0)
+            self.assertFalse((pathlib.Path(tmp) / "work").exists())
+
+    def test_systemexit_du_banc_converti_en_banc_standard_erreur(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            def banc_systemexit(_model, _gen, _mem):
+                raise SystemExit(0)
+
+            kwargs, faux, _prod, _data, _appels = _args_candidat(
+                tmp, standard_bench_fn=banc_systemexit
+            )
+            record = candidat.run_candidate("https://exemple.invalid/candidat.gguf", **kwargs)
+            self.assertEqual(record["verdict"], "rejete")
+            self.assertIn("banc_standard_erreur", record["reasons"])
+            self.assertIn("SystemExit", record["error"])
+            self.assertGreaterEqual(faux.arrets, 1)
+
+    def test_globals_bench_et_argv_restaures_apres_exception(self):
+        originaux = (
+            candidat.bench.api,
+            candidat.bench.generate,
+            candidat.bench.memory,
+            candidat.bench.EVICT,
+            list(sys.argv),
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            def gen_qui_leve(_model, _messages, _max_tokens, **_extra):
+                raise RuntimeError("boom generate")
+
+            with self.assertRaises(RuntimeError):
+                candidat._executer_banc_standard(
+                    "candidat-demo", gen_qui_leve, lambda: {"avail_mib": 2048}, tmp
+                )
+            self.assertIs(candidat.bench.api, originaux[0])
+            self.assertIs(candidat.bench.generate, originaux[1])
+            self.assertIs(candidat.bench.memory, originaux[2])
+            self.assertEqual(candidat.bench.EVICT, originaux[3])
+            self.assertEqual(sys.argv, originaux[4])
+
+            with self.assertRaises(SystemExit):
+                candidat._executer_banc_standard(
+                    "-h", gen_qui_leve, lambda: {"avail_mib": 2048}, tmp
+                )
+            self.assertIs(candidat.bench.api, originaux[0])
+            self.assertIs(candidat.bench.generate, originaux[1])
+            self.assertIs(candidat.bench.memory, originaux[2])
+            self.assertEqual(candidat.bench.EVICT, originaux[3])
+            self.assertEqual(sys.argv, originaux[4])
+
+    def test_cli_id_tiret_refuse_par_argparse(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            sortie_err = io.StringIO()
+            with contextlib.redirect_stderr(sortie_err), self.assertRaises(SystemExit) as ctx:
+                candidat.main(
+                    [
+                        "--dry-run",
+                        "--url", "https://exemple.invalid/candidat.gguf",
+                        "--id=-h",
+                        "--work-dir", str(pathlib.Path(tmp) / "absent"),
+                    ],
+                    free_bytes_fn=lambda _chemin: 10 * 1024 * 1024,
+                    mem_probe_fn=lambda: 2048,
+                )
+            self.assertEqual(ctx.exception.code, 2)
+            self.assertIn("identifiant de modèle interdit", sortie_err.getvalue())
 
     def test_exception_du_banc_en_plein_milieu_nettoie(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -949,8 +1175,14 @@ class TestIntegrationBancsReelsAvecFauxHttp(unittest.TestCase):
             self.assertGreaterEqual(faux.demarrages, 1)
             self.assertGreaterEqual(faux.arrets, 1)
             self.assertTrue(appels)
-            for url, _payload in appels:
+            self.assertGreaterEqual(len(appels), 20)
+            for url, payload in appels:
                 self.assertTrue(url.startswith("http://127.0.0.1:18090/v1/chat/completions"))
+                self.assertEqual(
+                    payload.get("chat_template_kwargs"),
+                    {"enable_thinking": False},
+                    payload,
+                )
             self.assertEqual(
                 sorted(p.name for p in prod.iterdir()), ["sentinel-prod.gguf"]
             )

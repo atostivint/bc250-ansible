@@ -57,6 +57,9 @@ DEFAUTS = RACINE / "roles/bc250_node/defaults/main"
 DEFAULT_WORK_DIR = "/var/tmp/bc250-bench"
 DEFAULT_PORT = 18090
 PORT_PROD = 8080
+#: llama-swap réserve sa plage dynamique à partir de `startPort: 18100`
+#: (templates/llama-swap.yaml.j2). Tout port >= cette borne est refusé.
+PLAGE_SWAP_START = 18100
 DEFAULT_LLAMA_SERVER = (
     "/usr/local/lib/bc250/llama.cpp/llama-patched-a08d6ab7-v4/llama-server"
 )
@@ -126,6 +129,10 @@ class ServerStartError(RuntimeError):
         super().__init__(message)
 
 
+class ModelIdInvalide(CandidatError):
+    """Identifiant de modèle refusé (vide, commence par '-', caractères de contrôle)."""
+
+
 def _est_nombre(valeur) -> bool:
     return isinstance(valeur, (int, float)) and not isinstance(valeur, bool)
 
@@ -185,6 +192,14 @@ def _supprimer_sans_toucher_prod(chemin, prod_dir=None) -> None:
 # ---------------------------------------------------------------------------
 # Garde disque et téléchargement atomique
 # ---------------------------------------------------------------------------
+
+
+def _parent_existant(chemin) -> pathlib.Path:
+    """Parent existant le plus proche, sans jamais créer ``chemin``."""
+    p = pathlib.Path(chemin).parent
+    while not p.exists() and p != p.parent:
+        p = p.parent
+    return p
 
 
 def _espace_libre_disque(chemin) -> int:
@@ -458,7 +473,27 @@ def valider_port(port, prod_port: int = PORT_PROD) -> int:
         raise CandidatError(
             f"port {port} réservé à la production ; choisir un port dédié distinct"
         )
+    if port >= PLAGE_SWAP_START:
+        raise CandidatError(
+            f"port {port} réservé à la plage llama-swap (>= {PLAGE_SWAP_START}) ; "
+            f"choisir un port < {PLAGE_SWAP_START} hors production"
+        )
     return port
+
+
+def valider_model_id(model_id) -> str:
+    """Refuse un identifiant vide, commençant par '-' (argparse de bench_modele) ou de contrôle."""
+    ident = str(model_id if model_id is not None else "")
+    if not ident.strip():
+        raise ModelIdInvalide("identifiant de modèle vide")
+    if ident.startswith("-"):
+        raise ModelIdInvalide(
+            "identifiant de modèle interdit : ne doit pas commencer par '-' "
+            "(risque d'option argparse dans bench_modele)"
+        )
+    if any(c in ident for c in ("\x00", "\n", "\r", "\t")):
+        raise ModelIdInvalide("identifiant de modèle interdit : caractère de contrôle")
+    return ident
 
 
 def construire_commande_serveur(llama_server, model_path, model_id: str, port: int, preset) -> list:
@@ -774,20 +809,29 @@ def evaluer_metriques(
         metrics["decode_prose"] = round(float(dp), 1)
     metrics["ttft_ms"] = rec_std.get("median_ttft_ms", rec_std.get("ttft_ms"))
     valeurs = [float(dp)] if _est_nombre(dp) else []
+    mesures_decode = {
+        "standard_decode_prose": _est_nombre(dp),
+        "agent_decode_prose": False,
+        "agent_decode_code": False,
+    }
     if isinstance(rec_agent, dict) and rec_agent.get("status") == "ok":
         for cle in ("decode_prose", "decode_code"):
             valeur = rec_agent.get(cle)
             if _est_nombre(valeur):
                 valeurs.append(float(valeur))
                 metrics[cle] = round(float(valeur), 1)
+                mesures_decode[f"agent_{cle}"] = True
         ttft_8k = rec_agent.get("ttft_8k_ms")
         if _est_nombre(ttft_8k):
             metrics["ttft_8k_ms"] = ttft_8k
         ttft_16k = rec_agent.get("ttft_16k_ms")
         if _est_nombre(ttft_16k):
             metrics["ttft_16k_ms"] = ttft_16k
+    toutes_mesures = all(mesures_decode.values())
+    metrics["decode_mesures"] = mesures_decode
+    metrics["decode_mesures_presentes"] = toutes_mesures
     metrics["decode_tok_s"] = round(min(valeurs), 1) if valeurs else None
-    if not valeurs or min(valeurs) < float(min_decode):
+    if not toutes_mesures or not valeurs or min(valeurs) < float(min_decode):
         _ajouter_raison(reasons, "decode_insuffisant")
 
     if not isinstance(rec_agent, dict):
@@ -911,6 +955,37 @@ def generer_extraits_yaml(
     )
 
 
+def _ecrire_yaml_atomique(chemin, texte: str, prod_dir=None) -> None:
+    """Écrit le YAML dans un fichier temporaire voisin puis ``os.replace`` atomique."""
+    cible = pathlib.Path(chemin)
+    if _dans_prod(cible, prod_dir):
+        raise CandidatError(f"écriture dans le catalogue de production refusée : {cible}")
+    cible.parent.mkdir(parents=True, exist_ok=True)
+    tmp = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            "w",
+            encoding="utf-8",
+            newline="\n",
+            dir=str(cible.parent),
+            prefix=f".{cible.name}.",
+            suffix=".tmp",
+            delete=False,
+        ) as flux:
+            tmp = pathlib.Path(flux.name)
+            flux.write(texte)
+            flux.flush()
+            os.fsync(flux.fileno())
+        os.replace(tmp, cible)
+        tmp = None
+    finally:
+        if tmp is not None:
+            try:
+                tmp.unlink()
+            except OSError:
+                pass
+
+
 def _ajouter_record_jsonl(chemin, record: dict) -> None:
     p = pathlib.Path(chemin)
     p.parent.mkdir(parents=True, exist_ok=True)
@@ -967,9 +1042,7 @@ def run_candidate(
     prod = pathlib.Path(prod_models_dir if prod_models_dir is not None else PROD_MODELS_DIR)
     work = pathlib.Path(work_dir)
     fichier = valider_nom_fichier(filename or nom_fichier_depuis_url(url))
-    model = str(model_id or deriver_model_id(fichier))
-    if not model.strip():
-        raise CandidatError("identifiant de modèle vide")
+    model = str(model_id if model_id is not None else deriver_model_id(fichier))
     out_jsonl_path = pathlib.Path(out_jsonl) if out_jsonl else work / "verdicts.jsonl"
     out_yaml_path = (
         pathlib.Path(out_yaml) if out_yaml else work / f"extraits-{_nom_sur(model)}.yaml"
@@ -988,6 +1061,8 @@ def run_candidate(
             "decode_prose": None,
             "decode_code": None,
             "decode_tok_s": None,
+            "decode_mesures_presentes": None,
+            "decode_mesures": None,
             "ttft_ms": None,
             "ttft_8k_ms": None,
             "ttft_16k_ms": None,
@@ -1020,9 +1095,12 @@ def run_candidate(
     launcher = None
     guard = None
     rec_agent = None
+    work_prepare = False
+    yaml_ecrit = False
 
     try:
         valider_port(port)
+        valider_model_id(model)
         if not isinstance(disk_margin_bytes, int) or isinstance(disk_margin_bytes, bool) or disk_margin_bytes < 0:
             raise CandidatError("marge disque invalide")
         if not (0 <= float(min_qualite) <= 1):
@@ -1039,8 +1117,14 @@ def run_candidate(
 
         taille = resoudre_taille_attendue(url, expected_size, head_fn)
         metrics["taille_attendue_octets"] = taille
-        work.mkdir(parents=True, exist_ok=True)
-        libre = int(free_bytes_fn(work) if free_bytes_fn else _espace_libre_disque(work))
+        # La sonde disque s'appuie sur le parent existant : aucun répertoire de
+        # travail n'est créé avant que les gardes disque soient passées.
+        sonde_disque = _parent_existant(work)
+        libre = int(
+            free_bytes_fn(sonde_disque)
+            if free_bytes_fn
+            else _espace_libre_disque(sonde_disque)
+        )
         metrics["espace_libre_octets"] = libre
         if taille is None and not allow_unknown_size:
             raise TailleInconnue(
@@ -1055,6 +1139,8 @@ def run_candidate(
             requis = verifier_disque(taille, libre, disk_margin_bytes)
         metrics["espace_requis_octets"] = requis
 
+        work.mkdir(parents=True, exist_ok=True)
+        work_prepare = True
         temp_root = pathlib.Path(tempfile.mkdtemp(prefix="candidat-", dir=str(work)))
         gguf_path = telecharger_candidat(
             url,
@@ -1125,6 +1211,9 @@ def run_candidate(
                     "model": appel_modele,
                     "messages": messages,
                     "max_tokens": max_tokens,
+                    # Même défaut que bench_modele.generate (#417) : thinking coupé.
+                    # `extra` est appliqué après et peut donc le surcharger explicitement.
+                    "chat_template_kwargs": {"enable_thinking": False},
                 }
                 payload.update(extra)
                 return poster(base_url + "/v1/chat/completions", payload, http_timeout_s)
@@ -1140,7 +1229,7 @@ def run_candidate(
                 else:
                     resultat = _executer_banc_standard(model, generate_fn, memory_fn, temp_root)
                 rec_std, exit_std = _normaliser_resultat_banc(resultat, model)
-            except Exception as exc:  # noqa: BLE001
+            except (Exception, SystemExit) as exc:  # noqa: BLE001
                 rec_std, exit_std = _record_erreur_banc(model, exc), 1
             rec_std = _journaliser_et_relire(rec_std, temp_root / "standard.jsonl")
             metrics["standard"] = rec_std
@@ -1148,6 +1237,8 @@ def run_candidate(
             standard_ok = int(exit_std) == 0 and rec_std.get("status") == "ok"
             if not standard_ok:
                 _ajouter_raison(reasons, "banc_standard_erreur")
+                if rec_std.get("error") and not record.get("error"):
+                    record["error"] = str(rec_std["error"])[:400]
             if rec_std.get("error") and _contient_oom(rec_std.get("error")):
                 _ajouter_raison(reasons, "oom_serveur")
 
@@ -1163,36 +1254,64 @@ def run_candidate(
                             prefill_targets, patch_timeout_s,
                         )
                     rec_agent, exit_agent = _normaliser_resultat_banc(resultat, model)
-                except Exception as exc:  # noqa: BLE001
+                except (Exception, SystemExit) as exc:  # noqa: BLE001
                     rec_agent, exit_agent = _record_erreur_banc(model, exc), 1
                 rec_agent = _journaliser_et_relire(rec_agent, temp_root / "agent_code.jsonl")
                 metrics["agent_code"] = rec_agent
                 metrics["agent_exit_code"] = int(exit_agent)
                 if int(exit_agent) != 0 or rec_agent.get("status") != "ok":
                     _ajouter_raison(reasons, "banc_agent_erreur")
+                    if rec_agent.get("error") and not record.get("error"):
+                        record["error"] = str(rec_agent["error"])[:400]
                 if rec_agent.get("error") and _contient_oom(rec_agent.get("error")):
                     _ajouter_raison(reasons, "oom_serveur")
 
             evaluer_metriques(
                 record, rec_std, rec_agent, min_decode=min_decode, min_qualite=min_qualite
             )
-            if guard.depassee:
-                _ajouter_raison(reasons, "oom_guard")
+            # Arrêt de la garde et contrôle final AVANT tout SHA/YAML persistant.
+            if guard is not None:
+                guard.arreter()
+                metrics["mem_avail_min_mib"] = guard.min_mib
+                if guard.depassee:
+                    _ajouter_raison(reasons, "oom_guard")
+                    if guard.motif and not record.get("error"):
+                        record["error"] = guard.motif
 
             if not reasons:
                 sha = sha256_fn(gguf_path) if sha256_fn else calculer_sha256(gguf_path)
                 taille_reelle = gguf_path.stat().st_size
-                texte_yaml = generer_extraits_yaml(
-                    model, fichier, str(url), sha, taille_reelle, preset_utilise
-                )
-                out_yaml_path.parent.mkdir(parents=True, exist_ok=True)
-                with open(out_yaml_path, "w", encoding="utf-8", newline="\n") as flux:
-                    flux.write(texte_yaml)
-                record["sha256"] = sha
-                record["yaml_output"] = str(out_yaml_path)
-                metrics["taille_fichier_octets"] = taille_reelle
-                record["ok"] = True
+                # Dernier contrôle explicite après le hash : couvre une baisse de
+                # mémoire survenue pendant le calcul qui a suivi l'arrêt de la boucle.
+                if guard is not None:
+                    guard.verifier()
+                    if guard.depassee:
+                        _ajouter_raison(reasons, "oom_guard")
+                        if guard.motif and not record.get("error"):
+                            record["error"] = guard.motif
+                if not reasons:
+                    texte_yaml = generer_extraits_yaml(
+                        model, fichier, str(url), sha, taille_reelle, preset_utilise
+                    )
+                    _ecrire_yaml_atomique(out_yaml_path, texte_yaml, prod)
+                    yaml_ecrit = True
+                    # Re-contrôle après écriture atomique : si la garde tombe ici,
+                    # le finally supprime le YAML et le SHA n'est pas publié.
+                    if guard is not None:
+                        guard.verifier()
+                        if guard.depassee:
+                            _ajouter_raison(reasons, "oom_guard")
+                            if guard.motif and not record.get("error"):
+                                record["error"] = guard.motif
+                    if not reasons:
+                        record["sha256"] = sha
+                        record["yaml_output"] = str(out_yaml_path)
+                        metrics["taille_fichier_octets"] = taille_reelle
+                        record["ok"] = True
 
+    except ModelIdInvalide as exc:
+        _ajouter_raison(reasons, "model_id_invalide")
+        record["error"] = str(exc)
     except TailleInconnue as exc:
         _ajouter_raison(reasons, "taille_inconnue")
         record["error"] = str(exc)
@@ -1232,10 +1351,15 @@ def run_candidate(
         record["ok"] = bool(record["ok"] and not reasons)
         record["verdict"] = "accepte" if record["ok"] else "rejete"
         if not record["ok"]:
+            if yaml_ecrit:
+                _supprimer_sans_toucher_prod(out_yaml_path, prod)
             record["sha256"] = None
             record["yaml_output"] = None
         if _dans_prod(out_jsonl_path, prod):
             record["journal_erreur"] = "sortie JSONL dans le catalogue de production refusée"
+        elif not work_prepare and not work.exists() and _dans_prod(out_jsonl_path, work):
+            # Refus avant création du bac : ne pas recréer le work-dir pour le journal.
+            record["journal_erreur"] = "bac de travail non créé (refus avant préparation)"
         else:
             try:
                 _ajouter_record_jsonl(out_jsonl_path, record)
@@ -1268,7 +1392,9 @@ def format_plan(args, *, free_bytes_fn=None, mem_probe_fn=None) -> str:
     fichier = valider_nom_fichier(
         args.filename or nom_fichier_depuis_url(url)
     )
-    model = args.model_id or deriver_model_id(fichier)
+    model = valider_model_id(
+        args.model_id if args.model_id is not None else deriver_model_id(fichier)
+    )
     work = pathlib.Path(args.work_dir)
     out_jsonl = _chemin_sortie(args.work_dir, args.out_jsonl, "verdicts.jsonl")
     out_yaml = _chemin_sortie(
@@ -1291,7 +1417,12 @@ def format_plan(args, *, free_bytes_fn=None, mem_probe_fn=None) -> str:
             else "indéterminé (taille inconnue -> refus)"
         )
     try:
-        libre = int(free_bytes_fn(work) if free_bytes_fn else _espace_libre_disque(work))
+        sonde_disque = _parent_existant(work)
+        libre = int(
+            free_bytes_fn(sonde_disque)
+            if free_bytes_fn
+            else _espace_libre_disque(sonde_disque)
+        )
         if requis is None:
             etat_disque = "REFUS prévu (taille inconnue)"
         elif libre >= requis:
@@ -1410,6 +1541,8 @@ def main(
         if urllib.parse.urlparse(url).scheme not in ("http", "https"):
             raise ValueError("URL http(s) requise")
         valider_port(args.port)
+        if args.model_id is not None:
+            valider_model_id(args.model_id)
         if args.expected_size is not None and args.expected_size < 1:
             raise ValueError("--expected-size doit être strictement positif")
         if args.disk_margin_mib < 0:

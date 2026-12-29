@@ -20,13 +20,13 @@ Le script reste **stdlib uniquement** et réutilise les scripts du dépôt (`ben
 - Répertoire de travail : `/var/tmp/bc250-bench/` par défaut, surchargeable par `--work-dir` (nécessaire en dev/test).
 - **Catalogue de production protégé** : `/var/lib/bc250/models` (constante `PROD_MODELS_DIR`, surchargeable uniquement par injection d'API pour les tests). Tout répertoire de travail, sortie JSONL ou YAML situé dedans est refusé avant toute écriture (`ecriture_catalogue_prod_refusee`). Le nettoyage vérifie aussi qu'il ne cible jamais ce chemin.
 - **Taille attendue** : `--expected-size` explicite en octets, sinon requête `HEAD` et lecture de `Content-Length`. Si elle reste inconnue (HEAD en échec, en-tête absent), le téléchargement est **refusé avant toute écriture** (`taille_inconnue`), comportement conservateur documenté. L'option explicite `--allow-unknown-size` permet de poursuivre avec la seule marge de sécurité.
-- **Marge de sécurité** : `--disk-margin-mib` (défaut **1024 Mio** = 1 GiB), explicite dans le plan et dans le record (`seuils.marge_disque_octets`). La sonde d'espace libre est injectable (`free_bytes_fn`) ; en réel elle lit `shutil.disk_usage` sur le répertoire ou son parent existant.
-- **Avant téléchargement** : `libre >= taille + marge` est contrôlé par `verifier_disque` ; sinon rejet `disque_insuffisant` sans appel réseau, sans processus et sans fichier créé.
+- **Marge de sécurité** : `--disk-margin-mib` (défaut **1024 Mio** = 1 GiB), explicite dans le plan et dans le record (`seuils.marge_disque_octets`). La sonde d'espace libre est injectable (`free_bytes_fn`) ; elle interroge le **parent existant** du work-dir, sans jamais créer ce dernier.
+- **Avant téléchargement** : la taille est résolue (`--expected-size` ou `HEAD`), puis `libre >= taille + marge` est contrôlé par `verifier_disque` **avant** `mkdir` du work-dir ; sinon rejet `disque_insuffisant` ou `taille_inconnue` sans téléchargement, sans processus et sans répertoire de travail créé. Un `HEAD` réseau a pu avoir lieu pour résoudre la taille si `--expected-size` n'est pas fourni ; le refus pour espace insuffisant avec taille explicite n'en fait aucun. Si le refus intervient avant création du work-dir et que `--out-jsonl` pointe par défaut dedans, le journal n'est pas écrit (pour ne pas recréer le répertoire) et `journal_erreur` le signale ; une sortie JSONL explicite hors du work-dir reste écrite.
 - **Téléchargement atomique** : `telecharger_candidat` écrit `<fichier>.gguf.part` puis `os.replace` vers `<fichier>.gguf` seulement une fois la taille attendue atteinte. Une partie existante est reprise avec `Range: bytes=<offset>-` (réponse `206` ajoutée, `200` réécrite depuis zéro) ; `416` est une erreur. Toute erreur, taille incomplète/dépassée, annulation (`cancel_event`) ou échec de `os.replace` supprime le `.part` et ne laisse aucun fichier final. Le nom de fichier est validé (pas de chemin, extension `.gguf`).
 
 ### 2.2 Serveur éphémère isolé
 
-- Port par défaut **18090**, distinct du port de production **8080** (refus si `--port 8080`) et hors plage `startPort: 18100` de llama-swap ; `--port` reste configurable.
+- Port par défaut **18090**, distinct du port de production **8080** (refus si `--port 8080`) et hors plage `startPort: 18100` de llama-swap : **tout port `>= 18100` est refusé** (`PLAGE_SWAP_START`) ; `--port` reste configurable sous cette borne.
 - Le modèle servi est **uniquement** le fichier téléchargé dans le bac temporaire ; aucun chemin `/var/lib/bc250/models` n'entre dans la commande, et aucun `--slot-save-path` n'est posé.
 - Commande construite par `construire_commande_serveur` :
 
@@ -51,13 +51,14 @@ Le script reste **stdlib uniquement** et réutilise les scripts du dépôt (`ben
 
 Le serveur éphémère expose l'API locale `http://127.0.0.1:<port>/v1/chat/completions` sans passerelle ni SSH. Les deux scripts existants ne sont pas modifiés :
 
-- **Banc standard (`bench_modele.py`)** : `_executer_banc_standard` appelle réellement `bench_modele.main` en processus, en remplaçant temporairement ses globals le temps de l'appel : `generate` pointe le client HTTP local (avec garde mémoire), `memory` pointe la sonde de garde, `EVICT` devient l'id du candidat pour le cold start, et `api` est une doublure locale inerte (`state=ready`, `keep_awake=true`) pour ne jamais contacter la passerelle. Le rapport JSON existant est converti en record JSONL dans le bac. Ce couplage évite de dupliquer la grille standard et ne change pas le script.
+- **Banc standard (`bench_modele.py`)** : `_executer_banc_standard` appelle réellement `bench_modele.main` en processus, en remplaçant temporairement ses globals le temps de l'appel : `generate` pointe le client HTTP local (avec garde mémoire), `memory` pointe la sonde de garde, `EVICT` devient l'id du candidat pour le cold start, et `api` est une doublure locale inerte (`state=ready`, `keep_awake=true`) pour ne jamais contacter la passerelle. Le rapport JSON existant est converti en record JSONL dans le bac. Ce couplage évite de dupliquer la grille standard et ne change pas le script. Les globals et `sys.argv` sont restaurés dans un `finally`, y compris si le banc lève ou appelle `SystemExit` ; un `SystemExit` du banc est converti en `banc_standard_erreur`/`banc_agent_erreur` (record rejeté explicite, jamais de sortie CLI silencieuse 0).
 - **Profil agent-code (`bench_catalogue.py`)** : `_executer_agent_code` appelle l'API importée `bench_catalogue.run_campaign(profile="agent-code", api_fn=locale, generate_fn=..., memory_fn=...)`, équivalent de `--profile agent-code --fail-on-error` (code de sortie 1 si un record finit `status=error`). Le JSONL écrit par la campagne est relu depuis le disque pour collecter les métriques (decode, TTFT, préludes 8k/16k, `cache_reuse`, outils, patchs, erreurs).
+- **Thinking désactivé** : chaque requête des deux bancs porte `chat_template_kwargs: {"enable_thinking": false}` (même défaut que `bench_modele.generate`, nécessaire aux grilles 256/512 jetons et au profil agent-code #417). Ce défaut est posé avant `payload.update(extra)` : un appelant qui fournit explicitement `chat_template_kwargs` peut donc le surcharger.
 - Les sorties JSONL temporaires des deux bancs sont **dans le bac**, donc supprimées au nettoyage ; le verdict persistant conserve les métriques résumées et les records complets sous `metrics.standard` / `metrics.agent_code`.
 
 ### 2.4 Verdict et critères
 
-Un enregistrement JSONL par candidat est ajouté à `--out-jsonl` (défaut `<work-dir>/verdicts.jsonl`) avec : `model`, `url`, `timestamp` UTC, `verdict` (`accepte` / `rejete`), `ok`, `reasons`, `metrics`, `sha256`, `yaml_output`, `preset_kv`, `port`, `error`. Le CLI rend **0 si accepté, 1 si rejeté** (le rejet est un résultat normal, consigné).
+Un enregistrement JSONL par candidat est ajouté à `--out-jsonl` (défaut `<work-dir>/verdicts.jsonl`) avec : `model`, `url`, `timestamp` UTC, `verdict` (`accepte` / `rejete`), `ok`, `reasons`, `metrics`, `sha256`, `yaml_output`, `preset_kv`, `port`, `error`. Le CLI rend **0 si accepté, 1 si rejeté** (le rejet est un résultat normal, consigné). Un identifiant `--id` vide, commençant par `-` ou contenant un caractère de contrôle est refusé en amont (`model_id_invalide` / erreur argparse), pour ne jamais laisser argparse de `bench_modele` interpréter l'id comme une option.
 
 | Raison | Déclencheur |
 |---|---|
@@ -66,14 +67,15 @@ Un enregistrement JSONL par candidat est ajouté à `--out-jsonl` (défaut `<wor
 | `telechargement_echoue` / `telechargement_annule` | erreur réseau/HTTP/taille, rename, annulation ; `.part` supprimé |
 | `oom_guard` | `MemAvailable <= 512 Mio` ou sonde indisponible, avant ou pendant |
 | `serveur_echec` / `oom_serveur` | les deux presets échouent au démarrage (OOM reconnu ou non) |
-| `banc_standard_erreur` / `banc_agent_erreur` | statut non `ok` ou code de sortie équivalent `--fail-on-error` non nul |
-| `decode_insuffisant` | métrique de décodage absente ou **< 15 tok/s** |
+| `banc_standard_erreur` / `banc_agent_erreur` | statut non `ok`, code de sortie équivalent `--fail-on-error` non nul, ou `SystemExit` du banc appelé |
+| `decode_insuffisant` | une des trois mesures de décodage absente ou minimum **< 15 tok/s** |
+| `model_id_invalide` | identifiant vide, commençant par `-` ou avec caractère de contrôle |
 | `tool_ko` | tool-calling standard ou agent-code absent, faux ou score nul |
 | `qualite_insuffisante` | métrique qualité absente/0 ou score sous le seuil configurable |
 | `ecriture_catalogue_prod_refusee` | travail ou sortie explicite dans `/var/lib/bc250/models` |
 | `exception` | toute autre exception inattendue, consignée et nettoyée |
 
-**Décodage** : `decode_tok_s` retenu est le **minimum** des mesures disponibles — `median_gen_tok_s` du banc standard, `decode_prose` et `decode_code` du profil agent-code. Le seuil par défaut est **15 tok/s** (`--min-decode`), conservateur : la moindre mesure sous le seuil rejette, une mesure absente aussi.
+**Décodage** : les **trois mesures sont exigées** — `median_gen_tok_s` du banc standard, `decode_prose` et `decode_code` du profil agent-code ; l'absence de l'une d'elles (ou un profil agent-code non `ok`) donne `decode_insuffisant`, même si les autres passent. `decode_tok_s` retenu est le **minimum** de ces mesures. Le seuil par défaut est **15 tok/s** (`--min-decode`), conservateur : la moindre mesure sous le seuil rejette.
 
 **Tool-calling** : exige `tool.ok` du banc standard **et** `tool.ok` du scénario agent-code (3 tours, appels tous valides). Un `status` non `ok` est déjà couvert par `banc_*_erreur` ; un score nul ou un champ manquant sur un banc terminé `ok` donne `tool_ko`.
 
@@ -86,10 +88,10 @@ Un enregistrement JSONL par candidat est ajouté à `--out-jsonl` (défaut `<wor
 
 ### 2.5 SHA256 et extraits YAML
 
-Uniquement si tous les seuils passent :
+Uniquement si tous les seuils passent, après **arrêt de la garde mémoire et re-vérification finale de `guard.depassee` et `reasons`** :
 
-1. calcul du **SHA256** du GGUF téléchargé (jamais d'un fichier du catalogue de production) ;
-2. écriture d'un **document YAML de review** dans `--out-yaml` (défaut `<work-dir>/extraits-<id>.yaml`), avec en-tête `À VALIDER` et mention `NE PAS APPLIQUER AUTOMATIQUEMENT` ;
+1. calcul du **SHA256** du GGUF téléchargé (jamais d'un fichier du catalogue de production), suivi d'un dernier contrôle mémoire explicite ;
+2. écriture d'un **document YAML de review** dans `--out-yaml` (défaut `<work-dir>/extraits-<id>.yaml`), avec en-tête `À VALIDER` et mention `NE PAS APPLIQUER AUTOMATIQUEMENT`, via fichier temporaire voisin + `os.replace` atomique (pas de fichier partiel) ; un dernier contrôle mémoire suit l'écriture et, si le verdict final est rejeté, le `finally` supprime le YAML écrit et le record rejeté ne porte ni SHA ni `yaml_output` ;
 3. le document contient les quatre extraits sous leurs clés de premier niveau réelles : `bc250_models` (10_models_catalog : clés `name`, `url`, `sha256`, `size_gib`), `bc250_model_bundles` (15_model_selection : `id`, `files`), `bc250_swap_models` (25_swap_models : `id`, `name`, `file`, `ctx`, `parallel`, KV, `spec_ngram: false`), `bc250_router_presets` (20_inference_presets : `c`, `parallel`, `cache-type-k`, `cache-type-v`). Les clés sont strictement celles des entrées existantes ; KV symétrique rend `kv_type`, KV asymétrique rend `kv_type_k`/`kv_type_v` ;
 4. **aucun fichier de `roles/bc250_node/defaults/main/` n'est écrit**, aucun commit/apply automatique. Le fichier YAML est un brouillon à reporter manuellement après revue et tests.
 
@@ -110,14 +112,14 @@ Un `finally` unique, après tout succès comme toute exception :
 
 Commande : `python -m unittest discover -s tests` (Windows/Zenon) ou `python3` sous Linux. Les tests de ce ticket :
 
-- **Disque** : refus avant téléchargement si libre insuffisant (doublure de téléchargement interdite), borne exacte taille + marge, taille inconnue refusée sans option, comportement `--allow-unknown-size` documenté/testé, résolution par `head_fn` et priorité de `--expected-size`, HEAD en échec → `None`.
-- **Mémoire** : `MemAvailable` à 512 Mio → aucun démarrage, sonde `None` → rejet, baisse en plein banc → serveur arrêté et `oom_guard`, test direct de `GardeMemoire`.
-- **Presets** : commande exacte (port 18090 distinct de 8080, `-c 32768`, KV `q8_0`/`q4_0`, `--cache-ram 0`, pas de chemin de production, pas de slot-save), matrice à deux presets, repli unique après échec OOM, deux échecs → deux tentatives seulement et rejet, port 8080 refusé.
-- **Verdicts** : passage → SHA256 exact + JSONL relu + YAML `yaml.safe_load` (test sauté proprement si PyYAML absent, car la CI du rôle ne l'installe pas) et clés incluses dans celles des fichiers cibles ; repli symétrique → `kv_type` ; decode 14 → rejet et nettoyage ; seuil configurable ; tool KO standard/agent ; qualité absente/0 et critère configurable ; métrique qualité absente rejetée même seuil relâché ; banc standard en erreur ; serveur non-OOM en échec.
-- **Nettoyage / production** : exception après verdict et exception d'un banc en plein milieu → serveur factice arrêté, logs supprimés, aucun `.gguf`/`.part` restant, verdict `rejete` consigné ; travail ou YAML dans le catalogue factice refusé sans écriture ; fichier sentinelle intact ; les defaults du rôle sont inchangés octet pour octet.
+- **Disque** : refus avant téléchargement si libre insuffisant (doublure de téléchargement interdite), borne exacte taille + marge, taille inconnue refusée sans option, comportement `--allow-unknown-size` documenté/testé, résolution par `head_fn` et priorité de `--expected-size`, HEAD en échec → `None` ; sonde sur parent existant et **work-dir inexistant après refus** (y compris avec `--out-jsonl` par défaut).
+- **Mémoire** : `MemAvailable` à 512 Mio → aucun démarrage, sonde `None` → rejet, baisse en plein banc → serveur arrêté et `oom_guard`, test direct de `GardeMemoire` ; **boucle de fond** avec faible intervalle où la sonde chute pendant un faux banc qui attend → serveur arrêté et `oom_guard` ; chute pendant le calcul SHA → aucun `extraits.yaml` résiduel, record rejeté `oom_guard`, SHA/YAML nuls.
+- **Presets** : commande exacte (port 18090 distinct de 8080, `-c 32768`, KV `q8_0`/`q4_0`, `--cache-ram 0`, pas de chemin de production, pas de slot-save), matrice à deux presets, repli unique après échec OOM, deux échecs → deux tentatives seulement et rejet, port 8080 refusé, **plage `>= 18100` refusée** (18100, 18200), 18090 accepté.
+- **Verdicts** : passage → SHA256 exact + JSONL relu + YAML `yaml.safe_load` (test sauté proprement si PyYAML absent, car la CI du rôle ne l'installe pas) et clés incluses dans celles des fichiers cibles ; repli symétrique → `kv_type` ; decode 14 → rejet et nettoyage ; **mesure `decode_code` agent-code absente → rejet `decode_insuffisant`** ; seuil configurable ; tool KO standard/agent ; qualité absente/0 et critère configurable ; métrique qualité absente rejetée même seuil relâché ; banc standard en erreur ; serveur non-OOM en échec ; `SystemExit` d'un banc converti en `banc_standard_erreur` ; `--id` commençant par `-` refusé par validation/argparse.
+- **Nettoyage / production** : exception après verdict et exception d'un banc en plein milieu → serveur factice arrêté, logs supprimés, aucun `.gguf`/`.part` restant, verdict `rejete` consigné ; restauration des globals `bench_modele` et `sys.argv` après exception ou `SystemExit` ; travail ou YAML dans le catalogue factice refusé sans écriture ; fichier sentinelle intact ; les defaults du rôle sont inchangés octet pour octet.
 - **Téléchargement** : rename atomique (`os.replace` appelé avec le `.part` présent et aucun final), reprise `Range`/206, serveur ignorant le `Range` (200), coupure en cours, taille incomplète, annulation, échec de rename et nom de fichier interdit → `.part` toujours nettoyé.
 - **Dry-run** : exit 0, aucun appel `urlopen`/`Popen`/`subprocess.run`/HEAD/téléchargement/lanceur/HTTP (doublures qui lèvent), aucun fichier créé malgré des chemins de sortie fournis, plan complet ; taille inconnue sans HEAD ; port prod refusé.
-- **Intégration des grilles réelles** : `bench_modele.main` et `bench_catalogue.run_campaign(profile="agent-code")` joués sur faux client HTTP, avec `_executer_bac` neutralisé pour n'ouvrir aucun sous-processus ; vérifie la collecte des métriques, le SHA et les extraits.
+- **Intégration des grilles réelles** : `bench_modele.main` et `bench_catalogue.run_campaign(profile="agent-code")` joués sur faux client HTTP, avec `_executer_bac` neutralisé pour n'ouvrir aucun sous-processus ; vérifie la collecte des métriques, le SHA, les extraits et que **toutes** les requêtes capturées des deux bancs portent `chat_template_kwargs: {"enable_thinking": false}`.
 
 Les tests ci-dessus n'utilisent ni réseau, ni processus réel, ni fichier hors bac temporaire.
 
