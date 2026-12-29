@@ -78,6 +78,12 @@
   ansible.builtin.import_tasks: headless.yml
   tags: [headless]
 
+# Désactivé par défaut (toutes variables opt-in false / liste vide) ; aucune
+# mesure carte ni déploiement dans #415 (docs/bc250/issue-415-fastboot.md).
+- name: Leviers fast-boot opt-in (GRUB, unités, cache Mesa, Btrfs, scheduler)
+  ansible.builtin.import_tasks: fastboot.yml
+  tags: [fastboot]
+
 # Après power.yml : la bascule d'affichage suppose que la veille est neutralisée,
 # sinon GDM peut rejouer un minuteur de session juste après l'isolate.
 - name: Bascule bureau / console seule

@@ -115,3 +115,46 @@ bc250_cu_unlock: true
 # changer sous nos pieds.
 bc250_cu_manager_commit: "a929085d791f126ce76a60eb609610820fb08066"
 bc250_cu_wgp_masks: "0x1f,0x1f,0x1f,0x1f"
+
+# -- Leviers fast-boot (#415, audit lecture seule #363) ---------------------
+# Tous les leviers sont opt-in et desactives par defaut : l'audit #363 a montre
+# que le cout dominant du cold start est materiel (POST + double boot apres
+# perte du CMOS, CR2032 faible), pas userspace. Les gains logiciels mesures
+# sont nuls ou <= 3,4 s sur multi-user.target, et plusieurs leviers presentent
+# un risque non couvert. Details, chiffres et rollback :
+# docs/bc250/issue-415-fastboot.md. Aucune mesure n'a ete faite sur la carte
+# dans #415 ; les mesures avant/apres sont differees apres stabilisation #359.
+#
+# GRUB_TIMEOUT (0 ou 1) : #363 L3 ecarte (pas de /etc/default/grub sur
+# l'image ostree, grub.cfg reecrit par bootupd, deja timeout=1 ; gain <= 1 s,
+# risque de perte du menu). Defaut false = aucune tache GRUB n'ecrit.
+bc250_fastboot_grub_timeout_enabled: false
+bc250_fastboot_grub_timeout: 1
+# Unites systeme a masquer : uniquement NetworkManager-wait-online.service
+# (L4 : -3,371 s sur multi-user.target, 0 s sur llama-swap/Nemotron, risque
+# moyen pour greenboot/services attendant network-online). Plymouth (#363 L5,
+# gain non demontre, unites static/initrd) n'est pas propose : plymouth.service
+# n'existe pas sur Fedora/Bazzite (unites reelles plymouth-start.service,
+# plymouth-quit-wait.service, etc.) et serait un no-op silencieux. Liste vide
+# par defaut = aucun masquage. Toute autre valeur est refusee par assert dans
+# fastboot.yml.
+bc250_fastboot_mask_units: []
+# Cache de shaders Mesa explicitement persiste pour bc250-llm (#363 L9) :
+# deja persistant par defaut dans ~/.cache/mesa_shader_cache (24 Mio, 3807
+# fichiers, 0 modifie apres boot), gain non demontre -> false par defaut.
+bc250_fastboot_mesa_shader_cache_enabled: false
+bc250_fastboot_mesa_shader_cache_dir: "{{ bc250_llama_user_home }}/.cache/mesa_shader_cache"
+# Defragmentation Btrfs des GGUF (#363 L8) : extents 2-32 pour les gros
+# modeles, /var a 97 % (16,29 Gio libres), gain attendu ~0 et risque ENOSPC
+# encadre par le seuil d'espace libre. Jamais lancee par defaut.
+bc250_fastboot_btrfs_defrag_enabled: false
+bc250_fastboot_btrfs_defrag_min_free_pct: 20
+# Scheduler I/O sur le NVMe des modeles (#363 : NVMe jamais sature, aucun gain
+# mesure) : regle udev pour le disque NVMe entier, opt-in false par defaut.
+bc250_fastboot_io_scheduler_enabled: false
+bc250_fastboot_io_scheduler: "none"
+# Variante early-boot de bc250-uma-converge (Before=sysinit.target) :
+# #363 L7 a montre le service deja en DefaultDependencies=no, demarre 120 ms
+# apres local-fs.target et durant 120 ms ; gain max <= 1,2 s, risque /var pas
+# pret pour ATTEMPTS -> false par defaut = ordonnancement actuel inchange.
+bc250_uma_converge_early_boot: false
