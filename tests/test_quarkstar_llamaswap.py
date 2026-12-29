@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import copy
 import re
+import subprocess
 import unittest
 
 from tests._helpers import DEFAUTS, RACINE, ROLE, _lire, _lire_defauts
@@ -22,12 +23,31 @@ except ImportError:  # pragma: no cover
 RENDU_POSSIBLE = jinja2 is not None and yaml is not None
 
 TEMPLATE = ROLE / "templates/llama-swap.yaml.j2"
+FIXTURE_ORIGIN_MAIN = RACINE / "tests/fixtures/llama-swap.yaml.origin-main.j2"
 QUARKSTAR_DEFAULTS = DEFAUTS / "27_quarkstar.yml"
 QUARKSTAR_TASKS = ROLE / "tasks/quarkstar.yml"
 MAIN_TASKS = ROLE / "tasks/main.yml"
 RAPPORT = RACINE / "docs/bc250/issue-203-quarkstar-llamaswap.md"
 README = RACINE / "README.md"
 REF = "a18f173842c6f807b3256ddc313ffebba5e69617"
+
+
+def _gabarit_origin_main() -> str:
+    """Gabarit llama-swap d'origin/main (git si présent, fixture sinon)."""
+    try:
+        sortie = subprocess.run(
+            ["git", "show", "origin/main:roles/bc250_node/templates/llama-swap.yaml.j2"],
+            cwd=str(RACINE),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            check=True,
+        )
+        if sortie.stdout:
+            return sortie.stdout
+    except (OSError, subprocess.CalledProcessError):
+        pass
+    return _lire(FIXTURE_ORIGIN_MAIN)
 
 IDS = (
     "Qwen4-35B-A3B-QuarkStar",
@@ -255,6 +275,24 @@ class RenduQuarkStar(unittest.TestCase):
             self.assertNotIn("q36-server", cmd)
             self.assertEqual(modeles[ident]["checkEndpoint"], "/health")
 
+    def test_rendu_defaut_strictement_identique_origin_main(self) -> None:
+        # Comparaison octet pour octet du rendu COMPLET par défaut, pas
+        # seulement du YAML parsé : toute ligne vide ajoutée par un `{% if %}`
+        # ou un `{% endif %}` du gabarit fait échouer ce test.
+        reference = _environnement().from_string(_gabarit_origin_main()).render(
+            **copy.deepcopy(self.base)
+        )
+        courant = _environnement().from_string(_lire(TEMPLATE)).render(
+            **copy.deepcopy(self.base)
+        )
+        self.assertEqual(
+            courant.encode("utf-8"),
+            reference.encode("utf-8"),
+            "le rendu llama-swap par défaut doit être identique octet pour octet à origin/main",
+        )
+        self.assertEqual(len(reference.splitlines()), len(courant.splitlines()))
+        self.assertIn("{% if bc250_quarkstar_enabled", _lire(TEMPLATE))
+
     def test_rendu_quarkstar_quatre_modeles_et_mtp(self) -> None:
         variables = copy.deepcopy(self.base)
         variables["bc250_quarkstar_enabled"] = True
@@ -262,6 +300,12 @@ class RenduQuarkStar(unittest.TestCase):
         for ident in IDS:
             self.assertIn(ident, modeles)
             self.assertEqual(modeles[ident]["checkEndpoint"], "/v1/models")
+            # Pas de normalisation destructrice : le cmd brut doit commencer
+            # directement par /bin/sh -c, sans saut de ligne initial.
+            brut = str(modeles[ident]["cmd"])
+            self.assertFalse(brut.startswith("\n"), msg=ident)
+            self.assertTrue(brut.startswith("/bin/sh -c 'cd "), msg=ident)
+            self.assertEqual(brut.splitlines()[0], brut, msg=ident)
         qwen4 = _cmd(modeles, "Qwen4-35B-A3B-QuarkStar")
         self.assertIn(
             "/bin/sh -c 'cd /usr/local/lib/bc250/q36/q36-" + REF

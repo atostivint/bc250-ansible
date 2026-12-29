@@ -1,0 +1,228 @@
+# Géré par Ansible (rôle bc250_node). Ne pas éditer sur la carte.
+# Chat 4B, audio et modèles lourds à la demande ; `pack` garde Nemotron et
+# bge-m3 co-résidents (ttl 0), `heavy` (Qwen3.6, Muse) leur est exclusif.
+healthCheckTimeout: 300
+unloadTimeout: 60
+listen: 0.0.0.0:{{ bc250_llama_port }}
+startPort: 18100
+globalTTL: 0
+
+{% if bc250_api_key_enabled | bool and bc250_llama_swap_api_key | default('') | length > 0 %}
+# Clé d'API du routeur (TASK-028) : en mode routeur, c'est llama-swap qui tient
+# le port 8080, donc c'est LUI qu'il faut protéger — llama-swap v273 exige alors
+# la clé (Authorization: Bearer <clé> ou x-api-key) sur toute son apiChain :
+# routes d'inférence ET /metrics. La valeur est injectée au rendu depuis
+# {{ bc250_api_key_file }} (lu dans tasks/audio.yml, jamais loguée) ; le fichier
+# rendu passe en 0640 quand la clé est active pour ne pas exposer le secret.
+apiKeys:
+{% if bc250_llama_swap_api_keys | default([]) | length > 0 %}
+{% for cle in bc250_llama_swap_api_keys %}
+  - "{{ cle }}"
+{% endfor %}
+{% else %}
+  - "{{ bc250_llama_swap_api_key }}"
+{% endif %}
+{% endif %}
+
+routing:
+  router:
+    use: group
+    settings:
+      groups:
+        chat:
+          swap: true
+          exclusive: true
+          persistent: false
+          members: [{{ bc250_audio_chat_model }}]
+{% if bc250_audio_group_members | length > 0 %}
+        audio:
+          swap: {{ bc250_audio_swap | bool | lower }}
+          exclusive: true
+          members: [{{ bc250_audio_group_members | join(', ') }}]
+{% endif %}
+{% if bc250_swap_pack_members | length > 0 %}
+        # `pack.exclusive: true` est obligatoire : sans lui, un retour au pack
+        # depuis `heavy` ne décharge pas heavy (OOM sur 16 Go unifiés).
+        pack:
+          swap: false
+          exclusive: true
+          persistent: false
+          members: [{{ bc250_swap_pack_members | join(', ') }}]
+{% endif %}
+{% if bc250_swap_heavy_members | length > 0 %}
+        heavy:
+          swap: true
+          exclusive: true
+          persistent: false
+          members: [{{ bc250_swap_heavy_members | join(', ') }}]
+{% endif %}
+
+models:
+  # Modèles llama-server STANDARDS : un bloc par entrée de `bc250_swap_models`
+  # (defaults/main/25_swap_models.yml). Contexte, KV, ubatch, flags et TTL
+  # viennent donc des DONNÉES : ajouter un modèle = ajouter une entrée, pas
+  # recopier un bloc. Les moteurs SPÉCIAUX gardent leur bloc écrit en dur plus
+  # bas (SenseNova, Olala, Clipstral, Z-Image-Turbo, stt-fr, tts-fr) : runtimes
+  # dédiés et serveurs audio n'ont pas la ligne de commande du chat.
+  #
+  # `--metrics` est posé pour TOUS les enfants de la boucle, ainsi que pour les
+  # deux forks de llama-server hors boucle (SenseNova-Loop, Olala) : chaque
+  # llama-server expose /metrics (compteurs de slots, tokens/s, file d'attente)
+  # que Prometheus relève par processus. Les serveurs qui ne sont PAS des
+  # llama-server (Clipstral, Z-Image-Turbo/sd-server, stt-fr/whisper,
+  # tts-fr/audiocpp) ne reçoivent pas le drapeau : leur binaire le rejetterait.
+  # Même rôle que dans `bc250_llama_args` pour le routeur natif : sans lui,
+  # llama-swap est un ensemble de boîtes noires et Grafana ne voit que le débit
+  # agrégé du routeur.
+{% for m in bc250_swap_models %}
+{% if (m.always | default(false) or m.id in bc250_model_ids_active) and (m.id != "SelfForge-35B-LoRA" or bc250_selforge_lora_enabled | bool) %}
+  {{ m.id }}:
+    name: {{ m.name }}
+    proxy: http://127.0.0.1:${PORT}
+    cmd: >-
+      {% if m.env is defined %}env{% for kv in m.env | dict2items %} {{ kv.key }}={{ kv.value }}{% endfor %} {% endif %}{{ m.binary | default(bc250_llama_bin) }}
+      --host 127.0.0.1 --port ${PORT}
+      --alias {{ m.id }}
+      --model {{ bc250_models_dir }}/{{ m.file }}{% if m.mmproj is defined %} --mmproj {{ bc250_models_dir }}/{{ m.mmproj }}{% endif %}
+      --ctx-size {{ m.ctx }} --parallel {{ m.parallel }} --cache-ram {{ m.cache_ram | default(bc250_swap_cache_ram) }} --metrics{% if m.ubatch is not defined %} --ubatch-size {{ bc250_fast_ubatch }}{% elif m.ubatch %} --ubatch-size {{ m.ubatch }}{% endif %}{% if m.batch is defined %} --batch-size {{ m.batch }}{% endif %}{% if m.ctx_checkpoints is not defined %} --ctx-checkpoints {{ bc250_chat_ctx_checkpoints }}{% elif m.ctx_checkpoints %} --ctx-checkpoints {{ m.ctx_checkpoints }}{% endif %}
+      {% if m.kv_type_k is defined and m.kv_type_v is defined %}--cache-type-k {{ m.kv_type_k }} --cache-type-v {{ m.kv_type_v }} {% elif m.kv_type is defined %}--cache-type-k {{ m.kv_type }} --cache-type-v {{ m.kv_type }} {% endif %}{% if m.flash_attn | default(true) | bool %}--flash-attn on {% endif %}--n-gpu-layers {{ m.gpu_layers | default(999) }}{% if m.jinja | default(true) | bool %} --jinja{% endif %}{% if m.cache_reuse | default(true) | bool and bc250_prompt_cache_reuse | int > 0 %} --cache-reuse {{ bc250_prompt_cache_reuse }}{% endif %}{% if m.spec_type is defined and bc250_spec_ngram_enabled | bool %} --spec-type {{ m.spec_type }}{% else %}{% if m.spec_ngram | default(false) | bool and bc250_spec_ngram_enabled | bool %} --spec-type ngram-mod{% endif %}{% endif %}{% if m.slot_save | default(true) | bool and bc250_slot_save_path | length > 0 %} --slot-save-path {{ bc250_slot_save_path }}{% endif %}{% for a in m.extra_args | default([]) %} {{ a }}{% endfor %}{{ '\n' }}
+    checkEndpoint: /health
+    ttl: {{ m.ttl | default(300) }}
+    unloadTimeout: 60
+{% endif %}
+{% endfor %}
+
+  # SenseNova-Loop : runtime dédié (fork patché de llama-server + noyaux
+  # Vulkan), donc `--metrics` comme le binaire du chat et pas comme un serveur
+  # audio. Non groupé : il entre dans le groupe par défaut, donc swap avec
+  # l'audio, et swap avec le chat (desormais non persistant).
+{% if "SenseNova-Loop-9B-abliterated-Q4_K_M" in bc250_model_ids_active %}
+  SenseNova-Loop-9B-abliterated-Q4_K_M:
+    name: SenseNova-Loop-9B abliterated (Q4_K_M + DFlash)
+    proxy: http://127.0.0.1:${PORT}
+    cmd: >-
+      env LD_LIBRARY_PATH={{ bc250_sensenova_runtime_dir }}
+      {{ bc250_sensenova_runtime_dir }}/llama-server
+      --host 127.0.0.1 --port ${PORT}
+      --alias SenseNova-Loop-9B-abliterated-Q4_K_M
+      --model {{ bc250_models_dir }}/{{ bc250_sensenova_model_file }}
+      --spec-draft-model {{ bc250_models_dir }}/{{ bc250_sensenova_drafter_file }}
+      --ctx-size {{ bc250_sensenova_ctx }} --parallel 1 --n-gpu-layers 99
+      --ubatch-size {{ bc250_chat_ubatch }} --ctx-checkpoints {{ bc250_chat_ctx_checkpoints }}
+      --cache-ram {{ bc250_sensenova_cache_ram | default(bc250_swap_cache_ram) }} --metrics --cache-type-k q8_0 --cache-type-v q8_0
+      --flash-attn on --jinja
+      --spec-type ngram-simple,draft-dflash --spec-ngram-simple-size-m 31
+      --spec-draft-n-max 7 --spec-draft-n-ubatch 64 --spec-rollback 31
+      --temp 0.6 --top-p 0.95 --top-k 20 --min-p 0
+    checkEndpoint: /health
+    ttl: 300
+    unloadTimeout: 60
+{% endif %}
+
+  # Olala v1.0 mini (OVHai) : fork dédié, CPU seul (quantifié sur GPU => NaN).
+  # Le binaire est installé à la main depuis le commit épinglé dans les defaults
+  # (recette dans docs/bc250/etat-2026-11-20.md), comme le runtime SenseNova.
+  # Fork lui aussi dérivé de llama-server : `--metrics` est posé comme dans la
+  # boucle, même si le calcul est sur CPU.
+  # Groupe par défaut : swap avec le chat et l'audio, un seul modèle texte à la fois.
+{% if "Olala-v1.0-mini-7A1B-q5_k_m" in bc250_model_ids_active %}
+  Olala-v1.0-mini-7A1B-q5_k_m:
+    name: Olala v1.0 mini 7A1B (q5_k_m, CPU, 32k optimise)
+    proxy: http://127.0.0.1:${PORT}
+    cmd: >-
+      env LD_LIBRARY_PATH={{ bc250_olala_runtime_dir }}
+      {{ bc250_olala_runtime_dir }}/llama-server
+      --host 127.0.0.1 --port ${PORT}
+      --alias Olala-v1.0-mini-7A1B-q5_k_m
+      --model {{ bc250_models_dir }}/{{ bc250_olala_model_file }}
+      --ctx-size {{ bc250_olala_ctx }} --parallel 1 --cache-ram {{ bc250_olala_cache_ram | default(bc250_swap_cache_ram) }} --metrics
+      --n-gpu-layers 0 --flash-attn on
+      --lazy-mode on --lazy-cache {{ bc250_olala_lazy_cache }}
+      --cache-type-k {{ bc250_olala_cache_type }} --cache-type-v {{ bc250_olala_cache_type }} --jinja
+      --threads {{ bc250_cpu_threads }} --threads-batch {{ bc250_cpu_threads }} --ubatch-size 512
+    checkEndpoint: /health
+    ttl: 300
+    unloadTimeout: 60
+{% endif %}
+
+{% if bc250_clipstral_enabled | bool %}
+{% if "Mistral-Multimodal-Embed-1B-Q8_0" in bc250_model_ids_active %}
+  Mistral-Multimodal-Embed-1B-Q8_0:
+    name: Clipstral 1B (Q8_0, CPU, /v1/embeddings texte + image)
+    proxy: http://127.0.0.1:${PORT}
+    cmd: >-
+      {{ bc250_clipstral_root }}/.venv/bin/python
+      {{ bc250_clipstral_root }}/clipstral_server.py
+      --host 127.0.0.1 --port ${PORT}
+      --model-dir {{ bc250_clipstral_model_dir }}
+      --gguf {{ bc250_clipstral_gguf }}
+      --threads {{ bc250_cpu_threads }}
+    checkEndpoint: /health
+    ttl: 300
+    unloadTimeout: 30
+{% endif %}
+{% endif %} 
+
+{% if bc250_image_gen_enabled | bool %}
+{% if "Z-Image-Turbo" in bc250_model_ids_active %}
+  Z-Image-Turbo:
+    name: Z-Image-Turbo (Q4_K, Vulkan, /v1/images/generations)
+    proxy: http://127.0.0.1:${PORT}
+    cmd: >-
+      env LD_LIBRARY_PATH={{ bc250_sd_install_dir }}
+      {{ bc250_sd_bin }}
+      --listen-ip 127.0.0.1 --listen-port ${PORT}
+      --diffusion-model {{ bc250_sd_models_dir }}/{{ bc250_zimage_diffusion_file }}
+      --vae {{ bc250_sd_models_dir }}/{{ bc250_zimage_vae_file }}
+      --llm {{ bc250_sd_models_dir }}/{{ bc250_zimage_llm_file }}
+      --diffusion-fa
+      --vae-tiling
+      --cfg-scale 1 --steps 9 --sampling-method euler
+    checkEndpoint: /v1/models
+    ttl: {{ bc250_sd_ttl_seconds }}
+    unloadTimeout: 60
+{% endif %}
+{% endif %} 
+
+
+{% if "stt-fr" in bc250_model_ids_active %}
+  # Ticket #283 : whisper.cpp Vulkan épinglé par bc250_whisper_bin_version
+  # (release vulkan-96ec4d9) ; --flash-attn est le drapeau de la commande
+  # mesurée en campagne (~0,55–0,64 s/clip contre ~18,5 s en CPU, WER égal).
+  stt-fr:
+    name: Whisper large-v3-turbo (FR)
+    capabilities: { in: [audio], out: [text] }
+    proxy: http://127.0.0.1:18082
+    cmd: >-
+      env LD_LIBRARY_PATH={{ bc250_audio_root }}/whisper/whisper-{{ bc250_whisper_bin_version }}
+      {{ bc250_audio_root }}/whisper/whisper-{{ bc250_whisper_bin_version }}/whisper-server
+      --host 127.0.0.1 --port 18082
+      --model {{ bc250_audio_data_dir }}/ggml-large-v3-turbo-q5_0.bin
+      --language fr --threads {{ bc250_cpu_threads }}
+      --flash-attn
+      --inference-path /v1/audio/transcriptions
+    checkEndpoint: /
+    ttl: {{ bc250_audio_ttl_seconds }}
+    unloadTimeout: 30
+{% endif %}
+
+{% if "tts-fr" in bc250_model_ids_active %}
+  tts-fr:
+    name: audio.cpp Vulkan (Kokoro + pack STT/TTS)
+    capabilities: { in: [text, audio], out: [audio, text] }
+{% if bc250_audio_extra_models_enabled | bool %}
+    aliases:
+{% for m in bc250_audio_extra_models %}
+      - {{ m.id }}
+{% endfor %}
+{% endif %} 
+    proxy: http://127.0.0.1:18081
+    cmd: >-
+      env LD_LIBRARY_PATH={{ bc250_audio_cpp_dir }}
+      {{ bc250_audio_cpp_dir }}/audiocpp_server
+      --config {{ bc250_audio_data_dir }}/kokoro-server.json
+      --no-ui
+    checkEndpoint: /health
+    ttl: {{ bc250_audio_ttl_seconds }}
+    unloadTimeout: 30
+{% endif %}
