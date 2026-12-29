@@ -225,3 +225,117 @@ redémarré. Quand elle sera réveillée par trafic réel (ou par l'opérateur) 
   `RUF046 convert_loyal_puli_to_gguf.py:70` et
   `SIM115 selfforge_lora_build.py:204`), YAML safe_load,
   `git diff --check` et EOL LF.
+
+## 6. Incident reset pendant campagne v4 (27/12/2026) — campagne suspendue
+
+**Campagne arrêtée immédiatement sur consigne opérateur** après un reset brutal
+de la BC-250 pendant la campagne carte v4. Toute mesure GPU, tout arrêt ou
+redémarrage de service et toute action `/admin/*` sont suspendus jusqu'à
+l'analyse matérielle du ticket **#359** ; aucun verdict go/no-go n'est rendu.
+
+### Chronologie et boot_id
+
+- Boot interrompu (reset brutal, sans lignes de shutdown) :
+  `20b8265988b64d419cb24780f0c5c010`, du **27/12/2026 09:18:41 EST** au
+  **09:26:04 EST** (`14:18:41` → `14:26:04 UTC`). Dernière entrée du journal
+  avant le reset : `09:26:04 bc250-temp.service published 85.0 °C` ; dernière
+  trame fancurve : `09:26:01 fan: temp=62.1C duty=130 (51%) fan=1201rpm`.
+  Aucun `END` dans `/var/tmp/bench-v4-368/logs/monitor.log` pour la mesure en
+  cours.
+- Boot court suivant : `ccb2752f0cac46ca9dacdd97d405ecaf`, du
+  **09:27:14 EST** au **09:27:24 EST** (`14:27:14` → `14:27:24 UTC`) :
+  `bc250-uma-converge: VRAM 8192M -> 512M : redémarrage pour appliquer`, puis
+  reboot demandé par la unité `bc250-uma-converge.service`.
+- Boot courant au dernier contrôle : `26c37efe224446c58c735431be39f27c`,
+  depuis **09:27:41 EST** (uptime noyau 286,35 s à `14:32:22 UTC`, soit un
+  démarrage noyau vers `14:27:35 UTC` ; entrée systemd `09:27:41 EST`).
+- **Reset 0xCF9 visible dans dmesg/journal** : le noyau du boot court
+  `ccb2752f` (`journalctl -k -b -1`) porte
+  `x86/amd: Previous system reset reason [0x40080400]: software wrote 0x6 to reset control register 0xCF9`
+  (suivi de `a parity error occurred`) : c'est la trace du reset qui a terminé
+  brutalement le boot `20b82659` à `14:26:04 UTC`. Le boot courant
+  `26c37efe` porte la même ligne, qui correspond cette fois au reboot
+  volontaire de `bc250-uma-converge` depuis le boot de 10 s. La même trace
+  `0xCF9` existe aussi au démarrage du boot `20b82659` (fin du boot
+  `337ce12f` à `14:17:06 UTC`).
+- Autres interruptions de la session de mesure avant ce reset : reboot
+  `bc250-uma-converge` à `14:02:41 UTC` (boot `a6a941a2`), reboot
+  `bc250-uma-converge` à `14:10:07 UTC` (boot `5646c6fe`, 10 s), et fin
+  brutale à `14:17:06 UTC` (boot `337ce12f`, reset `0xCF9` visible au boot
+  suivant). Ces interruptions ne sont pas attribuées à v4 à ce stade.
+
+### Condition exacte au moment du reset (`14:26:04 UTC`)
+
+- Binaire : **v3** `/usr/local/lib/bc250/llama.cpp/llama-patched-ca717f3-v3/llama-bench`
+  (pas v4), `LD_LIBRARY_PATH` sur le même répertoire v3.
+- Modèle : `/var/lib/bc250/models/Muse-Glimmer-1.5-30B-12.4G-DMix-IQ3_M.gguf`
+  (11,57 Gio, 27,85 B, IQ3_S mix).
+- Flags : `-ub 256 -b 4096 -ctk q8_0 -ctv q4_0 -fa 1 -ngl 999 -t 6 -p 512,64 -n 128 -r 3`
+  (mode `ab` de `run_bench.sh`, 3 répétitions).
+- Départ : `[14:25:43] START v3 muse ab edge=58 tctl=64 avail=14255196`
+  (`logs/monitor.log`), soit edge 58 °C / Tctl 64 °C / `MemAvailable`
+  14 255 196 kB. Aucune ligne `END` : le processus a été tué par le reset
+  avant de produire le moindre résultat ; le fichier
+  `logs/v3-muse-ab.log` de cette tentative a ensuite été écrasé par le run
+  post-reset décrit ci-dessous.
+- GTT avant reset : non relevé par `run_bench.sh` (pas de valeur
+  journalisée) ; température max du run inconnue (pas d'`END`). Le guard
+  thermique n'a pas déclenché : il coupe à edge ≥ 87 °C ou Tctl ≥ 86 °C et
+  aurait écrit `THERMAL_ABORT` dans `monitor.log`, ce qui n'est pas le cas.
+- Les deux tentatives précédentes de `v3 muse ab` avant le reset ont, elles,
+  été arrêtées par le guard thermique : `rc=143 max_edge=88` à `14:23:13`
+  et `rc=143 max_edge=89` à `14:24:53` (aucun résultat complet).
+
+### Mesures déjà acquises avant le reset (bac `/var/tmp/bench-v4-368/`)
+
+Tout est en logs texte (aucun JSON) ; le bac est conservé intact sur la carte.
+
+- `backendops/v4-MUL_MAT_ID.log` : 1780/1780 tests passés ;
+  `backendops/v4-GATED_DELTA_NET.log` : 98/98 ;
+  `backendops/v4-GET_ROWS.log` : 273/273 ;
+  `backendops/v4-RMS_NORM.log` : 121/121 ;
+  `backendops/v4-FLASH_ATTN_EXT.log` : partiel **3054/3054 OK** dont 12 cas
+  `f8_e4m3` OK, interrompu par le reboot `uma-converge` antérieur (pas par le
+  reset de 14:26).
+- `backendops/v3-*.log` : `MUL_MAT_ID` 1780/1780, `GATED_DELTA_NET`
+  98/98, `GET_ROWS` 266/266, `RMS_NORM` 121/121.
+- `parity/v3-*.out`, `parity/v4-*.out`, `parity/v3-glm-r2.out`,
+  `parity/v4-glm-r2.out` (sorties complètes + `.err`) : parité greedy
+  32 tokens sur Qwen3.6, Muse, GLM, LFM2.5. Texte généré normalisé identique
+  v3/v4 pour Qwen3.6, Muse et LFM2.5 ; divergence déterministe sur GLM
+  (dernier segment seulement, à analyser).
+- `logs/v3-qwen-ab.log` (v3, Qwen3.6 : pp512 773,65 ± 13,69 ; pp64
+  258,97 ± 2,75 ; tg128 109,48 ± 0,46 t/s),
+  `logs/v4-qwen-ab.log` (v4, Qwen3.6 : pp512 781,32 ± 5,84 ; pp64
+  355,70 ± 0,61 ; tg128 108,51 ± 0,34 t/s),
+  `logs/v4-muse-ab.log` (v4, Muse : pp512 150,85 ± 4,44 ; pp64
+  119,31 ± 0,06 ; tg128 21,21 ± 0,64 t/s) : runs complets `rc=0` avant le
+  reset, à `max_edge` 85–86 °C / `max_tctl` 81–85 °C.
+- `logs/monitor.log` : journal START/END, thermique, `MemAvailable` min.
+- **Run post-reset à signaler (à écarter ou valider par l'opérateur)** : le
+  dernier appel déjà lancé au moment de la réception de la consigne d'arrêt a
+  redémarré un `v3 muse ab` à `14:30:50 UTC` et l'a terminé à
+  `14:31:45 UTC` (`logs/v3-muse-ab.log` actuel : pp512 151,55 ± 4,58 ;
+  pp64 120,08 ± 0,06 ; tg128 21,20 ± 0,68 t/s). Aucun autre bench n'a été
+  relancé ; les processus de bench restants ont ensuite été arrêtés
+  (ciblés, sans toucher à `llama-swap`).
+
+### Mesures non faites (campagne suspendue)
+
+- Bench A/B GLM-4.7-Flash et LFM2.5 (v3/v4), multi-slot `-np 4`.
+- Micro-test A `GGML_VK_SPIRV_OPT=0/1` (démarrage shaders froid, v3 vs v4).
+- Micro-test B KV `f8_e4m3` (`-ctk/-ctv f8_e4m3`, qualité/débit/taille KV).
+- Micro-test C workgroups `Q8_0` RDNA1.
+- Synthèse A/B complète et **verdict go/no-go v4** : en attente de l'analyse
+  matérielle #359. Aucun déploiement, aucun pin ou rôle modifié.
+
+### État carte à la suspension
+
+Dernier contrôle lecture seule à `14:32:22 UTC` : aucun processus
+`llama-bench` / `test-backend-ops` / `llama-server` de test ;
+`llama-swap.service` **inactive** (arrêtée par le dernier appel lancé avant
+réception de la consigne d'arrêt), `http://127.0.0.1:8080/health` = HTTP 000 ;
+edge 64 °C, Tctl 77 °C, `MemAvailable` 14,2 Go. Aucune action
+`/admin/*`, aucun redémarrage de service, aucune mesure supplémentaire n'a
+été effectuée ensuite. La maintenance gateway avait été activée à
+`13:44:36 UTC` (`#368 v4 card`, TTL 7200 s) et n'a pas été levée à ce stade.
