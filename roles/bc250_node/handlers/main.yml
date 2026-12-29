@@ -151,3 +151,21 @@
   ansible.builtin.systemd:
     name: cyan-skillfish-governor-smu.service
     state: restarted
+
+# #415 : régénération Bazzite uniquement, et seulement sur notification de la
+# tâche GRUB_TIMEOUT gardée par bc250_fastboot_grub_timeout_enabled. `update-grub`
+# n'existe pas sur l'image ostree ; `ujust regenerate-grub` est l'équivalent
+# utilisé par tasks/acpi.yml.
+- name: Régénérer la configuration GRUB (fast-boot)
+  ansible.builtin.command:
+    cmd: /usr/bin/ujust regenerate-grub
+  when: bc250_fastboot_grub_timeout_enabled | bool
+  changed_when: true
+
+# #415 : reçoit la notification de la règle udev (création si activé, retrait
+# si désactivé). Recharger les règles est sans effet tant qu'aucun trigger
+# n'est joué : le scheduler s'applique au prochain boot ou sur trigger manuel.
+- name: Recharger les règles udev (fast-boot)
+  ansible.builtin.command:
+    cmd: /usr/bin/udevadm control --reload-rules
+  changed_when: true

@@ -1,0 +1,195 @@
+---
+# Leviers fast-boot OPT-IN (#415, audit lecture seule #363).
+#
+# Défauts = comportement actuel inchangé : aucune écriture GRUB, aucun unité
+# masquée, aucun cache Mesa forcé, aucune défragmentation Btrfs, aucune règle
+# udev de scheduler. L'audit #363 a montré que le coût dominant est matériel
+# (POST + double boot après perte du CMOS) et que les leviers logiciels
+# rapportent 0 à 3,4 s au mieux, avec des risques non couverts. Chaque levier
+# s'active séparément dans une fenêtre validée opérateur, après stabilisation
+# #359 ; aucun déploiement ni mesure carte n'est fait par ce ticket.
+# Détails, chiffres et rollback : docs/bc250/issue-415-fastboot.md.
+
+# ── GRUB_TIMEOUT (0/1) — #363 L3, écarté par l'audit ──────────────────────
+- name: GRUB_TIMEOUT fast-boot (opt-in #415)
+  when: bc250_fastboot_grub_timeout_enabled | bool
+  block:
+    - name: GRUB_TIMEOUT limité à 0 ou 1
+      ansible.builtin.assert:
+        that:
+          - (bc250_fastboot_grub_timeout | int) in [0, 1]
+        fail_msg: >-
+          bc250_fastboot_grub_timeout doit valoir 0 ou 1
+          (reçu : {{ bc250_fastboot_grub_timeout }}).
+
+    - name: GRUB_TIMEOUT dans /etc/default/grub
+      ansible.builtin.lineinfile:
+        path: /etc/default/grub
+        create: true
+        owner: root
+        group: root
+        mode: "0644"
+        regexp: '^GRUB_TIMEOUT='
+        line: "GRUB_TIMEOUT={{ bc250_fastboot_grub_timeout }}"
+      register: bc250_fastboot_grub_var
+      notify: Régénérer la configuration GRUB (fast-boot)
+
+    - name: Rappel GRUB fast-boot (#363 L3)
+      ansible.builtin.debug:
+        msg: >-
+          GRUB_TIMEOUT={{ bc250_fastboot_grub_timeout }} écrit dans
+          /etc/default/grub puis configuration régénérée. #363 L3 a écarté ce
+          levier : pas de /etc/default/grub sur l'image ostree, grub.cfg
+          réécrit par bootupd, gain <= 1 s, menu perdu à 0.
+
+# ── Masquage NetworkManager-wait-online / plymouth — #363 L4/L5 ────────────
+- name: Masquage d'unités de boot lentes (opt-in #415, liste vide par défaut)
+  when: bc250_fastboot_mask_units | length > 0
+  block:
+    - name: Unités masquables strictement limitées aux preuves #363
+      ansible.builtin.assert:
+        that:
+          - >-
+            bc250_fastboot_mask_units
+            | difference(['NetworkManager-wait-online.service', 'plymouth.service'])
+            | length == 0
+        fail_msg: >-
+          bc250_fastboot_mask_units n'accepte que
+          NetworkManager-wait-online.service et plymouth.service (audit #363) ;
+          reçu : {{ bc250_fastboot_mask_units | join(', ') }}.
+
+    - name: Unités système présentes (lecture seule)
+      ansible.builtin.command:
+        argv:
+          - systemctl
+          - list-unit-files
+          - --type=service
+          - --no-legend
+          - --no-pager
+      register: bc250_fastboot_system_units
+      changed_when: false
+      check_mode: false
+
+    - name: Unités fast-boot effectivement présentes
+      ansible.builtin.set_fact:
+        bc250_fastboot_present_units: >-
+          {{ bc250_fastboot_mask_units
+             | intersect(bc250_fastboot_system_units.stdout
+                         | regex_findall('(?m)^([^ ]+)[.]service')) }}
+
+    - name: Unités fast-boot absentes du gestionnaire système (ignorées)
+      ansible.builtin.debug:
+        msg: >-
+          Unités fast-boot absentes : {{
+          bc250_fastboot_mask_units | difference(bc250_fastboot_present_units)
+          | join(', ') }} - ignorées, aucun changement pour elles.
+      when: >-
+        (bc250_fastboot_mask_units | difference(bc250_fastboot_present_units)
+        | length) > 0
+
+    - name: Unités de boot lentes masquées, désactivées et arrêtées
+      ansible.builtin.systemd:
+        name: "{{ item }}"
+        masked: true
+        enabled: false
+        state: stopped
+      loop: "{{ bc250_fastboot_mask_units }}"
+      loop_control:
+        label: "{{ item }}"
+      when: item in (bc250_fastboot_present_units | default([]))
+
+# ── Cache de shaders Mesa persistant — #363 L9 (déjà persistant) ───────────
+- name: Cache de shaders Mesa persistant pour bc250-llm (opt-in #415)
+  when: bc250_fastboot_mesa_shader_cache_enabled | bool
+  block:
+    - name: Répertoire du cache de shaders Mesa
+      ansible.builtin.file:
+        path: "{{ bc250_fastboot_mesa_shader_cache_dir }}"
+        state: directory
+        owner: "{{ bc250_llama_user }}"
+        group: "{{ bc250_llama_user }}"
+        mode: "0750"
+
+# ── Défragmentation Btrfs des GGUF — #363 L8, écartée par l'audit ──────────
+- name: Défragmentation Btrfs des GGUF (opt-in #415, jamais par défaut)
+  when: bc250_fastboot_btrfs_defrag_enabled | bool
+  block:
+    - name: Espace du système de fichiers des modèles (lecture seule)
+      ansible.builtin.command:
+        argv:
+          - df
+          - -P
+          - -k
+          - "{{ bc250_models_dir }}"
+      register: bc250_fastboot_defrag_df
+      changed_when: false
+      check_mode: false
+
+    - name: Taux d'occupation du système de fichiers des modèles
+      ansible.builtin.set_fact:
+        bc250_fastboot_models_used_pct: >-
+          {{ bc250_fastboot_defrag_df.stdout_lines[1].split()[4]
+             | regex_replace('%', '') | int }}
+
+    - name: Refuser la défragmentation sous le seuil d'espace libre (#363 L8)
+      ansible.builtin.assert:
+        that:
+          - >-
+            (bc250_fastboot_models_used_pct | int)
+            <= (100 - (bc250_fastboot_btrfs_defrag_min_free_pct | int))
+        fail_msg: >-
+          Refus : le système de fichiers des modèles est occupé à
+          {{ bc250_fastboot_models_used_pct }} % (seuil explicite :
+          {{ bc250_fastboot_btrfs_defrag_min_free_pct }} % libre). #363 L8
+          mesure /var à 97 % (16,29 Gio libres) : défragmenter expose à
+          ENOSPC pour un gain attendu ~0.
+
+    - name: GGUF présents dans le répertoire des modèles
+      ansible.builtin.find:
+        paths: "{{ bc250_models_dir }}"
+        patterns: "*.gguf"
+        file_type: file
+      register: bc250_fastboot_defrag_ggufs
+
+    - name: Défragmenter chaque GGUF (btrfs filesystem defragment)
+      ansible.builtin.command:
+        argv:
+          - btrfs
+          - filesystem
+          - defragment
+          - -f
+          - "{{ item.path }}"
+      loop: "{{ bc250_fastboot_defrag_ggufs.files }}"
+      loop_control:
+        label: "{{ item.path }}"
+      changed_when: true
+
+# ── Scheduler I/O NVMe — #363 : NVMe jamais saturé, aucun gain mesuré ──────
+- name: Scheduler I/O du NVMe (opt-in #415)
+  when: bc250_fastboot_io_scheduler_enabled | bool
+  block:
+    - name: Scheduler I/O autorisé
+      ansible.builtin.assert:
+        that:
+          - >-
+            bc250_fastboot_io_scheduler in
+            ['none', 'mq-deadline', 'kyber', 'bfq']
+        fail_msg: >-
+          bc250_fastboot_io_scheduler doit être none, mq-deadline, kyber ou
+          bfq (reçu : {{ bc250_fastboot_io_scheduler }}).
+
+    - name: Règle udev du scheduler I/O
+      ansible.builtin.template:
+        src: bc250-fastboot-io-scheduler.rules.j2
+        dest: /etc/udev/rules.d/60-bc250-fastboot-io-scheduler.rules
+        owner: root
+        group: root
+        mode: "0644"
+      notify: Recharger les règles udev (fast-boot)
+
+- name: Règle udev du scheduler I/O retirée si désactivé
+  ansible.builtin.file:
+    path: /etc/udev/rules.d/60-bc250-fastboot-io-scheduler.rules
+    state: absent
+  notify: Recharger les règles udev (fast-boot)
+  when: not (bc250_fastboot_io_scheduler_enabled | bool)

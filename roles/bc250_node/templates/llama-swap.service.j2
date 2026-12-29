@@ -1,8 +1,13 @@
 [Unit]
 Description=llama-swap - BC-250 chat + audio router
 Documentation=https://llama-swap.ai/
-After=network-online.target
-Wants=network-online.target
+# #415 / audit #363 : le routeur ecoute sur 0.0.0.0:8080 et n'a pas besoin que
+# le lien soit configure (network-online.target attend NetworkManager-wait-online,
+# qui ne bloque d'ailleurs pas cette unite UTILISATEUR : cible no-op cote
+# gestionnaire utilisateur, llama-swap ecoutait a 15,16 s avant le carrier NIC
+# a 17,57 s). On ne demande donc que network.target ; gain mesure #363 = 0 s.
+After=network.target
+Wants=network.target
 
 [Service]
 Type=simple

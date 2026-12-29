@@ -8,7 +8,15 @@
 Description=BC-250 VRAM split convergence (CMOS UMA_SIZE)
 DefaultDependencies=no
 After=local-fs.target systemd-remount-fs.service
+{% if bc250_uma_converge_early_boot | bool %}
+# #415 / #363 L7 : variante early-boot OPT-IN (defaut false). Le service reste
+# apres local-fs.target (sinon /var, ou vit ATTEMPTS, et sysfs amdgpu peuvent
+# ne pas etre prets) et passe avant sysinit.target. #363 a mesure le service
+# 120 ms apres local-fs.target pour 120 ms : gain max <= 1,2 s, non retenu.
+Before=sysinit.target network-pre.target multi-user.target
+{% else %}
 Before=network-pre.target multi-user.target
+{% endif %}
 ConditionPathExists=/etc/bc250/uma-size
 
 [Service]
