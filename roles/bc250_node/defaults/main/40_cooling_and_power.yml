@@ -132,9 +132,12 @@ bc250_fastboot_grub_timeout_enabled: false
 bc250_fastboot_grub_timeout: 1
 # Unites systeme a masquer : uniquement NetworkManager-wait-online.service
 # (L4 : -3,371 s sur multi-user.target, 0 s sur llama-swap/Nemotron, risque
-# moyen pour greenboot/services attendant network-online) et plymouth.service
-# (L5 : gain non demontre, unites static/initrd). Liste vide par defaut =
-# aucun masquage. Toute autre valeur est refusee par assert dans fastboot.yml.
+# moyen pour greenboot/services attendant network-online). Plymouth (#363 L5,
+# gain non demontre, unites static/initrd) n'est pas propose : plymouth.service
+# n'existe pas sur Fedora/Bazzite (unites reelles plymouth-start.service,
+# plymouth-quit-wait.service, etc.) et serait un no-op silencieux. Liste vide
+# par defaut = aucun masquage. Toute autre valeur est refusee par assert dans
+# fastboot.yml.
 bc250_fastboot_mask_units: []
 # Cache de shaders Mesa explicitement persiste pour bc250-llm (#363 L9) :
 # deja persistant par defaut dans ~/.cache/mesa_shader_cache (24 Mio, 3807

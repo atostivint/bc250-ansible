@@ -1,5 +1,5 @@
-# G�r� par Ansible (r�le bc250_node) - ne pas �diter � la main sur la carte.
-# #415 / audit #363 : le NVMe n'a jamais satur� et aucun gain n'a �t� mesur�
-# pour un scheduler particulier. R�gle OPT-IN (bc250_fastboot_io_scheduler_enabled:
-# false par d�faut) ; cible le disque NVMe entier, unique M.2 de la carte.
+# Géré par Ansible (rôle bc250_node) - ne pas éditer à la main sur la carte.
+# #415 / audit #363 : le NVMe n'a jamais saturé et aucun gain n'a été mesuré
+# pour un scheduler particulier. Règle OPT-IN (bc250_fastboot_io_scheduler_enabled:
+# false par défaut) ; cible le disque NVMe entier, unique M.2 de la carte.
 ACTION=="add|change", SUBSYSTEM=="block", KERNEL=="nvme[0-9]n[0-9]", ATTR{queue/scheduler}="{{ bc250_fastboot_io_scheduler }}"

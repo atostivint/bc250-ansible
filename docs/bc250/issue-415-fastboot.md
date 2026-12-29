@@ -41,8 +41,8 @@ Tâches : `roles/bc250_node/tasks/fastboot.yml` (importé dans `main.yml`, tag
 |---|---|---|---|---|
 | L1/L2 CMOS/WoL | aucune (matériel) | — | hors périmètre #415 | Priorité 1/2 opérateur |
 | L3 `GRUB_TIMEOUT` | `bc250_fastboot_grub_timeout_enabled`, `bc250_fastboot_grub_timeout` (0/1) | `false`, `1` | aucune écriture GRUB | **Écarté** : pas de `/etc/default/grub` (ostree), `grub.cfg` régénéré par bootupd avec `timeout=1`, gain ≤ 1 s, menu perdu |
-| L4 `NetworkManager-wait-online` | `bc250_fastboot_mask_units` (liste vide ; seuls `NetworkManager-wait-online.service` et `plymouth.service` acceptés) | `[]` | aucun masquage | **Non retenu en l'état** : -3,371 s sur `multi-user.target`, 0 s sur `llama-swap`/Nemotron, risque moyen (greenboot et autres services `network-online`) |
-| L5 `plymouth` | idem (via `plymouth.service`) | `[]` | aucun masquage | **Écarté** : unités `static`, `plymouth-start` 31 ms dans l'initrd, `plymouth-quit-wait` 27 ms, gain non démontré ; retrait de `rhgb` géré par bootupd |
+| L4 `NetworkManager-wait-online` | `bc250_fastboot_mask_units` (liste vide ; seul `NetworkManager-wait-online.service` accepté) | `[]` | aucun masquage | **Non retenu en l'état** : -3,371 s sur `multi-user.target`, 0 s sur `llama-swap`/Nemotron, risque moyen (greenboot et autres services `network-online`) |
+| L5 `plymouth` | aucune (retiré de la whitelist : `plymouth.service` n'existe pas sur Fedora/Bazzite ; unités réelles `plymouth-start.service`, `plymouth-quit-wait.service`…) | `[]` | aucun masquage | **Écarté** : unités `static`, `plymouth-start` 31 ms dans l'initrd, `plymouth-quit-wait` 27 ms, gain non démontré ; retrait de `rhgb` géré par bootupd ; entrée `plymouth.service` aurait été un no-op silencieux |
 | L6 `greenboot` | aucune | — | — | **Écarté** : risque élevé (compteur de rollback vert) |
 | L7 `bc250-uma-converge` plus tôt | `bc250_uma_converge_early_boot` | `false` | `Before=network-pre.target multi-user.target` (template actuel) | **Non retenu** : déjà `DefaultDependencies=no`, démarre 120 ms après `local-fs.target`, dure 120 ms ; gain max ≤ 1,2 s ; risque `/var` pas prêt pour `ATTEMPTS` |
 | L8 Défrag Btrfs | `bc250_fastboot_btrfs_defrag_enabled`, `bc250_fastboot_btrfs_defrag_min_free_pct` | `false`, `20` | aucune défrag | **Écarté** : gros GGUF 2-32 extents, `/var` 97 % (16,29 Gio libres), gain attendu ~0, risque ENOSPC élevé |
@@ -97,12 +97,18 @@ absente) :
   la ligne change. #363 L3 a écarté ce levier : à n'activer que dans une
   fenêtre acceptant la perte du menu et la réécriture par bootupd.
 - **Masquage** (bloc `when: bc250_fastboot_mask_units | length > 0`) : assert
-  limitant la liste à `NetworkManager-wait-online.service` et
-  `plymouth.service` ; lecture `systemctl list-unit-files --type=service`,
-  intersection avec les unités présentes (une absente est ignorée, pas
-  d'échec), puis `systemd: masked=true, enabled=false, state=stopped`. La liste
-  `bc250_headless_disable_services` n'est pas touchée (verrouillée par
-  `tests/test_headless.py`).
+  limitant la liste à `NetworkManager-wait-online.service` ;
+  `plymouth.service` est retiré de la whitelist car il n'existe pas sur
+  Fedora/Bazzite (unités réelles `plymouth-start.service`,
+  `plymouth-quit-wait.service`, `plymouth-quit.service`,
+  `plymouth-switch-root.service`…) : l'y laisser aurait produit un no-op
+  silencieux et #363 L5 l'a écarté. Lecture `systemctl list-unit-files
+  --type=service`, regex `(?m)^([^ ]+[.]service)` qui capture le suffixe
+  `.service` (indispensable pour que l'intersection avec la whitelist
+  corresponde réellement), intersection avec les unités présentes (une absente
+  est ignorée, pas d'échec), puis `systemd: masked=true, enabled=false,
+  state=stopped`. La liste `bc250_headless_disable_services` n'est pas touchée
+  (verrouillée par `tests/test_headless.py`).
 - **Cache Mesa** (bloc `when: bc250_fastboot_mesa_shader_cache_enabled | bool`) :
   crée `bc250_fastboot_mesa_shader_cache_dir` (`0750`, propriétaire
   `bc250_llama_user`). L'activation écrit aussi
@@ -148,10 +154,13 @@ automatique, aucun déploiement dans #415.
    blame` et vérifier que `llama-swap` écoute et que `greenboot`/DHCP ne
    régressent pas. Rollback : remettre `[]`, `--tags fastboot`, `systemctl
    unmask NetworkManager-wait-online.service`.
-3. **Plymouth** (optionnel, bénéfice non démontré) :
-   `bc250_fastboot_mask_units: [plymouth.service]` ; noter que
-   `plymouth-start` vit dans l'initrd et n'est pas affecté par un masque
-   racine. Rollback : `[]` puis `systemctl unmask plymouth.service`.
+3. **Plymouth** : non proposé. #363 L5 l'a écarté (gain non démontré, unités
+   `static`/initrd, retrait de `rhgb` géré par bootupd) et `plymouth.service`
+   n'existe pas sur Fedora/Bazzite (unités réelles `plymouth-start.service`,
+   `plymouth-quit-wait.service`, `plymouth-quit.service`,
+   `plymouth-switch-root.service`…). L'inscrire dans
+   `bc250_fastboot_mask_units` aurait été un no-op silencieux ; il est retiré
+   de la whitelist, ne rien activer pour Plymouth.
 4. **GRUB timeout 0** (à éviter selon #363 L3) :
    `bc250_fastboot_grub_timeout_enabled: true`, `bc250_fastboot_grub_timeout: 0`
    (`--tags fastboot`). Vérifier `/etc/default/grub`, la régénération et le
@@ -183,8 +192,9 @@ automatique, aucun déploiement dans #415.
 - **Masquage** : `NetworkManager-wait-online` retarde `multi-user.target` de
   3,371 s ; le masquer fait démarrer `greenboot-healthcheck` et les services
   dépendant de `network-online.target` avant DHCP/carrier (risque moyen #363).
-  `plymouth` : gain non démontré, initrd non couvert. Rollback : liste vide et
-  `systemctl unmask`.
+  `plymouth` : gain non démontré, initrd non couvert, et `plymouth.service`
+  inexistant sur Fedora/Bazzite (retiré de la whitelist). Rollback : liste vide
+  et `systemctl unmask`.
 - **Mesa** : répertoire possédé par `bc250-llm` en `0750` ; un cache
   inaccessible ferait retomber Mesa sur un cache éphémère (pas de blocage).
   Rollback : variable `false` et redémarrage des unités.
@@ -226,6 +236,7 @@ la carte, avant/après activation de chaque levier :
 `tests/test_fastboot.py` (texte sans dépendance, plus rendu Jinja/YAML
 optionnel si `jinja2`/`pyyaml` sont présents) verrouille : défauts opt-in,
 rendu des templates dans les deux modes, présence et garde des tâches,
-whitelist de masquage, handler GRUB, absence de changement par défaut, et
-documentation. `tests/test_bc250_setup.py` agrège aussi ce module.
+whitelist de masquage (avec calcul réel de l'intersection sur une sortie
+`systemctl list-unit-files` réaliste), handler GRUB, absence de changement par
+défaut, et documentation. `tests/test_bc250_setup.py` agrège aussi ce module.
 Aucune assertion existante n'est affaiblie.

@@ -306,8 +306,12 @@ class TachesFastbootGardeEtIdempotence(unittest.TestCase):
         bloc = _bloc(self.taches, "Unités de boot lentes masquées")
         self.assertIn("when: bc250_fastboot_mask_units | length > 0", bloc)
         self.assertIn(
-            "['NetworkManager-wait-online.service', 'plymouth.service']",
+            "['NetworkManager-wait-online.service']",
             bloc,
+        )
+        self.assertNotIn(
+            "'plymouth.service'", bloc,
+            "plymouth.service n'existe pas sur Fedora/Bazzite (no-op silencieux)",
         )
         self.assertIn("ansible.builtin.assert", bloc)
         self.assertIn("ansible.builtin.systemd", bloc)
@@ -321,6 +325,88 @@ class TachesFastbootGardeEtIdempotence(unittest.TestCase):
         self.assertNotIn("plymouth", _lire(ROLE / "tasks/headless.yml"))
         # Défaut liste vide = aucune unité masquée.
         self.assertRegex(self.defauts, r"(?m)^bc250_fastboot_mask_units: \[\]$")
+        # Le commentaire des defaults explique pourquoi Plymouth est exclu.
+        self.assertIn("plymouth.service", self.defauts)
+        self.assertIn("n'existe pas sur Fedora/Bazzite", self.defauts)
+
+    def test_masquage_intersection_reelle_sur_sortie_systemctl(self):
+        """Régression #415 : le filtre doit renvoyer les noms AVEC `.service`.
+
+        L'ancien motif `(?m)^([^ ]+)[.]service` capturait le nom sans suffixe
+        (`NetworkManager-wait-online`), l'intersection avec la whitelist
+        (`NetworkManager-wait-online.service`) était donc toujours vide et la
+        tâche de masquage ne s'exécutait jamais, silencieusement. Ce test
+        exécute réellement le motif écrit dans la tâche sur une sortie
+        `systemctl list-unit-files --type=service` réaliste, puis calcule
+        l'intersection et la différence comme la tâche ; il échoue avec
+        l'ancien motif.
+        """
+        bloc = _bloc(self.taches, "Unités fast-boot effectivement présentes")
+        motif = re.search(r"regex_findall\('([^']+)'\)", bloc)
+        self.assertIsNotNone(motif, "motif regex_findall introuvable dans la tâche")
+        # Sortie réaliste Fedora/Bazzite : plymouth.service n'existe pas, les
+        # unités réelles sont plymouth-start/quit-wait/quit/switch-root.
+        sortie_systemctl = (
+            "NetworkManager.service enabled\n"
+            "NetworkManager-wait-online.service enabled\n"
+            "plymouth-start.service static\n"
+            "plymouth-quit-wait.service static\n"
+            "plymouth-quit.service static\n"
+            "plymouth-switch-root.service static\n"
+            "sshd.service enabled\n"
+            "bc250-uma-converge.service enabled"
+        )
+        noms_trouves = re.findall(motif.group(1), sortie_systemctl)
+        self.assertIn("NetworkManager-wait-online.service", noms_trouves)
+        self.assertNotIn("NetworkManager-wait-online", noms_trouves)
+
+        # Construction équivalente exécutée par le test : whitelist ∩ trouvés.
+        whitelist = ["NetworkManager-wait-online.service"]
+        self.assertIn(
+            "['NetworkManager-wait-online.service']",
+            _bloc(self.taches, "Unités masquables strictement limitées"),
+        )
+        demandes = ["NetworkManager-wait-online.service", "plymouth.service"]
+        presentes = [
+            unite for unite in demandes
+            if unite in whitelist and unite in noms_trouves
+        ]
+        self.assertEqual(presentes, ["NetworkManager-wait-online.service"])
+        absentes = [unite for unite in demandes if unite not in presentes]
+        self.assertEqual(absentes, ["plymouth.service"])
+
+        if RENDU_POSSIBLE:
+            # Exécute l'expression Jinja réellement présente dans la tâche
+            # (`intersect` + `regex_findall`) avec les filtres Ansible simulés.
+            expression = re.search(
+                r"bc250_fastboot_present_units:\s*>-\s*\{\{(.+?)\}\}",
+                bloc,
+                flags=re.DOTALL,
+            )
+            self.assertIsNotNone(expression)
+            env = _environnement()
+            env.filters["regex_findall"] = (
+                lambda valeur, motif_re: re.findall(motif_re, valeur)
+            )
+            env.filters["intersect"] = (
+                lambda gauche, droite: [x for x in gauche if x in droite]
+            )
+            env.filters["difference"] = (
+                lambda gauche, droite: [x for x in gauche if x not in droite]
+            )
+            rendu = env.from_string("{{" + expression.group(1) + "}}").render(
+                bc250_fastboot_mask_units=demandes,
+                bc250_fastboot_system_units={"stdout": sortie_systemctl},
+            )
+            self.assertEqual(rendu.strip(), "['NetworkManager-wait-online.service']")
+
+    def test_udev_template_utf8_propre_sans_caractere_de_remplacement(self):
+        brut = TEMPLATE_UDEV.read_bytes()
+        brut.decode("utf-8")
+        self.assertNotIn(b"\xef\xbf\xbd", brut)
+        self.assertIn(
+            b'ATTR{queue/scheduler}="{{ bc250_fastboot_io_scheduler }}"', brut
+        )
 
     def test_mesa_environnement_conditionnel_et_repertoire(self):
         bloc = _bloc(self.taches, "Répertoire du cache de shaders Mesa")
@@ -463,6 +549,8 @@ class DocumentationFastboot(unittest.TestCase):
             "124,4",
             "NetworkManager-wait-online",
             "plymouth",
+            "plymouth.service",
+            "n'existe pas sur Fedora/Bazzite",
             "MESA_SHADER_CACHE_DIR",
             "btrfs filesystem defragment",
             "bc250_uma_converge_early_boot",
@@ -483,6 +571,7 @@ class DocumentationFastboot(unittest.TestCase):
                 self.assertIn(variable, self.readme)
         self.assertIn("not deployed", self.readme)
         self.assertIn("issue-415-fastboot.md", self.readme)
+        self.assertIn("does not exist on Fedora/Bazzite", self.readme)
 
 
 if __name__ == "__main__":

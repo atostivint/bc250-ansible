@@ -51,12 +51,13 @@
         that:
           - >-
             bc250_fastboot_mask_units
-            | difference(['NetworkManager-wait-online.service', 'plymouth.service'])
+            | difference(['NetworkManager-wait-online.service'])
             | length == 0
         fail_msg: >-
           bc250_fastboot_mask_units n'accepte que
-          NetworkManager-wait-online.service et plymouth.service (audit #363) ;
-          reçu : {{ bc250_fastboot_mask_units | join(', ') }}.
+          NetworkManager-wait-online.service (audit #363). plymouth.service
+          n'existe pas sur Fedora/Bazzite et #363 L5 est écarté ; reçu :
+          {{ bc250_fastboot_mask_units | join(', ') }}.
 
     - name: Unités système présentes (lecture seule)
       ansible.builtin.command:
@@ -75,7 +76,7 @@
         bc250_fastboot_present_units: >-
           {{ bc250_fastboot_mask_units
              | intersect(bc250_fastboot_system_units.stdout
-                         | regex_findall('(?m)^([^ ]+)[.]service')) }}
+                         | regex_findall('(?m)^([^ ]+[.]service)')) }}
 
     - name: Unités fast-boot absentes du gestionnaire système (ignorées)
       ansible.builtin.debug:
