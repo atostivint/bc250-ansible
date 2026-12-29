@@ -509,17 +509,27 @@ def _valeur_tri(rec: dict, colonne: str):
     return rec.get(colonne)
 
 
-def sort_records(records, sort_by: str | None, profile: str = "standard"):
+def sort_records(records, sort_by: str | None, profile: str = "standard", colonnes=None):
     """Trie une copie : métriques numériques décroissantes (n/a en dernier)."""
     if not sort_by:
         return list(records)
     if profile == "agent-code":
-        colonnes_tri, numeriques = COLONNES_TRI_AGENT, COLONNES_NUMERIQUES_AGENT
+        colonnes_tri = set(colonnes) | {"tool_ratio", "patch_ratio"} if colonnes else set(COLONNES_TRI_AGENT)
+        numeriques = set(COLONNES_NUMERIQUES_AGENT)
+
+        def est_numerique(colonne):
+            return colonne in numeriques or colonne.startswith(
+                ("prefill_", "ttft_", "cache_reuse_")
+            )
     else:
         colonnes_tri, numeriques = set(TABLE_COLONNES), COLONNES_NUMERIQUES
+
+        def est_numerique(colonne):
+            return colonne in numeriques
+
     if sort_by not in colonnes_tri:
         raise ValueError(f"colonne de tri inconnue : {sort_by}")
-    if sort_by in numeriques:
+    if est_numerique(sort_by):
         def est_nombre(r):
             v = _valeur_tri(r, sort_by)
             return isinstance(v, (int, float)) and not isinstance(v, bool)
@@ -588,10 +598,13 @@ def _cellule(rec: dict, colonne: str, profile: str = "standard") -> str:
     if colonne == "id":
         return _echapper(rec.get("model") or "")
     if profile == "agent-code":
-        if colonne in ("decode_prose", "decode_code", "prefill_8k", "ttft_8k_ms",
-                       "prefill_16k", "ttft_16k_ms", "temp_max_c"):
+        if colonne in ("decode_prose", "decode_code", "temp_max_c"):
             return _fmt_nombre(rec.get(colonne), 1)
-        if colonne == "cache_reuse":
+        if colonne.startswith("prefill_") or (
+            colonne.startswith("ttft_") and colonne.endswith("_ms")
+        ):
+            return _fmt_nombre(rec.get(colonne), 1)
+        if colonne == "cache_reuse" or colonne.startswith("cache_reuse_"):
             return _fmt_nombre(rec.get(colonne), 3)
         if colonne in ("mem_avail_min_mib", "gtt_used", "sclk_mhz"):
             return _fmt_nombre(rec.get(colonne), None)
@@ -613,9 +626,17 @@ def _cellule(rec: dict, colonne: str, profile: str = "standard") -> str:
     return "n/a"
 
 
-def render_markdown(records, profile: str = "standard") -> str:
-    """Tableau Markdown comparatif, une ligne par modèle (erreurs incluses)."""
-    colonnes = TABLE_COLONNES_AGENT if profile == "agent-code" else TABLE_COLONNES
+def render_markdown(records, profile: str = "standard", colonnes=None) -> str:
+    """Tableau Markdown comparatif, une ligne par modèle (erreurs incluses).
+
+    Profil agent-code : `colonnes` permet de dériver les colonnes des cibles
+    de prefill configurées (`colonnes_agent(cibles)`) ; à défaut, colonnes
+    par défaut 8k/16k (`TABLE_COLONNES_AGENT`).
+    """
+    if profile == "agent-code":
+        colonnes = tuple(colonnes) if colonnes else TABLE_COLONNES_AGENT
+    else:
+        colonnes = TABLE_COLONNES
     lignes = [
         "| " + " | ".join(colonnes) + " |",
         "| " + " | ".join("---" for _ in colonnes) + " |",
@@ -625,9 +646,10 @@ def render_markdown(records, profile: str = "standard") -> str:
     return "\n".join(lignes) + "\n"
 
 
-def _ecrire_markdown(chemin: pathlib.Path, records, profile: str = "standard") -> None:
+def _ecrire_markdown(chemin: pathlib.Path, records, profile: str = "standard",
+                     colonnes=None) -> None:
     with open(chemin, "w", encoding="utf-8", newline="\n") as f:
-        f.write(render_markdown(records, profile))
+        f.write(render_markdown(records, profile, colonnes=colonnes))
 
 
 def run_campaign(
@@ -647,6 +669,7 @@ def run_campaign(
     """Exécute le lot : keep-awake unique, erreurs isolées, exports incrémentaux."""
     if profile not in PROFILES:
         raise ValueError(f"profil inconnu : {profile}")
+    colonnes_md = colonnes_agent(prefill_targets) if profile == "agent-code" else None
     records: list[dict] = []
     chemin_jsonl = pathlib.Path(out_jsonl) if out_jsonl else None
     chemin_md = pathlib.Path(out_md) if out_md else None
@@ -693,8 +716,9 @@ def run_campaign(
                 if chemin_md is not None:
                     _ecrire_markdown(
                         chemin_md,
-                        sort_records(records, sort_by, profile=profile),
+                        sort_records(records, sort_by, profile=profile, colonnes=colonnes_md),
                         profile=profile,
+                        colonnes=colonnes_md,
                     )
     return records
 
@@ -1092,9 +1116,19 @@ SCENARIO_TOOL_USER = (
 )
 SCENARIO_TOOL_ETAPES = ("decouverte", "edition", "finale")
 
+#: Vérification sémantique de l'édition du scénario : le code édité est
+#: réellement exécuté en bac isolé et doit passer ces assertions (alignées sur
+#: `test_pricing.py` du faux dépôt, plus quelques variantes).
+VERIF_PRICING = (
+    "assert solution.total_ttc(100, 10) == 108.0\n"
+    "assert solution.total_ttc(100, 0) == 120.0\n"
+    "assert solution.total_ttc(250, 50) == 240.0\n"
+    "assert solution.total_ttc(100, 10, 0.0) == 90.0\n"
+)
+
 
 def _etat_scenario() -> dict:
-    return {"pricing": BUGGY_PRICING, "modified": False}
+    return {"pricing": BUGGY_PRICING, "modified": False, "correct": False}
 
 
 def _basename_posix(chemin) -> str:
@@ -1160,14 +1194,28 @@ def simulate_tool_result(nom, args, state):
         else:
             state["pricing"] = state["pricing"].replace(ancien, nouveau, 1)
             remplaces = 1
+        # « modified » = édition appliquée ; « correct » = état édité vérifié
+        # par exécution réelle (total_ttc(100, 10) == 108.0 et variantes).
         state["modified"] = True
+        state["correct"] = _pricing_est_correct(state["pricing"])
         return f"OK: pricing.py modifie ({remplaces} remplacement(s))."
     if nom == "run_command":
         commande = str(args.get("command") or "").strip()[:200]
         if any(mot in commande.lower() for mot in ("pytest", "python", "unittest", "test")):
-            return "3 passed" if state["modified"] else "2 failed, 1 passed"
+            return "3 passed" if state.get("correct") is True else "2 failed, 1 passed"
         return ("commande executee (simulation): " + commande)[:200]
     return "outil non simule"
+
+
+def _pricing_est_correct(code) -> bool:
+    """Exécute `VERIF_PRICING` sur `code` dans un bac temporaire isolé."""
+    if not isinstance(code, str) or not code.strip():
+        return False
+    try:
+        ast.parse(code)
+    except SyntaxError:
+        return False
+    return bool(_executer_bac(code, VERIF_PRICING, 3.0)["ok"])
 
 
 def _tour_decouverte(validated) -> bool:
@@ -1176,22 +1224,37 @@ def _tour_decouverte(validated) -> bool:
     )
 
 
+def _applique_edition_pricing(args):
+    """Applique une édition candidate à `BUGGY_PRICING` ; ``None`` si inapplicable."""
+    if _basename_posix(args.get("path")) != "pricing.py":
+        return None
+    ancien, nouveau = args.get("old_string"), args.get("new_string")
+    if not (
+        isinstance(ancien, str)
+        and isinstance(nouveau, str)
+        and ancien
+        and ancien in BUGGY_PRICING
+        and nouveau.strip()
+        and nouveau != ancien
+    ):
+        return None
+    if args.get("replace_all") is True:
+        return BUGGY_PRICING.replace(ancien, nouveau)
+    return BUGGY_PRICING.replace(ancien, nouveau, 1)
+
+
 def _tour_edition(validated) -> bool:
+    """Tour 2 : l'édition doit être applicable ET produire un code correct.
+
+    La correction n'est pas jugée sur la forme de `new_string` mais sur
+    l'exécution réelle du `pricing.py` édité (`VERIF_PRICING`) : une édition
+    fausse mais applicable échoue.
+    """
     for v in validated:
         if not (v["ok"] and v.get("name") == "edit_file"):
             continue
-        args = v.get("arguments") or {}
-        if _basename_posix(args.get("path")) != "pricing.py":
-            continue
-        ancien, nouveau = args.get("old_string"), args.get("new_string")
-        if (
-            isinstance(ancien, str)
-            and isinstance(nouveau, str)
-            and ancien
-            and ancien in BUGGY_PRICING
-            and nouveau.strip()
-            and nouveau != ancien
-        ):
+        candidat = _applique_edition_pricing(v.get("arguments") or {})
+        if candidat is not None and _pricing_est_correct(candidat):
             return True
     return False
 
@@ -1235,8 +1298,8 @@ def run_tool_scenario(generer, *, tools=None, max_tokens=MAX_TOKENS_TOOL_AGENT,
             turn_ok = _tour_edition(validated)
             kind = "edition"
             detail = (
-                "appel attendu: edit_file valide sur pricing.py (old_string present "
-                "dans le fichier, new_string different et non vide)"
+                "appel attendu: edit_file valide sur pricing.py dont l'edition appliquee "
+                "passe l'execution de VERIF_PRICING (total_ttc(100, 10) == 108.0 et variantes)"
             )
         else:
             if calls:
@@ -1477,10 +1540,15 @@ def extract_patch(texte, buggy_code):
 def _executer_bac(solution_code, checks_source, timeout_s):
     """Exécute le candidat dans un bac temporaire créé par le banc, borné.
 
-    Le harnais importe `solution` depuis le bac et lance les assertions de la
-    tâche. Isolation : répertoire temporaire dédié, `python -I`, environnement
-    minimal, timeout strict. Ce n'est pas une sandbox noyau/OS : le code du
-    modèle tourne avec les droits de l'utilisateur du banc.
+    Le harnais importe `solution` depuis le bac puis lance les assertions de
+    la tâche. Le succès n'est **pas** un marqueur sur stdout (le candidat peut
+    imprimer `PATCH_OK` et sortir proprement) : le harnais écrit un fichier
+    dédié `_resultat_harnais.txt` dans le bac **après** les assertions, et le
+    parent exige à la fois code retour 0 et ce fichier. Une sortie
+    `SystemExit` à l'import est convertie en échec (code 3). Isolation :
+    répertoire temporaire dédié, `python -I`, environnement minimal, timeout
+    strict. Ce n'est pas une sandbox noyau/OS : le code du modèle tourne avec
+    les droits de l'utilisateur du banc.
     """
     try:
         timeout = float(timeout_s)
@@ -1493,12 +1561,20 @@ def _executer_bac(solution_code, checks_source, timeout_s):
     with tempfile.TemporaryDirectory(prefix="bc250-bench-patch-") as tmp:
         bac = pathlib.Path(tmp)
         (bac / "solution.py").write_text(solution_code, encoding="utf-8")
+        resultat = bac / "_resultat_harnais.txt"
         harnais = (
             "import os, sys\n"
             "sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))\n"
-            "import solution\n"
+            "_RESULTAT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "
+            "'_resultat_harnais.txt')\n"
+            "try:\n"
+            "    import solution\n"
+            "except SystemExit:\n"
+            "    sys.stderr.write('sortie SystemExit a l import de solution\\n')\n"
+            "    sys.exit(3)\n"
             + checks_source
-            + "\nprint('PATCH_OK')\n"
+            + "\nwith open(_RESULTAT, 'w', encoding='utf-8') as _f:\n"
+            "    _f.write('OK')\n"
         )
         (bac / "check_solution.py").write_text(harnais, encoding="utf-8")
         env = {
@@ -1520,10 +1596,21 @@ def _executer_bac(solution_code, checks_source, timeout_s):
             return {"ok": False, "reason": f"timeout {timeout:g}s"}
         except OSError as exc:
             return {"ok": False, "reason": f"execution impossible: {type(exc).__name__}: {exc}"[:200]}
-        if p.returncode == 0 and "PATCH_OK" in (p.stdout or ""):
+        marque = None
+        try:
+            if resultat.is_file():
+                marque = resultat.read_text(encoding="utf-8")
+        except OSError:
+            marque = None
+        if p.returncode == 0 and marque == "OK":
             return {"ok": True, "reason": None}
         lignes = (p.stderr or p.stdout or "").strip().splitlines()
-        fin = lignes[-1] if lignes else f"code retour {p.returncode}"
+        if lignes:
+            fin = lignes[-1]
+        elif p.returncode == 0 and marque != "OK":
+            fin = "harnais interrompu avant les assertions (code retour 0)"
+        else:
+            fin = f"code retour {p.returncode}"
         return {"ok": False, "reason": fin[:200]}
 
 
@@ -1589,7 +1676,10 @@ def prefill_metrics(reponse) -> dict:
     explicite et `cache_reuse_source="absent"` (jamais un chiffre inventé).
     Le total prompt vient de `usage.prompt_tokens` s'il est présent, sinon de
     `timings.prompt_n + cache_n` (llama.cpp compte les jetons réutilisés à
-    part de `prompt_n`).
+    part de `prompt_n`). Le ratio est borné à [0, 1] : un `cache_n` négatif
+    est refusé (`cache_n=None`, source suffixée `_invalide`, incohérence
+    signalée) et un `cache_n > total_prompt` est plafonné à 1.0 avec
+    `cache_reuse_incoherent=True` et source suffixée `_incoherent`.
     """
     if not isinstance(reponse, dict):
         reponse = {}
@@ -1605,16 +1695,24 @@ def prefill_metrics(reponse) -> dict:
     predicted_n = nombre("predicted_n")
     predicted_ms = nombre("predicted_ms")
     usage_prompt = usage.get("prompt_tokens") if _est_nombre(usage.get("prompt_tokens")) else None
-    cache_n = None
+    cache_brut = None
     source = None
     if _est_nombre(timings.get("cache_n")):
-        cache_n = int(timings["cache_n"])
+        cache_brut = int(timings["cache_n"])
         source = "timings.cache_n"
     else:
         details = usage.get("prompt_tokens_details")
         if isinstance(details, dict) and _est_nombre(details.get("cached_tokens")):
-            cache_n = int(details["cached_tokens"])
+            cache_brut = int(details["cached_tokens"])
             source = "usage.prompt_tokens_details.cached_tokens"
+    incoherent = False
+    cache_n = None
+    if cache_brut is not None:
+        if cache_brut < 0:
+            incoherent = True
+            source = f"{source}_invalide (negatif)"
+        else:
+            cache_n = cache_brut
     if usage_prompt is not None:
         total = int(usage_prompt)
     elif prompt_n is not None and cache_n is not None:
@@ -1623,15 +1721,30 @@ def prefill_metrics(reponse) -> dict:
         total = int(prompt_n)
     else:
         total = None
-    if cache_n is not None and total:
-        ratio = round(cache_n / total, 4)
-        ratio_source = source
-    elif cache_n is not None:
+    if total is not None and total < 0:
+        total = None
+    if cache_n is None:
+        ratio = 0.0
+        ratio_source = source if cache_brut is not None else "absent"
+    elif total is None:
         ratio = 0.0
         ratio_source = f"{source} (total prompt inconnu)"
+    elif total <= 0:
+        if cache_n == 0:
+            ratio = 0.0
+            ratio_source = source
+        else:
+            incoherent = True
+            ratio = 1.0
+            ratio_source = f"{source}_incoherent (cache_n > total)"
+    elif cache_n > total:
+        incoherent = True
+        ratio = 1.0
+        ratio_source = f"{source}_incoherent (cache_n > total)"
     else:
-        ratio = 0.0
-        ratio_source = "absent"
+        ratio = round(cache_n / total, 4)
+        ratio_source = source
+    ratio = min(1.0, max(0.0, ratio))
     prompt_ms_arrondi = round(float(prompt_ms), 1) if prompt_ms is not None else None
     return {
         "prompt_n": int(prompt_n) if prompt_n is not None else None,
@@ -1643,8 +1756,10 @@ def prefill_metrics(reponse) -> dict:
         "usage_prompt_tokens": int(usage_prompt) if usage_prompt is not None else None,
         "prompt_tokens_total": total,
         "cache_n": cache_n,
+        "cache_n_raw": cache_brut,
         "cache_reuse_ratio": ratio,
         "cache_reuse_source": ratio_source,
+        "cache_reuse_incoherent": incoherent,
     }
 
 
@@ -1677,6 +1792,29 @@ def parse_prefill_sizes(texte) -> tuple:
     return tuple(vus)
 
 
+def colonnes_agent(prefill_targets=None) -> tuple:
+    """Colonnes Markdown agent-code dérivées des cibles de prefill configurées.
+
+    Par défaut (8000, 16000) le résultat est identique à `TABLE_COLONNES_AGENT`.
+    """
+    if prefill_targets:
+        try:
+            cibles = parse_prefill_sizes(prefill_targets)
+        except ValueError:
+            cibles = tuple(PREFILL_TARGETS_DEFAUT)
+    else:
+        cibles = tuple(PREFILL_TARGETS_DEFAUT)
+    colonnes = ["id", "decode_prose", "decode_code"]
+    for taille in cibles:
+        label = _label_taille(taille)
+        colonnes += [f"prefill_{label}", f"ttft_{label}_ms"]
+    colonnes += [
+        "cache_reuse", "tool", "patch", "mem_avail_min_mib", "temp_max_c",
+        "sclk_mhz", "statut",
+    ]
+    return tuple(colonnes)
+
+
 def _nouveau_record_agent_code(modele, reasoning_effort, prefill_targets, patch_timeout_s):
     rec = {
         "model": modele,
@@ -1699,6 +1837,8 @@ def _nouveau_record_agent_code(modele, reasoning_effort, prefill_targets, patch_
         "prefills": {},
         "cache_reuse": None,
         "cache_reuse_source": None,
+        "cache_reuse_incoherent": None,
+        "cache_reuse_target_tokens": None,
         "tool": None,
         "tool_calls_valid": None,
         "tool_calls_total": None,
@@ -1742,6 +1882,7 @@ def bench_model_agent_code(
         cibles = parse_prefill_sizes(prefill_targets)
     except ValueError:
         cibles = tuple(PREFILL_TARGETS_DEFAUT)
+    plus_grande = max(cibles)
     generate = generate_fn or bench.generate
     sonde_memoire = memory_fn or bench.memory
     rec = _nouveau_record_agent_code(modele, reasoning_effort, cibles, patch_timeout_s)
@@ -1807,8 +1948,13 @@ def bench_model_agent_code(
             rec[f"prefill_{label}"] = m1["prefill_tok_s"]
             rec[f"ttft_{label}_ms"] = m1["ttft_ms"]
             rec[f"cache_reuse_{label}"] = m2["cache_reuse_ratio"]
-            rec["cache_reuse"] = m2["cache_reuse_ratio"]
-            rec["cache_reuse_source"] = m2["cache_reuse_source"]
+            # Le champ de tête désigne toujours la plus grande cible, quel que
+            # soit l'ordre de --prefill-sizes (jamais « la dernière »).
+            if taille == plus_grande:
+                rec["cache_reuse"] = m2["cache_reuse_ratio"]
+                rec["cache_reuse_source"] = m2["cache_reuse_source"]
+                rec["cache_reuse_incoherent"] = m2["cache_reuse_incoherent"]
+                rec["cache_reuse_target_tokens"] = taille
             echantillon()
 
         outils = run_tool_scenario(generer)
@@ -1948,9 +2094,20 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--out-md", default=None, help="tableau Markdown comparatif")
     ap.add_argument(
         "--sort-by",
-        choices=tuple(dict.fromkeys(TABLE_COLONNES + TABLE_COLONNES_AGENT + ("tool_ratio", "patch_ratio"))),
         default=None,
-        help="trie le tableau Markdown (métriques décroissantes, id/statut croissants)",
+        help=(
+            "trie le tableau Markdown (métriques décroissantes, id/statut croissants) ; "
+            "colonnes validées selon le profil (celles du tableau, plus tool_ratio/patch_ratio)"
+        ),
+    )
+    ap.add_argument(
+        "--fail-on-error",
+        action="store_true",
+        help=(
+            "code de sortie 1 si au moins un modèle finit status=error (les sorties "
+            "JSONL/Markdown restent écrites) ; permet une boucle de campagne qui "
+            "s'arrête au premier modèle en erreur"
+        ),
     )
     ap.add_argument(
         "--dry-run",
@@ -1978,13 +2135,11 @@ def main(argv=None) -> int:
         ap.error("--patch-timeout doit être > 0")
     args.prefill_targets = cibles
     args.patch_timeout_s = args.patch_timeout
+    colonnes = colonnes_agent(cibles) if profile == "agent-code" else TABLE_COLONNES
     if profile == "agent-code":
-        try:
-            sort_probe = args.sort_by
-            if sort_probe and sort_probe not in COLONNES_TRI_AGENT:
-                raise ValueError(f"colonne de tri inconnue pour agent-code : {sort_probe}")
-        except ValueError as exc:
-            ap.error(str(exc))
+        colonnes_tri = set(colonnes) | {"tool_ratio", "patch_ratio"}
+        if args.sort_by and args.sort_by not in colonnes_tri:
+            ap.error(f"colonne de tri inconnue pour agent-code : {args.sort_by}")
     elif args.sort_by and args.sort_by not in TABLE_COLONNES:
         ap.error(f"colonne de tri inconnue pour le profil standard : {args.sort_by}")
     if args.dry_run:
@@ -2000,7 +2155,16 @@ def main(argv=None) -> int:
         prefill_targets=cibles,
         patch_timeout_s=args.patch_timeout,
     )
-    print(render_markdown(sort_records(records, args.sort_by, profile=profile), profile=profile), end="")
+    print(
+        render_markdown(
+            sort_records(records, args.sort_by, profile=profile, colonnes=colonnes),
+            profile=profile,
+            colonnes=colonnes,
+        ),
+        end="",
+    )
+    if args.fail_on_error and any(r.get("status") != "ok" for r in records):
+        return 1
     return 0
 
 

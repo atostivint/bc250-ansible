@@ -556,6 +556,40 @@ class TestProfilStandardInchange(unittest.TestCase):
         with self.assertRaises(ValueError):
             catalogue.sort_records([], "prefill_8k")
 
+    def test_fail_on_error_en_standard_sans_changer_le_defaut(self):
+        appels_api = []
+        with tempfile.TemporaryDirectory() as tmp:
+            jsonl = pathlib.Path(tmp) / "campagne.jsonl"
+            with (
+                mock.patch.object(catalogue.bench, "api", _api_inerte(appels_api)),
+                mock.patch.object(catalogue.bench, "generate", _faux_generate()),
+                mock.patch.object(catalogue.bench, "memory", lambda: None),
+                contextlib.redirect_stdout(io.StringIO()),
+            ):
+                code_defaut = catalogue.main([
+                    "--models", "m-ok,m-ko", "--out-jsonl", str(jsonl),
+                ])
+                lignes_defaut = [
+                    json.loads(l) for l in jsonl.read_text(encoding="utf-8").splitlines() if l.strip()
+                ]
+            with (
+                mock.patch.object(catalogue.bench, "api", _api_inerte(appels_api)),
+                mock.patch.object(catalogue.bench, "generate", _faux_generate()),
+                mock.patch.object(catalogue.bench, "memory", lambda: None),
+                contextlib.redirect_stdout(io.StringIO()),
+            ):
+                code_flag = catalogue.main([
+                    "--models", "m-ok,m-ko", "--fail-on-error", "--out-jsonl", str(jsonl),
+                ])
+                lignes_flag = [
+                    json.loads(l) for l in jsonl.read_text(encoding="utf-8").splitlines() if l.strip()
+                ]
+        self.assertEqual(code_defaut, 0)
+        self.assertEqual([r["status"] for r in lignes_defaut], ["ok", "error"])
+        self.assertEqual(code_flag, 1)
+        self.assertEqual([r["model"] for r in lignes_flag], ["m-ok", "m-ko"])
+        self.assertEqual([r["status"] for r in lignes_flag], ["ok", "error"])
+
     def test_sort_by_agent_refuse_en_profil_standard(self):
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as ctx:
             catalogue.main(["--dry-run", "--models", "m-a", "--sort-by", "prefill_8k"])
@@ -845,7 +879,33 @@ class TestScenarioOutils(unittest.TestCase):
         self.assertEqual(out["rounds"][0]["format"], "none")
         self.assertIn("Je vais lire", out["rounds"][0]["text_head"])
 
-    def test_scenario_edition_semantiquement_fausse_casse_la_chaine(self):
+    def test_scenario_edition_applicable_mais_fausse_casse_la_chaine(self):
+        # old_string existe et le remplacement s'applique, mais le résultat
+        # est faux : (100 + 10) * 2 * 1.2 = 264 au lieu de 108. Le tour 2 doit
+        # échouer (vérification par exécution réelle), la chaîne est coupée.
+        reponses = iter([
+            _reponse_call("read_file", {"path": "pricing.py"}),
+            _reponse_call(
+                "edit_file",
+                {
+                    "path": "pricing.py",
+                    "old_string": "total = sous_total + remise",
+                    "new_string": "total = (sous_total + remise) * 2",
+                },
+            ),
+            _reponse_texte("Corrigé, les tests passent."),
+        ])
+        out = catalogue.run_tool_scenario(lambda m, mt, **e: (next(reponses), 0.1))
+        self.assertFalse(out["ok"])
+        self.assertEqual(out["calls_valid"], 2)
+        self.assertEqual(out["calls_total"], 2)
+        self.assertEqual(out["turns_ok"], 1)
+        self.assertEqual(out["turns_total"], 3)
+        self.assertEqual(out["reached_turns"], 2)
+        self.assertTrue(out["rounds"][1]["calls"][0]["ok"])
+        self.assertFalse(out["rounds"][1]["turn_ok"])
+
+    def test_scenario_edition_inapplicable_casse_la_chaine(self):
         reponses = iter([
             _reponse_call("read_file", {"path": "pricing.py"}),
             _reponse_call(
@@ -881,8 +941,29 @@ class TestScenarioOutils(unittest.TestCase):
             etat,
         )
         self.assertIn("OK", edition)
+        self.assertTrue(etat["modified"])
+        self.assertTrue(etat["correct"])
         self.assertIn("3 passed", catalogue.simulate_tool_result("run_command", {"command": "pytest -q"}, etat))
         self.assertLess(len(catalogue.simulate_tool_result("run_command", {"command": "x" * 500}, etat)), 300)
+        # Édition fausse mais applicable : modified=True, correct=False, les
+        # tests simulés doivent échouer malgré l'édition appliquée.
+        etat_faux = catalogue._etat_scenario()
+        resultat = catalogue.simulate_tool_result(
+            "edit_file",
+            {
+                "path": "pricing.py",
+                "old_string": "total = sous_total + remise",
+                "new_string": "total = (sous_total + remise) * 2",
+            },
+            etat_faux,
+        )
+        self.assertIn("OK", resultat)
+        self.assertTrue(etat_faux["modified"])
+        self.assertFalse(etat_faux["correct"])
+        self.assertIn(
+            "2 failed, 1 passed",
+            catalogue.simulate_tool_result("run_command", {"command": "pytest -q"}, etat_faux),
+        )
 
 
 class TestExtractionPatch(unittest.TestCase):
@@ -996,6 +1077,20 @@ class TestExecutionPatch(unittest.TestCase):
         self.assertEqual(res["reason"], "timeout 0.4s")
         self.assertLess(ecoule, 5.0)
 
+    def test_marqueur_stdout_et_sortie_propre_ne_suffisent_pas(self):
+        task = catalogue.PATCH_TASKS[0]
+        for candidat in (
+            "import sys\nprint('PATCH_OK')\nsys.exit(0)\n",
+            "import os\nprint('PATCH_OK')\nos._exit(0)\n",
+            "print('PATCH_OK')\n",
+            "import sys\nprint('PATCH_OK')\ndef clamp(x, lo, hi):\n    return x\nsys.exit(0)\n",
+        ):
+            res = catalogue.evaluate_patch_task(
+                task, "```python\n" + candidat + "```", timeout_s=2
+            )
+            self.assertFalse(res["passed"], (candidat, res))
+            self.assertTrue(res["reason"], (candidat, res))
+
     def test_execution_dans_bac_temporaire_hors_depot(self):
         task = catalogue.PATCH_TASKS[0]
         marqueur = "preuve_bac_a417.txt"
@@ -1089,6 +1184,84 @@ class TestPrefillMetrics(unittest.TestCase):
         self.assertEqual(m["cache_n"], 123)
         self.assertEqual(m["cache_reuse_ratio"], 0.0)
         self.assertIn("total prompt inconnu", m["cache_reuse_source"])
+        self.assertFalse(m["cache_reuse_incoherent"])
+
+    def test_cache_n_negatif_refuse_et_signale(self):
+        m = catalogue.prefill_metrics({
+            "timings": {"cache_n": -5, "prompt_n": 1000, "prompt_ms": 10.0},
+        })
+        self.assertIsNone(m["cache_n"])
+        self.assertEqual(m["cache_n_raw"], -5)
+        self.assertEqual(m["cache_reuse_ratio"], 0.0)
+        self.assertTrue(m["cache_reuse_incoherent"])
+        self.assertIn("timings.cache_n_invalide", m["cache_reuse_source"])
+        self.assertIn("negatif", m["cache_reuse_source"])
+        m2 = catalogue.prefill_metrics({
+            "timings": {"prompt_n": 1000},
+            "usage": {"prompt_tokens": 1000, "prompt_tokens_details": {"cached_tokens": -1}},
+        })
+        self.assertIsNone(m2["cache_n"])
+        self.assertEqual(m2["cache_reuse_ratio"], 0.0)
+        self.assertTrue(m2["cache_reuse_incoherent"])
+        self.assertIn("cached_tokens_invalide", m2["cache_reuse_source"])
+
+    def test_cache_n_superieur_au_total_borne_a_un_et_signale(self):
+        m = catalogue.prefill_metrics({
+            "timings": {"cache_n": 5000, "prompt_n": 4000, "prompt_ms": 10.0},
+            "usage": {"prompt_tokens": 1000},
+        })
+        self.assertEqual(m["cache_n"], 5000)
+        self.assertEqual(m["cache_n_raw"], 5000)
+        self.assertEqual(m["cache_reuse_ratio"], 1.0)
+        self.assertTrue(m["cache_reuse_incoherent"])
+        self.assertEqual(
+            m["cache_reuse_source"], "timings.cache_n_incoherent (cache_n > total)"
+        )
+        # Cas cohérent voisin : prompt_n + cache_n sert de total si usage absent.
+        ok = catalogue.prefill_metrics({
+            "timings": {"cache_n": 5000, "prompt_n": 5000, "prompt_ms": 10.0},
+        })
+        self.assertEqual(ok["cache_reuse_ratio"], 0.5)
+        self.assertFalse(ok["cache_reuse_incoherent"])
+        # Total nul (usage.prompt_tokens=0) avec cache_n > 0 : plafonné et signalé.
+        zero = catalogue.prefill_metrics({
+            "timings": {"cache_n": 10, "prompt_n": 0, "prompt_ms": 1.0},
+            "usage": {"prompt_tokens": 0},
+        })
+        self.assertEqual(zero["cache_reuse_ratio"], 1.0)
+        self.assertTrue(zero["cache_reuse_incoherent"])
+        # Total nul sans cache réutilisé : 0.0 cohérent, pas d'incohérence.
+        vide = catalogue.prefill_metrics({
+            "timings": {"cache_n": 0, "prompt_n": 0, "prompt_ms": 1.0},
+        })
+        self.assertEqual(vide["cache_reuse_ratio"], 0.0)
+        self.assertFalse(vide["cache_reuse_incoherent"])
+        m2 = catalogue.prefill_metrics({
+            "timings": {"prompt_n": 100},
+            "usage": {
+                "prompt_tokens": 1000,
+                "prompt_tokens_details": {"cached_tokens": 2000},
+            },
+        })
+        self.assertEqual(m2["cache_reuse_ratio"], 1.0)
+        self.assertTrue(m2["cache_reuse_incoherent"])
+        self.assertIn("cached_tokens_incoherent", m2["cache_reuse_source"])
+
+    def test_ratio_cache_toujours_dans_zero_un(self):
+        for timings, usage in (
+            ({"cache_n": -10, "prompt_n": 100}, None),
+            ({"cache_n": 10 ** 9, "prompt_n": 1}, {"prompt_tokens": 10}),
+            ({"cache_n": 5000, "prompt_n": 4000}, {"prompt_tokens": 1000}),
+            ({"cache_n": 5000, "prompt_n": 0}, None),
+            ({"cache_n": 3, "prompt_n": -50}, None),
+            ({"cache_n": 999}, {"prompt_tokens_details": {"cached_tokens": 5}}),
+        ):
+            rep = {"timings": timings}
+            if usage is not None:
+                rep["usage"] = usage
+            m = catalogue.prefill_metrics(rep)
+            self.assertGreaterEqual(m["cache_reuse_ratio"], 0.0, rep)
+            self.assertLessEqual(m["cache_reuse_ratio"], 1.0, rep)
 
 
 class _FakeAgentBackend:
@@ -1150,7 +1323,9 @@ class _FakeAgentBackend:
                     "predicted_per_second": 80.0,
                 }
                 return _reponse_texte("Le module de facturation est pricing.py.", timings), 1.2
-            cache = est // 2
+            # Ratio dépendant de la taille pour discriminer la cible de tête :
+            # petites cibles (~25 %) vs grandes cibles (~50 %).
+            cache = est // 4 if est < 500 else est // 2
             timings = {
                 "prompt_n": est - cache,
                 "cache_n": cache,
@@ -1299,12 +1474,110 @@ class TestProfilAgentCodeCampagne(unittest.TestCase):
         self.assertNotIn("prefill_8k", rec)
         self.assertNotIn("cache_reuse_16k", rec)
         self.assertIsNone(rec.get("cache_reuse_16k", None))
+        self.assertEqual(rec["cache_reuse_target_tokens"], 600)
+        self.assertEqual(rec["cache_reuse"], rec["cache_reuse_600"])
         longueurs = [
             len(msgs[-1]["content"]) for _m, _mt, extra, msgs in fake.appels
             if "tools" not in extra and "Contexte depot synthetique" in str(msgs[-1].get("content"))
         ]
         self.assertEqual(len(longueurs), 4)
         self.assertLess(max(longueurs), 3000)
+
+    def test_cache_reuse_top_level_plus_grande_cible_quel_que_soit_ordre(self):
+        fake = _FakeAgentBackend()
+        rec = catalogue.run_campaign(
+            ["m-agent"],
+            generate_fn=fake,
+            memory_fn=_MemoireSequence(),
+            api_fn=_api_inerte(),
+            profile="agent-code",
+            prefill_targets=(600, 300),
+            patch_timeout_s=2,
+        )[0]
+        self.assertEqual(rec["status"], "ok")
+        # L'ordre d'exécution demandé est conservé...
+        self.assertEqual(rec["params"]["prefill_targets"], [600, 300])
+        self.assertEqual(list(rec["prefills"]), ["600", "300"])
+        # ... mais le champ de tête désigne la plus grande cible (600), pas la dernière (300).
+        self.assertGreater(rec["cache_reuse_600"], rec["cache_reuse_300"])
+        self.assertEqual(rec["cache_reuse"], rec["cache_reuse_600"])
+        self.assertNotEqual(rec["cache_reuse"], rec["cache_reuse_300"])
+        self.assertEqual(rec["cache_reuse_target_tokens"], 600)
+        self.assertEqual(rec["cache_reuse_source"], "timings.cache_n")
+        self.assertFalse(rec["cache_reuse_incoherent"])
+
+    def test_colonnes_agent_derivees_des_cibles(self):
+        self.assertEqual(catalogue.colonnes_agent(), catalogue.TABLE_COLONNES_AGENT)
+        self.assertEqual(catalogue.colonnes_agent((8000, 16000)), catalogue.TABLE_COLONNES_AGENT)
+        cibles = catalogue.colonnes_agent((300, 600))
+        self.assertEqual(
+            cibles[:8],
+            (
+                "id", "decode_prose", "decode_code", "prefill_300", "ttft_300_ms",
+                "prefill_600", "ttft_600_ms", "cache_reuse",
+            ),
+        )
+        self.assertEqual(cibles[-1], "statut")
+        recs = [
+            {"model": "a", "status": "ok", "decode_prose": 20.0, "decode_code": 15.0,
+             "prefill_300": 800.0, "ttft_300_ms": 100.0, "prefill_600": 700.0,
+             "ttft_600_ms": 300.0, "cache_reuse": 0.25, "mem_avail_min_mib": 9000,
+             "temp_max_c": 55.0, "sclk_mhz": 1800,
+             "tool": {"calls_valid": 2, "calls_total": 2, "turns_ok": 3, "turns_total": 3},
+             "patch": {"passed": 3, "total": 3}},
+            {"model": "b", "status": "ok", "decode_prose": 25.0, "decode_code": 18.0,
+             "prefill_300": 400.0, "ttft_300_ms": 200.0, "prefill_600": 900.0,
+             "ttft_600_ms": 350.0, "cache_reuse": 0.5, "mem_avail_min_mib": 8000,
+             "temp_max_c": 60.0, "sclk_mhz": 1900,
+             "tool": {"calls_valid": 2, "calls_total": 2, "turns_ok": 3, "turns_total": 3},
+             "patch": {"passed": 2, "total": 3}},
+        ]
+        md = catalogue.render_markdown(recs, profile="agent-code", colonnes=cibles)
+        lignes = md.strip().splitlines()
+        self.assertEqual(
+            [c.strip() for c in lignes[0].strip("|").split("|")], list(cibles)
+        )
+        self.assertIn("800.0", lignes[2])
+        self.assertIn("100.0", lignes[2])
+        self.assertIn("700.0", lignes[2])
+        self.assertIn("300.0", lignes[2])
+        self.assertIn("0.250", lignes[2])
+        self.assertNotIn("n/a", lignes[2])
+        tries = catalogue.sort_records(recs, "prefill_300", profile="agent-code", colonnes=cibles)
+        self.assertEqual([r["model"] for r in tries], ["a", "b"])
+        tries = catalogue.sort_records(recs, "ttft_600_ms", profile="agent-code", colonnes=cibles)
+        self.assertEqual([r["model"] for r in tries], ["b", "a"])
+        with self.assertRaises(ValueError):
+            catalogue.sort_records(recs, "prefill_300", profile="agent-code")
+
+    def test_fail_on_error_exit_1_et_lot_complet_agent_code(self):
+        fake = _FakeAgentBackend()
+        with tempfile.TemporaryDirectory() as tmp:
+            jsonl = pathlib.Path(tmp) / "campagne.jsonl"
+            md = pathlib.Path(tmp) / "campagne.md"
+            with (
+                mock.patch.object(catalogue.bench, "api", _api_inerte()),
+                mock.patch.object(catalogue.bench, "generate", fake),
+                mock.patch.object(catalogue.bench, "memory", _MemoireSequence()),
+                contextlib.redirect_stdout(io.StringIO()),
+            ):
+                code = catalogue.main([
+                    "--profile", "agent-code",
+                    "--models", "m-ok,m-ko,m-ok2",
+                    "--prefill-sizes", "300,600",
+                    "--patch-timeout", "2",
+                    "--fail-on-error",
+                    "--out-jsonl", str(jsonl),
+                    "--out-md", str(md),
+                ])
+            lignes = [
+                json.loads(l) for l in jsonl.read_text(encoding="utf-8").splitlines() if l.strip()
+            ]
+            table = md.read_text(encoding="utf-8")
+        self.assertEqual(code, 1)
+        self.assertEqual([r["model"] for r in lignes], ["m-ok", "m-ko", "m-ok2"])
+        self.assertEqual([r["status"] for r in lignes], ["ok", "error", "ok"])
+        self.assertIn("m-ko", table)
 
     def test_modele_en_erreur_isole_et_rendu_conserve(self):
         appels_api = []
@@ -1330,7 +1603,7 @@ class TestProfilAgentCodeCampagne(unittest.TestCase):
                     "--models", "m-ok,m-ko,m-ok2",
                     "--prefill-sizes", "300,600",
                     "--patch-timeout", "3",
-                    "--sort-by", "tool_ratio",
+                    "--sort-by", "prefill_600",
                     "--out-jsonl", str(jsonl),
                     "--out-md", str(md),
                 ])
@@ -1353,14 +1626,30 @@ class TestProfilAgentCodeCampagne(unittest.TestCase):
         self.assertEqual(lignes[1]["profile"], "agent-code")
         self.assertIsNone(lignes[1]["patch"])
         self.assertEqual(lignes[2]["status"], "ok")
-        self.assertTrue(stdout.startswith("| id | decode_prose |"))
+        self.assertTrue(
+            stdout.startswith("| id | decode_prose | decode_code | prefill_300 | ttft_300_ms | prefill_600 |")
+        )
         for colonne in (
-            "prefill_8k", "ttft_8k_ms", "prefill_16k", "ttft_16k_ms", "cache_reuse",
+            "prefill_300", "ttft_300_ms", "prefill_600", "ttft_600_ms", "cache_reuse",
             "tool", "patch", "mem_avail_min_mib", "temp_max_c", "sclk_mhz", "statut",
         ):
             self.assertIn(colonne, table)
+        # Colonnes dérivées des cibles configurées : ni 8k/16k ni standard.
+        self.assertNotIn("prefill_8k", table)
+        self.assertNotIn("prefill_16k", table)
         self.assertNotIn("prefill_800", table)
         self.assertNotIn("qualite", table)
+        # Les valeurs des cibles personnalisées sont visibles, pas des n/a.
+        ligne_ok = next(l for l in table.splitlines() if l.startswith("| m-ok |"))
+        cellules = [c.strip() for c in ligne_ok.strip("|").split("|")]
+        self.assertEqual(len(cellules), len(catalogue.colonnes_agent((300, 600))))
+        self.assertNotIn("n/a", cellules)
+        self.assertIn("1200.0", cellules)
+        attendu_cache = catalogue._fmt_nombre(lignes[0]["cache_reuse"], 3)
+        self.assertIn(attendu_cache, cellules)
+        # Tri CLI par colonne de prefill personnalisée : les n/a (m-ko) en dernier.
+        lignes_table = [l for l in table.strip().splitlines()[2:]]
+        self.assertTrue(lignes_table[-1].startswith("| m-ko |"))
         self.assertIn("appels:2/2 tours:3/3", table)
         self.assertIn("3/3", table)
         self.assertIn("erreur: BenchError: HTTP 500: OOM", table)
