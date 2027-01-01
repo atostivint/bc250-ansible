@@ -55,6 +55,8 @@ import bench_modele as bench
 RACINE = _ICI.parent
 DEFAUTS = RACINE / "roles/bc250_node/defaults/main"
 DEFAULT_WORK_DIR = "/var/tmp/bc250-bench"
+#: Verrou de session écrit par bc250-bench-guard (#453, #359 §6.3 étage 2).
+DEFAULT_SESSION_STOP_PATH = "/var/tmp/bc250-opt-audit/SESSION_STOP"
 DEFAULT_PORT = 18090
 PORT_PROD = 8080
 #: llama-swap réserve sa plage dynamique à partir de `startPort: 18100`
@@ -119,6 +121,33 @@ class GardeMemoireDepassee(RuntimeError):
         super().__init__(
             f"MemAvailable {mesure_mib!r} Mio sous le seuil strict > {seuil_mib} Mio"
         )
+
+
+class SessionStopPresent(CandidatError):
+    """SESSION_STOP présent : session BC-250 arrêtée par le garde (#453)."""
+
+
+def verifier_session_stop(chemin=DEFAULT_SESSION_STOP_PATH):
+    """Refuse tout lancement si le verrou SESSION_STOP existe (#453).
+
+    Le verrou est écrit par scripts/bc250_bench_guard.py à l'étage 2
+    (#359 §6.3) ; sa suppression relève d'une validation opérateur explicite.
+    """
+    if not chemin:
+        return None
+    p = pathlib.Path(chemin)
+    if not p.exists():
+        return p
+    motif = ""
+    try:
+        lignes = p.read_text(encoding="utf-8", errors="replace").strip().splitlines()
+        motif = lignes[0].strip() if lignes else ""
+    except OSError:
+        motif = ""
+    raise SessionStopPresent(
+        f"SESSION_STOP présent ({p}) : {motif or 'arrêt de session BC-250'} ; "
+        "refus avant tout lancement, validation opérateur requise (#453)"
+    )
 
 
 class ServerStartError(RuntimeError):
@@ -1046,6 +1075,7 @@ def run_candidate(
     sha256_fn=None,
     cancel_event=None,
     now_fn=None,
+    session_stop_path=DEFAULT_SESSION_STOP_PATH,
 ) -> dict:
     """Exécute le harness complet hors-ligne (dépendances injectables) et renvoie le record."""
     prod = pathlib.Path(prod_models_dir if prod_models_dir is not None else PROD_MODELS_DIR)
@@ -1099,6 +1129,7 @@ def run_candidate(
     }
     reasons = record["reasons"]
     metrics = record["metrics"]
+    metrics["session_stop_path"] = str(session_stop_path) if session_stop_path else None
     temp_root = None
     gguf_path = None
     launcher = None
@@ -1108,6 +1139,9 @@ def run_candidate(
     yaml_ecrit = False
 
     try:
+        # Garde #453 : aucun lancement (ni disque, ni téléchargement, ni
+        # serveur) si la session a été arrêtée par bc250-bench-guard.
+        verifier_session_stop(session_stop_path)
         valider_port(port)
         valider_model_id(model)
         if not isinstance(disk_margin_bytes, int) or isinstance(disk_margin_bytes, bool) or disk_margin_bytes < 0:
@@ -1319,6 +1353,9 @@ def run_candidate(
                         metrics["taille_fichier_octets"] = taille_reelle
                         record["ok"] = True
 
+    except SessionStopPresent as exc:
+        _ajouter_raison(reasons, "session_stop")
+        record["error"] = str(exc)
     except ModelIdInvalide as exc:
         _ajouter_raison(reasons, "model_id_invalide")
         record["error"] = str(exc)
@@ -1527,6 +1564,8 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--out-jsonl", default=None)
     ap.add_argument("--out-yaml", default=None)
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--session-stop", default=DEFAULT_SESSION_STOP_PATH,
+                    help="verrou SESSION_STOP du garde #453 (défaut " + DEFAULT_SESSION_STOP_PATH + ")")
     return ap
 
 
@@ -1610,6 +1649,7 @@ def main(
             agent_bench_fn=agent_bench_fn,
             sha256_fn=sha256_fn,
             now_fn=now_fn,
+            session_stop_path=args.session_stop,
         )
     except CandidatError as exc:
         ap.error(str(exc))

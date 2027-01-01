@@ -262,17 +262,41 @@ sans validation ; ne pas lancer deux expériences en parallèle.
 
 ### 6.1 Instrumentation à mettre en place avant tout essai
 
-1. **Logger 1 Hz** (script local ou unité transitoire) vers un fichier :
-   `edge` (`amdgpu/temp1_input`), `Tctl` (`k10temp`), `VDDGFX` (`in0_input`),
-   `VDDNB` (`in1_input`), `SCLK` (`freq1_input`), `power1_average`, `PWM`/`rpm`
-   (`nct6686`), `MemAvailable`, `/run/bc250-thermal.state`, plage D-Bus
-   `Range/Current` ; horodater en UTC et en heure locale ; vérifier que le
-   fichier survit au reset (écriture sur disque, `sync` ou copie après reboot).
-2. **Wrapper de run** inspiré de `/var/tmp/bench-v4-368/run_bench.sh` :
-   `waitcool` avant chaque run, `timeout -k 5 480`, collecte `max_edge`,
-   `max_tctl`, `min_avail`, arrêt `THERMAL_ABORT` à edge ≥ 87 °C ou
-   Tctl ≥ 86 °C (seuils du harnais #368, à conserver), ligne START/END dans
-   un log unique.
+1. **Logger 1 Hz actif (chien de garde de session)** — script versionné du
+   dépôt `scripts/bc250_bench_guard.py` (#453 ; ne pas bricoler une copie
+   ad hoc dans `/var/tmp`) écrivant en CSV avec `sync` après chaque ligne :
+   `utc`, `edge_c` (`hwmon2/temp1_input`), `tctl_c` (`hwmon3/temp1_input`),
+   `power_w` (`power1_average` converti µW→W), `sclk_mhz` (`pp_dpm_sclk`,
+   sans index DPM), `memavail_kb`, `thermal_state`
+   (`/run/bc250-thermal.state`). **Coupure mécanique de session (étage 2)** :
+   dès qu'un seuil dur §6.3 est franchi, le garde écrit le verrou
+   `/var/tmp/bc250-opt-audit/SESSION_STOP` (motif + horodatage UTC,
+   écriture atomique) et envoie `SIGTERM` puis `SIGKILL` (+5 s) au groupe
+   de processus de test. Les colonnes `VDDGFX`/`VDDNB`, `PWM`/`rpm` et D-Bus
+   envisagées antérieurement ne sont pas dans le CSV v1 du garde (voir
+   `docs/bc250/issue-453-bench-guard.md`).
+2. **Wrapper de run** (`bc250_bench_guard.py run`, ou `bench_candidat.py`
+   qui vérifie le même verrou) :
+   - refuse immédiatement tout lancement (code retour 99) si
+     `SESSION_STOP` existe ;
+   - attend `waitcool` avant chaque run (`edge ≤ 62 °C` et `Tctl ≤ 72 °C`
+     pour les bancs modèles ; `edge ≤ 60 °C` et `Tctl ≤ 65 °C` pour les
+     tirs froids §6.3) ;
+   - encadre chaque run avec `timeout -k 5 480` (forme interne du garde),
+     collecte `max_edge`, `max_tctl`, `min_avail` ;
+   - **étage 1 throttle/pause** : `edge ≥ 88 °C` pendant ≥ 2 s ou
+     `Tctl ≥ 86 °C` pendant ≥ 2 s → pause du run (SIGTERM/SIGKILL du
+     processus de test), journal des pauses, refroidissement jusqu'à
+     `edge ≤ 72 °C` et `Tctl ≤ 80 °C`, puis relance automatique du même
+     run (budget de relances et budget temps total configurables) — sans
+     `SESSION_STOP` ;
+   - **étage 2 arrêt dur** : seuils §6.3 ci-dessous → `SESSION_STOP` + kill
+     du groupe de test + refus de tout run ultérieur sans validation
+     opérateur ;
+   - journalise `START`/`END` (et `PAUSE`/`RESTART`) horodatés UTC dans un
+     log unique ;
+   - interdit tout téléchargement ou écriture disque lourde en parallèle
+     d'un run de mesure.
 3. **Relevé d'avant/après session** : `journalctl --list-boots`, dernier
    `journalctl -k -b -1` après chaque reset, `nvme smart-log` (unsafe_shutdowns,
    media_errors), compteurs AER, températures, `cat /run/bc250-thermal.state`.
@@ -295,7 +319,7 @@ llama-bench -m /var/lib/bc250/models/Muse-Glimmer-1.5-30B-12.4G-DMix-IQ3_M.gguf 
 
 | Étape | Configuration | But | Arrêt / critères |
 |---|---|---|---|
-| 0 | **Référence** : 1850@930, burst=50, burst-samples=60, plancher PWM 130 | Reproduire le reset et mesurer le taux de base | 10 démarrages à froid (edge ≤ 60 °C et Tctl ≤ 65 °C avant chaque lancement) ou **2 resets** ; ≤ 30 min de charge cumulée ; stop session si edge ≥ 90 °C ou Tctl ≥ 88 °C ou THROTTLE garde-fou ≥ 3 en 5 min ou `MemAvailable` < 300 Mo |
+| 0 | **Référence** : 1850@930, burst=50, burst-samples=60, plancher PWM 130 | Reproduire le reset et mesurer le taux de base | 10 démarrages à froid (edge ≤ 60 °C et Tctl ≤ 65 °C avant chaque lancement) ou **2 resets** ; ≤ 30 min de charge cumulée ; **étage 1 throttle/pause** si `edge ≥ 88 °C` ≥ 2 s ou `Tctl ≥ 86 °C` ≥ 2 s (pause du run, refroidissement ≤72/≤80 °C, relance auto bornée) ; **STOP SESSION automatique** (`SESSION_STOP`, étage 2) si `edge ≥ 90 °C` pendant **≥ 3 s consécutives** OU pic dur `edge ≥ 93 °C` (1 s) OU `Tctl ≥ 88 °C` pendant **≥ 2 s consécutives** OU THROTTLE garde-fou ≥ 3 en 5 min OU `MemAvailable < 300 Mo` OU reset carte (`boot_id` changé). Aucun run ne peut démarrer après `SESSION_STOP` sans validation opérateur ; aucun téléchargement/I/O lourd pendant une mesure |
 | A | `bc250_governor_ramp_burst: 20` (normal 1, burst-samples 60 inchangés) | Tester la douceur de rampe / vDroop transitoire | Mêmes critères ; 10 démarrages à froid ou 2 resets ou 30 min |
 | B | Retour référence ou A, puis `1850@945` dans `bc250_governor_safe_points` (burst inchangé pour isoler la tension) | Marge de tension +15 mV | Mêmes critères ; comparer taux de resets et `VDDGFX` max/min 1 Hz ; ne pas monter au-delà de 945 mV |
 | C | `bc250_governor_max_mhz: 1800` avec point sûr `1800@920` ajouté (table : …1700@920, 1800@920, 1850@930, 2000@960) | Fréquence et tension plus basses | Mêmes critères ; vérifier que le gouverneur accepte la table (`allowed frequency range`) |
