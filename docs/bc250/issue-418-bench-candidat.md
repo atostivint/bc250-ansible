@@ -162,3 +162,27 @@ Les tests ci-dessus n'utilisent ni réseau, ni processus réel, ni fichier hors 
 - **Couplage banc standard** : `bench_modele.main` est appelé en processus avec ses globals remplacés ; ce n'est pas une exécution CLI séparée, mais la même grille et le même rapport JSON, sans passerelle ni SSH. Toute évolution future de ses globals devra être suivie par les tests d'intégration.
 - **Patches agent-code** : le harnais existant exécute le code candidat en bac temporaire local (limites #417 inchangées) ; les tests de ce ticket neutralisent `_executer_bac` pour n'ouvrir aucun processus.
 - **Qualité** : le score par défaut exige FR + JSON strict + 3/3 patchs ; il ne remplace pas une revue humaine des extraits ni une mesure de qualité sur des prompts réels.
+
+## 6. Convergence #455 — notateur et critères relatifs
+
+Depuis #455, le notateur de référence pour tout banc qualitatif est
+`scripts/grade_qualitatif.py` (remplace `grade_b.py`, jamais versionné).
+Les futurs bancs candidats (#371, #374, #375) suivent la chaîne unique :
+
+1. **`scripts/bench_candidat.py`** (#418) pour le serveur éphémère isolé,
+   les bancs standard + agent-code (#417) et le verdict JSONL ;
+2. **profil `--profile agent-code`** (#417) pour le scénario d'outils
+   multi-tour et les patchs vérifiés en bac ;
+3. **`scripts/grade_qualitatif.py`** en rejeu hors carte sur les sorties
+   brutes pour la grille T1–T5/R1/R2/C1/J1/TL2 (son record JSONL
+   `grade_qualitatif/1` s'ajoute au verdict #418 sans changer son schéma).
+
+Critères GO **relatifs à la baseline mesurée dans la même session**
+(score candidat ≥ baseline − epsilon, epsilon explicite dans le rapport),
+jamais de seuil absolu inatteignable : sur #372, la référence prod
+Qwen4 IQ1_S plafonne à 4,25/5 à cause de T2 (0,25/1), donc un critère
+« ≥ 4,5/5 » échoue même pour la baseline elle-même. T2/TL2 sont évalués
+avec l'un des deux contrats corrigés du notateur — prompt parallèle
+explicite (« dans un seul et même message, deux appels indépendants »)
+ou protocole séquentiel deux tours — jamais avec l'ancien prompt ambigu
+« puis » en un seul tour (voir `docs/bc250/issue-455-grade-qualitatif.md`).

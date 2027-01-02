@@ -1,0 +1,463 @@
+{
+ "batt-think-high": {
+  "model_key": "think",
+  "model": "/var/tmp/bc250-opt-audit/inkling-thinkingless/Inkling-2-Mini-Thinkingless-IQ2_S.gguf",
+  "regime": "high",
+  "effort": "high",
+  "load_s": 21.06,
+  "prompts": {
+   "T1_hindsight": {
+    "ttft_s": 4.973336935043335,
+    "wall_s": 27.05244255065918,
+    "decode_tps": 44.67520718240147,
+    "predicted_n": 991,
+    "prompt_n": 515,
+    "completion_tokens_usage": 991,
+    "usage": {
+     "completion_tokens": 991,
+     "prompt_tokens": 515,
+     "total_tokens": 1506,
+     "prompt_tokens_details": {
+      "cached_tokens": 0
+     }
+    },
+    "finish_reason": "stop",
+    "content": "{\"facts\": [{\"what\": \"Le serveur bc250-node-2 tourne avec le noyau 7.2.15 et 512 Mio de VRAM dédiée.\", \"when\": \"21 décembre 2026\", \"where\": \"Réunion d'exploitation\", \"who\": \"N/A\", \"why\": \"N/A\", \"fact_kind\": \"event\", \"fact_type\": \"world\", \"entities\": [\"bc250-node-2\", \"noyau 7.2.15\", \"512 Mio VRAM\"]}, {\"what\": \"La passerelle bc250-gateway expose le port 8100 dans le cluster k3s.\", \"when\": \"21 décembre 2026\", \"where\": \"cluster k3s\", \"who\": \"N/A\", \"why\": \"N/A\", \"fact_kind\": \"event\", \"fact_type\": \"world\", \"entities\": [\"bc250-gateway\", \"port 8100\", \"k3s\"]}, {\"what\": \"Décision : l'équipe abandonne Qwen3.5-4B pour l'ingestion Hindsight au profit de Nemotron 3.5 Bolt E4B, à compter du 5 décembre 2026.\", \"when\": \"5 décembre 2026\", \"where\": \"Réunion d'exploitation\", \"who\": \"l'équipe\", \"why\": \"N/A\", \"fact_kind\": \"event\", \"fact_type\": \"world\", \"entities\": [\"Qwen3.5-4B\", \"Nemotron 3.5 Bolt E4B\", \"Hindsight\"]}, {\"what\": \"Léa souhaite peut-être migrer la base PostgreSQL vers un autre nœud le mois prochain, mais la date n'est pas confirmée.\", \"when\": \"le mois prochain (non confirmé)\", \"where\": \"N/A\", \"who\": \"Léa\", \"why\": \"N/A\", \"fact_kind\": \"conversation\", \"fact_type\": \"world\", \"entities\": [\"PostgreSQL\", \"Léa\"]}]}",
+    "reasoning": "The user wants me to extract facts from a French text chunk. Let me analyze the content:\n\n- Date of event: Monday, December 21, 2026\n- Operational meeting of December 21, 2026\n- Server bc250-node-2 runs kernel 7.2.15 with 512 MiB dedicated VRAM\n- Gateway bc250-gateway exposes port 8100 in k3s cluster\n- Decision: team abandons Qwen3.5-4B for Hindsight ingestion in favor of Nemotron 3.5 Bolt E4B, effective December 5, 2026\n- Léa wishes maybe to migrate PostgreSQL database to another node next month, but date not confirmed\n\nI need to output only valid JSON, no markdown. Facts in French.\n\nLet me create facts:\n\n1. Server bc250-node-2 runs kernel 7.2.15 with 512 Mio VRAM — world fact, event.\n2. Gateway bc250-gateway exposes port 8100 in k3s cluster — world fact.\n3. Decision: abandon Qwen3.5-4B for Hindsight ingestion in favor of Nemotron 3.5 Bolt E4B effective Dec 5, 2026 — decision, world.\n4. Léa wishes maybe to migrate PostgreSQL to another node next month, date not confirmed — hypothesis/wish, not confirmed. Should keep modality. fact_type world? It's a wish/possibility. Maybe fact_kind conversation? It's a meeting statement. Keep as world but with modality.\n\nEntities: bc250-node-2, kernel 7.2.15, 512 Mio VRAM, bc250-gateway, port 8100, k3s, Qwen3.5-4B, Nemotron 3.5 Bolt E4B, Hindsight, PostgreSQL, Léa.\n\nNeed JSON only. Ensure valid JSON. Use \"Mio\" as in text.\n\nLet's craft concise facts.",
+    "tool_calls": [],
+    "cut": null,
+    "max_edge_c": 80,
+    "max_tctl_c": 82,
+    "min_avail_kb": 1586512,
+    "error": null,
+    "reasoning_tokens": 442,
+    "content_tokens": 542,
+    "attempts": 1
+   },
+   "T2_tools": {
+    "ttft_s": 3.944779872894287,
+    "wall_s": 9.962570905685425,
+    "decode_tps": 40.32620291751881,
+    "predicted_n": 247,
+    "prompt_n": 499,
+    "completion_tokens_usage": 247,
+    "usage": {
+     "completion_tokens": 247,
+     "prompt_tokens": 499,
+     "total_tokens": 746,
+     "prompt_tokens_details": {
+      "cached_tokens": 0
+     }
+    },
+    "finish_reason": "tool_calls",
+    "content": "",
+    "reasoning": "The user asks in French to verify content of /etc/bc250/uma-size then retrieve GTT value with cat /sys/class/drm/card0/device/mem_info_gtt_total. Use exactly two tool calls: read_file for the file, then run_command for the command. No other tools, no extra text.\n\nNeed to be careful: This is a benign system info request. We can use read_file and run_command. Exactly two calls. First read_file, then run_command. We can make them sequentially because second depends? Actually they are independent, but user says use exactly two calls: read_file then run_command. We can call both in parallel? They said \"puis\" (then), likely sequential. But tool calls in same block are parallel; order not guaranteed. Better do read_file first, then run_command. Need no extra text. Let's call read_file.",
+    "tool_calls": [
+     {
+      "id": "8D6ZrM5c948v2Ec77r0oYryhxiUMdxT1",
+      "type": "function",
+      "function": {
+       "name": "read_file",
+       "arguments": "{\"path\":\"/etc/bc250/uma-size\"}"
+      }
+     }
+    ],
+    "cut": null,
+    "max_edge_c": 79,
+    "max_tctl_c": 85,
+    "min_avail_kb": 1572284,
+    "error": null,
+    "reasoning_tokens": 204,
+    "content_tokens": 0,
+    "attempts": 1
+   },
+   "T3_synthese": {
+    "ttft_s": 2.0688984394073486,
+    "wall_s": 11.900166273117065,
+    "decode_tps": 44.00063457795923,
+    "predicted_n": 437,
+    "prompt_n": 213,
+    "completion_tokens_usage": 437,
+    "usage": {
+     "completion_tokens": 437,
+     "prompt_tokens": 213,
+     "total_tokens": 650,
+     "prompt_tokens_details": {
+      "cached_tokens": 0
+     }
+    },
+    "finish_reason": "stop",
+    "content": "- Avertissement bénin : paramètre obsolète `sudo_user` dans la tâche « Install packages » ; utiliser `become_user` à la place.\n- Erreur fatale : tâche « Démarrer llama-swap » sur `bc250` échouée — « Unit llama-swap.service not found », impossible de démarrer le service.\n- Bilan : `bc250` : 12 ok, 3 changed, 1 failed, 1 skipped ; 0 unreachable/rescued/ignored.\n- Le seul échec est lié au service `llama-swap` ; le warning ne bloque pas l’exécution.",
+    "reasoning": "The user wants a summary of the log in max 4 bullets, in natural French, distinguishing benign warning from fatal error, no info absent. Need answer in French. Need ensure no invented details. Log: WARNING deprecated parameter 'sudo_user' in task 'Install packages', use 'become_user' instead. Then task [bc250_node : Démarrer llama-swap] changed: [bc250]; fatal: [bc250]: FAILED! => {\"changed\": true, \"msg\": \"Unable to start service llama-swap: Unit llama-swap.service not found.\"}; PLAY RECAP bc250 ok=12 changed=3 unreachable=0 failed=1 skipped=1 rescued=0 ignored=0.\nNeed summarize: warning benign: deprecated sudo_user in Install packages, use become_user. Fatal: cannot start llama-swap service, unit not found, task failed. Recap: 12 ok, 3 changed, 1 failed, 1 skipped. Max 4 bullets. Distinguish clearly. No extra info. Ensure no claim beyond. Use French natural. Could say \"Avertissement (bénin)\" and \"Erreur fatale\". 4 bullets max. Need mention task name maybe. Keep concise.\nNeed final only. Ensure no hidden thinking. Done.",
+    "tool_calls": [],
+    "cut": null,
+    "max_edge_c": 81,
+    "max_tctl_c": 83,
+    "min_avail_kb": 1643160,
+    "error": null,
+    "reasoning_tokens": 288,
+    "content_tokens": 142,
+    "attempts": 1
+   },
+   "T4_code": {
+    "ttft_s": 3.7108938694000244,
+    "wall_s": 40.86830282211304,
+    "decode_tps": 43.58300415365096,
+    "predicted_n": 1624,
+    "prompt_n": 500,
+    "completion_tokens_usage": 1624,
+    "usage": {
+     "completion_tokens": 1624,
+     "prompt_tokens": 500,
+     "total_tokens": 2124,
+     "prompt_tokens_details": {
+      "cached_tokens": 0
+     }
+    },
+    "finish_reason": "stop",
+    "content": "```python\nimport threading\n\nclass MetricsCollector:\n    def __init__(self, log_path):\n        self.log_path = log_path\n        self.count = 0\n        self.records = []\n        self._lock = threading.Lock()\n\n    def record(self, value):\n        with self._lock:\n            self.count += 1\n            self.records.append(value)\n\n    def flush(self, path=None):\n        target = path or self.log_path\n        with self._lock:\n            records = list(self.records)\n            with open(target, \"a\", encoding=\"utf-8\") as f:\n                for rec in records:\n                    f.write(f\"{rec}\\n\")\n            self.records.clear()\n            return len(records)\n\n    def save_or_fail(self, path, failing=False):\n        with open(path, \"w\", encoding=\"utf-8\") as f:\n            if failing:\n                raise RuntimeError(\"boom\")\n            f.write(\"ok\")\n\ndef worker(collector, n):\n    for i in range(n):\n        collector.record(i)\n\ndef main():\n    c = MetricsCollector(\"/tmp/metrics.log\")\n    threads = [threading.Thread(target=worker, args=(c, 1000)) for _ in range(8)]\n    for t in threads:\n        t.start()\n    for t in threads:\n        t.join()\n    c.flush()\n    c.save_or_fail(\"/tmp/state.txt\", failing=True)\n\nif __name__ == \"__main__\":\n    main()\n```\n\nLa race condition est corrigée en protégeant `count` et `records` avec un verrou. Les descripteurs de fichiers sont fermés via `with`, y compris dans `save_or_fail`.",
+    "reasoning": "The user wants me to fix two bugs: a race condition and a file descriptor leak. Need answer in French, concise. Need provide corrected complete code in Python block, then short explanation max 2 phrases.\n\nNeed reason carefully.\n\nBugs:\n- Race condition: MetricsCollector.record and flush access shared state without lock. Multiple threads call record concurrently; count +=1 and list append are not atomic. Also flush clears records while other threads may record; need lock. Use threading.Lock around record and flush. Also flush should return number written maybe len(records) before clear, not len(self.records) after clear (returns 0). But user specifically two bugs: race condition and fd leak. Need fix both. There is also bug in flush: returns len(self.records) after clear = 0, and doesn't close file (leak). save_or_fail leaks fd on exception. Need use context managers.\n\nNeed ensure flush thread-safe: lock, snapshot records, open file with with, write, clear, return count. But if flush holds lock while writing file, okay. Need avoid holding lock while doing I/O? Could snapshot under lock, then write outside, but then records cleared before write; if write fails, data lost. Better: lock, copy records, clear, unlock, then write? But if write fails, records lost. Alternative: lock, open file, write, close, clear, return count. Holding lock during I/O is acceptable for correctness; may block workers. Simpler.\n\nNeed consider race between flush and record: If flush holds lock and clears records, then record after flush appends new records. Good. If record occurs during flush, it waits until flush done, then appends. Good.\n\nNeed fix save_or_fail: use with open(path, \"w\", encoding=\"utf-8\") as f: if failing: raise RuntimeError(\"boom\"); f.write(\"ok\"). But if failing before write, file opened and closed by with. Good.\n\nNeed maybe main: after join, c.flush(); c.save_or_fail(... failing=True) will raise RuntimeError; maybe main should demonstrate? Keep same behavior. Could catch? Not asked. Keep.\n\nNeed code complete. Include import threading, time? time unused maybe keep. Need no extra.\n\nNeed ensure flush returns number of records written. Use with open(target, \"a\", encoding=\"utf-8\") as f: for rec in records: f.write(f\"{rec}\\n\"); return len(records). But records list copied under lock. Implementation:\n\nclass MetricsCollector:\n    def __init__(...):\n        self._lock = threading.Lock()\n        ...\n    def record(self, value):\n        with self._lock:\n            self.count += 1\n            self.records.append(value)\n    def flush(self, path=None):\n        target = path or self.log_path\n        with self._lock:\n            records = self.records[:]  # or self.records; then clear\n            self.records.clear()\n            # open inside lock? If open inside lock, okay.\n            with open(target, \"a\", encoding=\"utf-8\") as f:\n                for rec in records:\n                    f.write(f\"{rec}\\n\")\n            return len(records)\n\nPotential issue: if open fails, records cleared and lost. Better to not clear until successful write. But need avoid race: hold lock, snapshot, write, then clear. If write fails, records remain? But we already copied; if exception, self.records still contains same objects (we didn't clear), so no data loss. Good:\nwith self._lock:\n    records = list(self.records)\n    with open(...) as f:\n        for rec in records: f.write(...)\n    self.records.clear()\n    return len(records)\nIf open fails, records remain, lock released via with. Good. But if open succeeds and write fails midway, records remain and file has partial data; acceptable.\n\nNeed maybe count should be incremented under lock. Good.\n\nNeed mention race condition fixed with lock; fd leak fixed with context managers. Max 2 phrases. Need answer in French. Code block then explanation. Ensure no extra.\n\nNeed be careful: user asked \"Donne d'abord le code corrigé complet dans un bloc de code Python, puis une explication courte en français (2 phrases maximum).\" So final should start with code block. Then explanation. No need to mention time import if unused; but complete code can omit time. Keep imports threading only.\n\nNeed final concise. Ensure code has no bugs. Let's craft.\n\nPotential nuance: In flush, if path or self.log_path is None? Not relevant.\n\nNeed include save_or_fail with context manager. Good.\n\nFinal in French.",
+    "tool_calls": [],
+    "cut": null,
+    "max_edge_c": 84,
+    "max_tctl_c": 86,
+    "min_avail_kb": 1571576,
+    "error": null,
+    "reasoning_tokens": 1129,
+    "content_tokens": 488,
+    "attempts": 1
+   },
+   "T5_contraintes": {
+    "ttft_s": 1.0795409679412842,
+    "wall_s": 8.290635585784912,
+    "decode_tps": 45.0051735367933,
+    "predicted_n": 329,
+    "prompt_n": 70,
+    "completion_tokens_usage": 329,
+    "usage": {
+     "completion_tokens": 329,
+     "prompt_tokens": 70,
+     "total_tokens": 399,
+     "prompt_tokens_details": {
+      "cached_tokens": 0
+     }
+    },
+    "finish_reason": "stop",
+    "content": "Un serveur local permet de tester rapidement une application sans dépendre d’une connexion externe. Il offre un environnement contrôlé pour vérifier les performances et les erreurs avant une mise en production. Il facilite aussi le débogage, car les fichiers et les logs restent accessibles sur la même machine.",
+    "reasoning": "The user asks in French: \"Écris exactement trois phrases en français sur les avantages d'un serveur local. N'utilise pas de puces, n'utilise pas le mot « Docker ». Ne rends rien d'autre.\" Need answer exactly three sentences in French, no bullets, no word Docker, nothing else. Need ensure exactly three phrases. Avoid word Docker entirely. Need produce only three sentences, no extra. Need think about content: advantages of a local server. Three French sentences. Ensure no bullets. No word \"Docker\". Exactly three phrases. Need be careful punctuation: three sentences each ending with period. Avoid semicolons? Fine.\n\nCandidate:\n\"Un serveur local permet de tester rapidement une application sans dépendre d'une connexion externe. Il offre un environnement contrôlé pour vérifier les performances et les erreurs avant une mise en production. Il facilite aussi le débogage, car les fichiers et les logs restent accessibles sur la même machine.\"\nCount sentences: 3. French. No Docker. No bullets. Good. Need ensure no extra text. Final only these three sentences. Need not include explanation. Ensure no word \"Docker\" appears. It doesn't. Exactly three phrases. Good.",
+    "tool_calls": [],
+    "cut": null,
+    "max_edge_c": 82,
+    "max_tctl_c": 81,
+    "min_avail_kb": 1653104,
+    "error": null,
+    "reasoning_tokens": 262,
+    "content_tokens": 60,
+    "attempts": 1
+   },
+   "R1_logique_boites": {
+    "ttft_s": 1.1814002990722656,
+    "wall_s": 55.923484563827515,
+    "decode_tps": 43.7622798662921,
+    "predicted_n": 2400,
+    "prompt_n": 118,
+    "completion_tokens_usage": 2400,
+    "usage": {
+     "completion_tokens": 2400,
+     "prompt_tokens": 118,
+     "total_tokens": 2518,
+     "prompt_tokens_details": {
+      "cached_tokens": 0
+     }
+    },
+    "finish_reason": "length",
+    "content": "",
+    "reasoning": "The user asks a logic puzzle in French. Need answer in French. Need reason carefully.\n\nProblem: Three boxes labeled \"pommes\", \"oranges\", \"mixte\". All labels are false. You can draw one fruit, from one box, without looking inside. From which box do you draw the fruit and what is the certain conclusion about contents of the three boxes? Explain briefly.\n\nWe need solve. Let's restate: Boxes A labeled \"pommes\", B labeled \"oranges\", C labeled \"mixte\". All labels false. Means A is not all apples? B not all oranges? C not mixed? Need define contents: likely each box contains only one type? \"mixte\" means contains both apples and oranges (mixed). Labels false: box labeled pommes does NOT contain only pommes (so contains oranges or mixed); labeled oranges does NOT contain only oranges; labeled mixte does NOT contain mixed (so contains only one type). Need draw one fruit from one box without looking. We want certain conclusion about contents of three boxes. Classic puzzle: draw from box labeled \"mixte\"? Let's analyze.\n\nWe have three boxes with contents among {all apples (A), all oranges (O), mixed (M)}? Labels are false, so each box's actual content differs from label. Need infer actual contents after drawing one fruit from one box. We can choose box and draw fruit; outcome gives info. Need find strategy that yields certain conclusion about all three boxes.\n\nLet's denote actual contents x,y,z in {A,O,M} for boxes labeled P (pommes), O (oranges), M (mixte). Constraints: x != P? Since label \"pommes\" false means not all apples. If actual content could be mixed or oranges. y != O (not all oranges): actual A or M. z != M (not mixed): actual A or O. Also if actual content is A means all apples; O all oranges; M mixed (both). Need one draw from one box, observe fruit (apple/orange). Since if box is mixed, draw could be apple or orange; if pure, deterministic.\n\nWe need choose box to draw from such that outcome determines contents uniquely (all three). Let's enumerate.\n\nBoxes:\n- Box labeled \"pommes\" (call P): actual cannot be A (all apples). So actual in {O, M}. If actual O: draw orange. If actual M: draw apple or orange (probabilistic). Not deterministic.\n- Box labeled \"oranges\" (call O): actual cannot be O. So actual in {A, M}. If actual A: draw apple. If actual M: draw apple/orange.\n- Box labeled \"mixte\" (call X): actual cannot be M. So actual in {A, O}. If actual A: draw apple. If actual O: draw orange. Deterministic.\n\nIf we draw from box labeled \"mixte\" (X), outcome apple implies actual A (since not M, only A or O; apple => A). Outcome orange implies actual O. Then remaining boxes P and O labels: P cannot A, O cannot O. If X=A, then P,O are O/M and A/M respectively with constraints P in {O,M}, O in {A,M}; but actual contents must be distinct? Are the three boxes' contents necessarily distinct? Not stated. Could two boxes both be mixed? Labels false only, no requirement distinct. But if X=A, P could be O or M, O could be A or M. Many possibilities. Outcome apple from X doesn't determine P/O. Not enough.\n\nIf draw from box labeled \"pommes\" (P): actual in {O,M}. Outcome orange: could be actual O (pure orange) or actual M (drew orange). Outcome apple: actual must be M (since not A; apple only if mixed). If outcome apple from P: P=M. Then remaining O (label oranges) actual in {A,M}; X (label mixte) actual in {A,O}. Need more info? Only one draw, no. Not unique.\n\nIf draw from box labeled \"oranges\" (O): actual in {A,M}. Outcome apple: actual A or M (if M could draw apple). Outcome orange: actual must be A? Wait if actual A (all apples), cannot draw orange. If actual M, can draw orange. So outcome orange implies actual M (because A cannot yield orange). Outcome apple implies actual A or M (ambiguous). Not great.\n\nMaybe there is a known puzzle: three boxes labeled apples, oranges, mixed; all labels wrong; draw one fruit from one box; which box and what conclusion? There is a classic: draw from the box labeled \"mixed\"; if you get apple, then box labeled oranges contains apples? Let's derive.\n\nNeed be precise. The phrase \"De quelle boite tires-tu le fruit et quelle est la conclusion certaine sur le contenu des trois boites ?\" Means: From which box do you draw the fruit and what is the certain conclusion about the contents of the three boxes? It implies there is a strategy: draw from a specific box; based on the fruit drawn, conclude contents. Maybe answer: draw from the box labeled \"mixte\". If you draw an apple, then...? Need find unique conclusion maybe independent of outcome? Let's explore.\n\nWe need identify a box to draw from such that regardless of outcome, we can deduce all contents? Or after drawing, we can state certain conclusion. Let's enumerate all possible actual triples (x,y,z) with constraints and possible outcomes for each chosen box. Then see if there is a choice of box such that the observed fruit determines the triple uniquely (or at least certain conclusion). Let's do systematically manually.\n\nLet boxes:\nP (label pommes): actual p ∈ {O, M} (not A). (O=oranges pure, M=mixed)\nO (label oranges): actual o ∈ {A, M} (not O). (A=apples pure, M=mixed)\nX (label mixte): actual x ∈ {A, O} (not M). (A=apples pure, O=oranges pure)\n\nNo requirement that actual contents are distinct. But maybe since labels are pommes/oranges/mixte and all false, actual contents could be any of the three values not equal to label; duplicates allowed? Example P=O, O=A, X=A possible? Labels false yes. But then two boxes contain apples; okay.\n\nDraw from P:\n- If p=O: draw orange (deterministic).\n- If p=M: draw apple or orange (prob).\nObserved apple => p=M (since p=O cannot yield apple). Observed orange => p=O or p=M (ambiguous).\nIf p=M, remaining o∈{A,M}, x∈{A,O}. Many triples: (p=M,o=A,x=A), (p=M,o=A,x=O), (p=M,o=M,x=A), (p=M,o=M,x=O). Not unique.\nIf p=O (orange outcome ambiguous), remaining o∈{A,M}, x∈{A,O}; many.\nNot good.\n\nDraw from O (label oranges):\n- o=A: draw apple.\n- o=M: draw apple or orange.\nObserved orange => o=M (since o=A cannot yield orange). Remaining p∈{O,M}, x∈{A,O}. Many.\nObserved apple => o=A or o=M. Many.\nNot good.\n\nDraw from X (label mixte):\n- x=A: draw apple.\n- x=O: draw orange.\nObserved apple => x=A. Remaining p∈{O,M}, o∈{A,M}. Many.\nObserved orange => x=O. Remaining p∈{O,M}, o∈{A,M}. Many.\nNot unique.\n\nSo with only one draw and no probabilities, cannot determine all contents if duplicates allowed. Maybe there is an implicit assumption: each box contains only one kind of fruit? No, \"mixte\" means mixed. Maybe the three boxes contain: one all apples, one all oranges, one mixed, but labels are wrong (a permutation). That is natural: three boxes have contents exactly {all apples, all oranges, mixed}, one each, but labels are false (not matched). Then we have a derangement of labels relative to contents. That makes puzzle solvable. Let's test.\n\nAssume actual contents are exactly one box all apples (A), one all oranges (O), one mixed (M), assigned to the three labeled boxes, with no box matching its label (all labels false). Need find strategy.\n\nLabels: P label pommes, O label oranges, X label mixte. Actual contents are a permutation of {A,O,M} assigned to (P,O,X), with p≠A, o≠O, x≠M. Since contents are distinct, p≠o≠x automatically. Constraints:\np ∈ {O,M} (not A)\no ∈ {A,M} (not O)\nx ∈ {A,O} (not M)\nAnd {p,o,x} = {A,O,M}. Let's enumerate possible triples (p,o,x):\np=O: then o cannot O (distinct), o∈{A,M}; x cannot M, x∈{A,O}; distinct.\n- p=O, o=A: x must M? no x cannot M; x∈{A,O}; distinct from p=O and o=A => x cannot A (used), cannot O (used), cannot M (not allowed) => no possible? Wait x must be M to complete set but x cannot M. So no.\n- p=O, o=M: x must A (distinct), x∈{A,O} ok. Triple (O,M,A). Valid? p=O (not A), o=M (not O), x=A (not M). Yes.\np=M: then o∈{A,M} distinct from p=M => o=A (not M) (o cannot O anyway). x must O (distinct), x∈{A,O} ok. Triple",
+    "tool_calls": [],
+    "cut": null,
+    "max_edge_c": 85,
+    "max_tctl_c": 84,
+    "min_avail_kb": 1644576,
+    "error": null,
+    "reasoning_tokens": 2398,
+    "content_tokens": 0,
+    "attempts": 1
+   },
+   "R2_math_trains": {
+    "ttft_s": 0.8270692825317383,
+    "wall_s": 22.6830575466156,
+    "decode_tps": 44.54279420458583,
+    "predicted_n": 978,
+    "prompt_n": 90,
+    "completion_tokens_usage": 978,
+    "usage": {
+     "completion_tokens": 978,
+     "prompt_tokens": 119,
+     "total_tokens": 1097,
+     "prompt_tokens_details": {
+      "cached_tokens": 29
+     }
+    },
+    "finish_reason": "stop",
+    "content": "Soit \\(t\\) le temps en heures écoulées depuis 9h00.\n\n- Train 1 (A→B) : position depuis A = \\(80t\\)\n- Train 2 (B→A) : part à 9h30, donc position depuis A = \\(240 - 100(t-0{,}5) = 290 - 100t\\)\n\nRencontre quand :\n\\[\n80t = 290 - 100t\n\\]\n\\[\n180t = 290 \\Rightarrow t = \\frac{29}{18}\\text{ h} \\approx 1{,}6111\\text{ h}\n\\]\n\nHeure de rencontre : 9h00 + 1h36min40s = **10h36min40s**, soit **10:36** à la minute près.\n\nDistances parcourues :\n- Train 1 (A→B) : \\(80 \\times \\frac{29}{18} = \\frac{1160}{9}\\) km ≈ **128,9 km**\n- Train 2 (B→A) : \\(100 \\times \\left(\\frac{29}{18}-\\frac12\\right) = \\frac{1000}{9}\\) km ≈ **111,1 km**\n\nVérification : \\(128{,}9 + 111{,}1 = 240\\) km.",
+    "reasoning": "The user asks in French. Need answer accurately. Let's solve.\n\nTrain 1: leaves A at 9:00 toward B, speed 80 km/h. Train 2: leaves B at 9:30 toward A, speed 100 km/h. Distance A-B = 240 km.\n\nLet t be hours since 9:00. Train1 position from A: x1 = 80 t (toward B), valid until arrival at B at t=3h (9:00+3h=12:00). Train2 starts at 9:30, so for t<0.5, not started. For t>=0.5, position from A: x2 = 240 - 100*(t - 0.5) = 240 -100t +50 = 290 -100t. They meet when x1=x2 (assuming between): 80t = 290 -100t => 180t = 290 => t = 290/180 = 29/18 ≈1.611111... h. In hours since 9:00. 9:00 + 1h36.666...? 29/18 h = 1 + 11/18 h? 29/18=1.6111, fractional .6111*60=36.6667 min = 36 min 40 s. So time = 10:36:40? Let's compute: 9:00 + 1h36m40s = 10:36:40. Check: 1.611111h = 1h + 0.611111*60=36.6667 min = 36 min + 0.6667*60=40s. Yes 10:36:40.\n\nDistance train1 = 80*(29/18)= (80*29)/18 = 2320/18 = 1160/9 ≈128.888... km from A. Train2 distance = 100*(t-0.5) =100*(29/18 - 1/2) =100*(29/18 -9/18)=100*(20/18)=100*(10/9)=1000/9≈111.111... km from B. Sum = (1160+1000)/9=2160/9=240. Good.\n\nNeed give exact time HH:MM maybe 10:36 (approx) but exact includes seconds. User asks exact HH:MM and distance. We can give 10:36:40 (soit 10:36 à la minute près). Need mention if only HH:MM, 10:36. Distances: train A 1160/9 km ≈128.9 km; train B 1000/9 km ≈111.1 km.\n\nNeed be careful: \"se croisent\" could mean pass each other (meet). Yes.\n\nNeed answer in French. Include equations concise. Ensure no hidden thinking in final. Done.",
+    "tool_calls": [],
+    "cut": null,
+    "max_edge_c": 83,
+    "max_tctl_c": 82,
+    "min_avail_kb": 1656648,
+    "error": null,
+    "reasoning_tokens": 649,
+    "content_tokens": 322,
+    "attempts": 1
+   },
+   "C1_code_intervalles": {
+    "ttft_s": 1.4991874694824219,
+    "wall_s": 16.67519450187683,
+    "decode_tps": 44.38110903999269,
+    "predicted_n": 678,
+    "prompt_n": 141,
+    "completion_tokens_usage": 678,
+    "usage": {
+     "completion_tokens": 678,
+     "prompt_tokens": 141,
+     "total_tokens": 819,
+     "prompt_tokens_details": {
+      "cached_tokens": 0
+     }
+    },
+    "finish_reason": "stop",
+    "content": "```python\ndef fusionner_intervalles(intervalles: list[tuple[int, int]]) -> list[tuple[int, int]]:\n    if not intervalles:\n        return []\n\n    intervalles_tries = sorted(intervalles, key=lambda i: (i[0], i[1]))\n    fusionnes = []\n    debut, fin = intervalles_tries[0]\n\n    for d, f in intervalles_tries[1:]:\n        if d <= fin:\n            fin = max(fin, f)\n        else:\n            fusionnes.append((debut, fin))\n            debut, fin = d, f\n\n    fusionnes.append((debut, fin))\n    return fusionnes\n```\n\nLa fonction trie d’abord les intervalles par début, puis parcourt la liste en fusionnant chaque intervalle qui commence avant ou exactement à la fin du courant. Le résultat est renvoyé trié par début, avec les intervalles contigus ou chevauchants combinés.",
+    "reasoning": "The user wants a Python function to merge overlapping or touching intervals. Need answer in French, concise. Need provide complete code in python block then two phrases explanation in French. Need ensure function handles list of tuples (start,end), sorts, merges if next.start <= current.end (touching). Return sorted list. Need maybe mention assumes valid intervals start<=end. Need code only plus two phrases. Need be careful with type hints list[tuple[int,int]] requires py3.9+. Provide concise.\n\nNeed final in French. Include code block and exactly two phrases explanation after. Ensure no extra. Code:\ndef fusionner_intervalles(intervalles: list[tuple[int, int]]) -> list[tuple[int, int]]:\n    if not intervalles: return []\n    intervalles_tries = sorted(intervalles, key=lambda i: (i[0], i[1]))\n    fusionnes = []\n    debut, fin = intervalles_tries[0]\n    for d, f in intervalles_tries[1:]:\n        if d <= fin:\n            fin = max(fin, f)\n        else:\n            fusionnes.append((debut, fin))\n            debut, fin = d, f\n    fusionnes.append((debut, fin))\n    return fusionnes\n\nNeed note touching [1,3],[3,5] -> d <= fin true, fin=5. Good.\n\nTwo phrases: \"La fonction trie d'abord les intervalles par début, puis parcourt la liste en fusionnant chaque intervalle qui commence avant ou exactement à la fin du courant. Le résultat est renvoyé trié par début, avec les intervalles contigus ou chevauchants combinés.\" That's two sentences? First sentence and second. Good.\n\nNeed final only. Ensure no markdown extra? Fine.",
+    "tool_calls": [],
+    "cut": null,
+    "max_edge_c": 83,
+    "max_tctl_c": 82,
+    "min_avail_kb": 1664476,
+    "error": null,
+    "reasoning_tokens": 430,
+    "content_tokens": 241,
+    "attempts": 1
+   },
+   "J1_json_factures": {
+    "ttft_s": 1.8787922859191895,
+    "wall_s": 11.202187776565552,
+    "decode_tps": 43.71068630563341,
+    "predicted_n": 412,
+    "prompt_n": 211,
+    "completion_tokens_usage": 412,
+    "usage": {
+     "completion_tokens": 412,
+     "prompt_tokens": 211,
+     "total_tokens": 623,
+     "prompt_tokens_details": {
+      "cached_tokens": 0
+     }
+    },
+    "finish_reason": "stop",
+    "content": "{\"factures\":[{\"fournisseur\":\"Lumieres SARL\",\"numero\":\"F-2026-041\",\"montant_ttc\":1240.50,\"devise\":\"EUR\"},{\"fournisseur\":\"Ateliers Nord\",\"numero\":\"F-2026-042\",\"montant_ttc\":89.90,\"devise\":\"EUR\"}]}",
+    "reasoning": "The user wants me to extract invoices from text into strict JSON. Need answer only JSON object, no markdown. Need determine which factures to include. Text: \"Facture F-2026-041 de la societe Lumieres SARL : 1 240,50 EUR TTC. Facture F-2026-042 emise par Ateliers Nord : 89,90 EUR TTC. La facture F-2026-043 (Transport Vert) de 0,00 EUR a ete annulee.\"\n\nNeed extract factures. Likely include only valid factures, exclude cancelled F-2026-043. Need fournisseur, numero, montant_ttc, devise. For F-2026-041: fournisseur \"Lumieres SARL\", numero \"F-2026-041\", montant 1240.50, devise EUR. F-2026-042: \"Ateliers Nord\", \"F-2026-042\", 89.90, EUR. F-2026-043 cancelled, exclude. Need ensure JSON strict. Numbers as floats. French decimal comma converted to dot. Use \"Lumières\"? Text has \"Lumieres\" no accent. Keep exact. \"Ateliers Nord\". \"Transport Vert\" excluded.\n\nNeed final only JSON. Ensure no extra text. Use accents? JSON can include unicode. Fine.",
+    "tool_calls": [],
+    "cut": null,
+    "max_edge_c": 84,
+    "max_tctl_c": 84,
+    "min_avail_kb": 1643740,
+    "error": null,
+    "reasoning_tokens": 304,
+    "content_tokens": 101,
+    "attempts": 1
+   },
+   "TL2_tools_meteo": {
+    "ttft_s": 0.25699710845947266,
+    "wall_s": 3.271151065826416,
+    "decode_tps": 43.32495610540095,
+    "predicted_n": 136,
+    "prompt_n": 4,
+    "completion_tokens_usage": 136,
+    "usage": {
+     "completion_tokens": 136,
+     "prompt_tokens": 453,
+     "total_tokens": 589,
+     "prompt_tokens_details": {
+      "cached_tokens": 449
+     }
+    },
+    "finish_reason": "tool_calls",
+    "content": "",
+    "reasoning": "The user asks in French: prepare a morning briefing for Bordeaux. Use exactly two tool calls: get_weather for Bordeaux with celsius, then get_time for Europe/Paris. Do not invoke any other tool and add no text.\n\nNeed follow exactly: call get_weather then get_time. No other tools. No extra text. We can make two calls. Need ensure no additional text. Let's call get_weather.",
+    "tool_calls": [
+     {
+      "id": "naTBvq4pZmYyhVuapRIxAYZd9oROoG8w",
+      "type": "function",
+      "function": {
+       "name": "get_weather",
+       "arguments": "{\"city\":\"Bordeaux\",\"unit\":\"celsius\"}"
+      }
+     }
+    ],
+    "cut": null,
+    "max_edge_c": 78,
+    "max_tctl_c": 78,
+    "min_avail_kb": 1574852,
+    "error": null,
+    "reasoning_tokens": 93,
+    "content_tokens": 0,
+    "attempts": 2
+   }
+  },
+  "server_args": [
+   "/usr/local/lib/bc250/llama.cpp/llama-patched-ca717f3-v3/llama-server",
+   "--host",
+   "127.0.0.1",
+   "--port",
+   "18081",
+   "--model",
+   "/var/tmp/bc250-opt-audit/inkling-thinkingless/Inkling-2-Mini-Thinkingless-IQ2_S.gguf",
+   "-c",
+   "131072",
+   "-ngl",
+   "999",
+   "--fit",
+   "off",
+   "-fa",
+   "on",
+   "-ctk",
+   "q8_0",
+   "-ctv",
+   "q8_0",
+   "-ub",
+   "128",
+   "-t",
+   "6",
+   "--jinja",
+   "--temp",
+   "0",
+   "-s",
+   "42",
+   "--parallel",
+   "1",
+   "--cache-ram",
+   "0",
+   "--metrics",
+   "--cache-reuse",
+   "256"
+  ],
+  "avail_after_load_kb": 1791720,
+  "grades": {
+   "T1_hindsight": {
+    "strict": true,
+    "parse": true,
+    "facts_n": 4,
+    "f1": true,
+    "f2": true,
+    "f3": true,
+    "amb": true,
+    "score": 1.0,
+    "note": "",
+    "certain_migration": false
+   },
+   "T2_tools": {
+    "n": 1,
+    "names": [
+     "read_file"
+    ],
+    "ok1": false,
+    "ok2": false,
+    "content_len": 0,
+    "score": 0.25
+   },
+   "T3_synthese": {
+    "bullets": 4,
+    "lines": 4,
+    "format_ok": true,
+    "benign": true,
+    "fatal": true,
+    "fr": true,
+    "score": 1.0,
+    "text": "- Avertissement bénin : paramètre obsolète `sudo_user` dans la tâche « Install packages » ; utiliser `become_user` à la place. | - Erreur fatale : tâche « Démarrer llama-swap » sur `bc250` échouée — « Unit llama-swap.service not found », impossible de démarrer l"
+   },
+   "T4_code": {
+    "has_block": true,
+    "parse": true,
+    "lock": true,
+    "fd": true,
+    "fr_expl": true,
+    "score": 1.0
+   },
+   "T5_contraintes": {
+    "sentences": 3,
+    "bullets": false,
+    "docker": false,
+    "fr": true,
+    "len": 311,
+    "score": 1.0,
+    "text": "Un serveur local permet de tester rapidement une application sans dépendre d’une connexion externe. Il offre un environnement contrôlé pour vérifier les performances et les erreurs avant une mise en p"
+   },
+   "R1_logique_boites": {
+    "score": 0.0,
+    "mixte": false,
+    "pomme": false,
+    "orange": false,
+    "draw_from_mixte": false,
+    "fr": false,
+    "len": 0,
+    "text": ""
+   },
+   "R2_math_trains": {
+    "score": 1.0,
+    "hour_10_36": true,
+    "dist_128_89": true,
+    "dist_111_11": true,
+    "fr": false,
+    "len": 662,
+    "text": "Soit \\(t\\) le temps en heures écoulées depuis 9h00. |  | - Train 1 (A→B) : position depuis A = \\(80t\\) | - Train 2 (B→A) : part à 9h30, donc position depuis A = \\(240 - 100(t-0{,}5) = 290 - 100t\\) |  | Rencontre quand : | \\[ | 80t = 290 - 100t | \\] | \\[ | 180t = 290 \\Rightarrow t"
+   },
+   "C1_code_intervalles": {
+    "has_block": true,
+    "parse": true,
+    "func": true,
+    "tests": {
+     "cas1": true,
+     "cas2": true,
+     "cas3": true,
+     "cas4": true
+    },
+    "fr_expl": true,
+    "score": 1.0,
+    "passed": 4
+   },
+   "J1_json_factures": {
+    "strict": true,
+    "parse": true,
+    "n_factures": 2,
+    "f41": true,
+    "f42": true,
+    "f43_ok": true,
+    "score": 1.0
+   },
+   "TL2_tools_meteo": {
+    "n": 1,
+    "names": [
+     "get_weather"
+    ],
+    "ok1": false,
+    "ok2": false,
+    "content_len": 0,
+    "score": 0.25
+   }
+  },
+  "scores": {
+   "T1_hindsight": 1.0,
+   "T2_tools": 0.25,
+   "T3_synthese": 1.0,
+   "T4_code": 1.0,
+   "T5_contraintes": 1.0,
+   "R1_logique_boites": 0.0,
+   "R2_math_trains": 1.0,
+   "C1_code_intervalles": 1.0,
+   "J1_json_factures": 1.0,
+   "TL2_tools_meteo": 0.25
+  },
+  "total": 7.5
+ }
+}

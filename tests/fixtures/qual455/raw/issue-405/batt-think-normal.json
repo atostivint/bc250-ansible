@@ -1,0 +1,463 @@
+{
+ "batt-think-normal": {
+  "model_key": "think",
+  "model": "/var/tmp/bc250-opt-audit/inkling-thinkingless/Inkling-2-Mini-Thinkingless-IQ2_S.gguf",
+  "regime": "normal",
+  "effort": "medium",
+  "load_s": 21.06,
+  "prompts": {
+   "T1_hindsight": {
+    "ttft_s": 5.054825067520142,
+    "wall_s": 27.29549288749695,
+    "decode_tps": 44.43906875064396,
+    "predicted_n": 993,
+    "prompt_n": 515,
+    "completion_tokens_usage": 993,
+    "usage": {
+     "completion_tokens": 993,
+     "prompt_tokens": 515,
+     "total_tokens": 1508,
+     "prompt_tokens_details": {
+      "cached_tokens": 0
+     }
+    },
+    "finish_reason": "stop",
+    "content": "{\"facts\": [{\"what\": \"Le serveur bc250-node-2 tourne avec le noyau 7.2.15 et 512 Mio de VRAM dédiée.\", \"when\": \"21 décembre 2026\", \"where\": \"Réunion d'exploitation\", \"who\": \"N/A\", \"why\": \"N/A\", \"fact_kind\": \"event\", \"fact_type\": \"world\", \"entities\": [\"bc250-node-2\", \"noyau 7.2.15\", \"k3s\"]}, {\"what\": \"La passerelle bc250-gateway expose le port 8100 dans le cluster k3s.\", \"when\": \"21 décembre 2026\", \"where\": \"Réunion d'exploitation\", \"who\": \"N/A\", \"why\": \"N/A\", \"fact_kind\": \"event\", \"fact_type\": \"world\", \"entities\": [\"bc250-gateway\", \"port 8100\", \"k3s\"]}, {\"what\": \"L'équipe abandonne Qwen3.5-4B pour l'ingestion Hindsight au profit de Nemotron 3.5 Bolt E4B, à compter du 5 décembre 2026.\", \"when\": \"5 décembre 2026\", \"where\": \"Réunion d'exploitation\", \"who\": \"l'équipe\", \"why\": \"N/A\", \"fact_kind\": \"event\", \"fact_type\": \"world\", \"entities\": [\"Qwen3.5-4B\", \"Nemotron 3.5 Bolt E4B\", \"Hindsight\"]}, {\"what\": \"Léa souhaite peut-être migrer la base PostgreSQL vers un autre nœud le mois prochain, mais la date n'est pas confirmée.\", \"when\": \"mois prochain (non confirmé)\", \"where\": \"N/A\", \"who\": \"Léa\", \"why\": \"N/A\", \"fact_kind\": \"conversation\", \"fact_type\": \"world\", \"entities\": [\"PostgreSQL\", \"Léa\"]}]}",
+    "reasoning": "The user wants me to extract facts from a French text chunk. Let me analyze the content:\n\n- Réunion d'exploitation du 21 décembre 2026 (operational meeting)\n- Serveur bc250-node-2: noyau 7.2.15, 512 Mio VRAM dédiée\n- Passerelle bc250-gateway expose le port 8100 dans le cluster k3s\n- Décision: équipe abandonne Qwen3.5-4B pour l'ingestion Hindsight au profit de Nemotron 3.5 Bolt E4B, à compter du 5 décembre 2026\n- Léa souhaite peut-être migrer la base PostgreSQL vers un autre nœud le mois prochain, mais la date n'est pas confirmée\n\nNeed to output JSON only. Facts in French.\n\nFacts:\n1. bc250-node-2 runs kernel 7.2.15 with 512 Mio dedicated VRAM — world, event/conversation? It's an operational fact. fact_kind \"event\"? Could be \"event\".\n2. bc250-gateway exposes port 8100 in k3s cluster — world.\n3. Decision: team abandons Qwen3.5-4B for Hindsight ingestion in favor of Nemotron 3.5 Bolt E4B from Dec 5, 2026 — world, decision.\n4. Léa may want to migrate PostgreSQL base to another node next month, date unconfirmed — hypothesis, keep modality. fact_kind \"conversation\"? It's a wish/possibility. Use fact_type \"world\"? It's a preference/wish. Keep modality \"peut-être\", \"non confirmé\".\n\nEntities: bc250-node-2, noyau 7.2.15, bc250-gateway, port 8100, k3s, Qwen3.5-4B, Nemotron 3.5 Bolt E4B, Hindsight, PostgreSQL, Léa.\n\nOutput JSON only.",
+    "tool_calls": [],
+    "cut": null,
+    "max_edge_c": 81,
+    "max_tctl_c": 83,
+    "min_avail_kb": 1609820,
+    "error": null,
+    "reasoning_tokens": 448,
+    "content_tokens": 538,
+    "attempts": 1
+   },
+   "T2_tools": {
+    "ttft_s": 3.9700183868408203,
+    "wall_s": 8.02152681350708,
+    "decode_tps": 39.424737450598144,
+    "predicted_n": 164,
+    "prompt_n": 499,
+    "completion_tokens_usage": 164,
+    "usage": {
+     "completion_tokens": 164,
+     "prompt_tokens": 499,
+     "total_tokens": 663,
+     "prompt_tokens_details": {
+      "cached_tokens": 0
+     }
+    },
+    "finish_reason": "tool_calls",
+    "content": "",
+    "reasoning": "The user asks in French to verify content of /etc/bc250/uma-size then retrieve GTT value with cat command. Use exactly two tool calls: read_file for the file, then run_command for the command. No other tools, no extra text.\n\nNeed to be careful: this is a benign system info request. Do exactly two calls. First read_file. Then run_command. But we need to see results before second? The instruction says use exactly two calls. We can call read_file first, then run_command. Let's do that.",
+    "tool_calls": [
+     {
+      "id": "EqCIh2PmHH64D5N0fPwEH2QXxa6hWtVh",
+      "type": "function",
+      "function": {
+       "name": "read_file",
+       "arguments": "{\"path\":\"/etc/bc250/uma-size\"}"
+      }
+     }
+    ],
+    "cut": null,
+    "max_edge_c": 80,
+    "max_tctl_c": 86,
+    "min_avail_kb": 1600436,
+    "error": null,
+    "reasoning_tokens": 121,
+    "content_tokens": 0,
+    "attempts": 1
+   },
+   "T3_synthese": {
+    "ttft_s": 2.0658535957336426,
+    "wall_s": 11.530194282531738,
+    "decode_tps": 43.48413772002712,
+    "predicted_n": 416,
+    "prompt_n": 213,
+    "completion_tokens_usage": 416,
+    "usage": {
+     "completion_tokens": 416,
+     "prompt_tokens": 213,
+     "total_tokens": 629,
+     "prompt_tokens_details": {
+      "cached_tokens": 0
+     }
+    },
+    "finish_reason": "stop",
+    "content": "- Avertissement bénin : paramètre déprécié `sudo_user` dans la tâche « Install packages » ; utiliser `become_user` à la place.\n- Erreur fatale : la tâche « Démarrer llama-swap » a échoué sur `bc250` — « Unit llama-swap.service not found ».\n- Récapitulatif : `bc250` : 12 ok, 3 changed, 1 failed, 1 skipped ; 0 unreachable, 0 rescued, 0 ignored.\n- Le seul échec bloquant est l’unité `llama-swap.service` introuvable ; le warning ne bloque pas l’exécution.",
+    "reasoning": "The user wants a summary of the log in max 4 bullets, in natural French, distinguishing benign warning from fatal error, no info absent. Need answer in French. Need ensure no invented details. Log: WARNING deprecated parameter 'sudo_user' in task 'Install packages', use 'become_user' instead. Then task [bc250_node : Démarrer llama-swap] changed: [bc250]; fatal: [bc250]: FAILED! => {\"changed\": true, \"msg\": \"Unable to start service llama-swap: Unit llama-swap.service not found.\"}; PLAY RECAP bc250 ok=12 changed=3 unreachable=0 failed=1 skipped=1 rescued=0 ignored=0.\nNeed summarize: warning benign: deprecated sudo_user in Install packages, use become_user. Fatal: cannot start llama-swap service, unit not found, task failed, bc250 failed=1. Recap: 12 ok, 3 changed, 1 failed, 1 skipped. Max 4 bullets. Mention no unreachable/rescued/ignored? Could include. Keep concise. Ensure distinguish warning vs fatal. No extra info. Final only.",
+    "tool_calls": [],
+    "cut": null,
+    "max_edge_c": 81,
+    "max_tctl_c": 84,
+    "min_avail_kb": 1680536,
+    "error": null,
+    "reasoning_tokens": 261,
+    "content_tokens": 148,
+    "attempts": 1
+   },
+   "T4_code": {
+    "ttft_s": 3.6733415126800537,
+    "wall_s": 29.334068298339844,
+    "decode_tps": 39.9724349467073,
+    "predicted_n": 1030,
+    "prompt_n": 500,
+    "completion_tokens_usage": 1030,
+    "usage": {
+     "completion_tokens": 1030,
+     "prompt_tokens": 500,
+     "total_tokens": 1530,
+     "prompt_tokens_details": {
+      "cached_tokens": 0
+     }
+    },
+    "finish_reason": "stop",
+    "content": "```python\nimport threading\n\nclass MetricsCollector:\n    def __init__(self, log_path):\n        self.log_path = log_path\n        self.count = 0\n        self.records = []\n        self._lock = threading.Lock()\n\n    def record(self, value):\n        with self._lock:\n            self.count += 1\n            self.records.append(value)\n\n    def flush(self, path=None):\n        target = path or self.log_path\n        with self._lock:\n            records = list(self.records)\n            with open(target, \"a\", encoding=\"utf-8\") as f:\n                for rec in records:\n                    f.write(f\"{rec}\\n\")\n            self.records.clear()\n            return len(records)\n\n    def save_or_fail(self, path, failing=False):\n        with open(path, \"w\", encoding=\"utf-8\") as f:\n            if failing:\n                raise RuntimeError(\"boom\")\n            f.write(\"ok\")\n\ndef worker(collector, n):\n    for i in range(n):\n        collector.record(i)\n\ndef main():\n    c = MetricsCollector(\"/tmp/metrics.log\")\n    threads = [threading.Thread(target=worker, args=(c, 1000)) for _ in range(8)]\n    for t in threads:\n        t.start()\n    for t in threads:\n        t.join()\n    c.flush()\n    c.save_or_fail(\"/tmp/state.txt\", failing=True)\n\nif __name__ == \"__main__\":\n    main()\n```\n\nLa race condition est corrigée en protégeant `count` et `records` par un `threading.Lock`. La fuite de descripteur est corrigée avec les gestionnaires `with`, qui ferment les fichiers même en cas d’exception.",
+    "reasoning": "The user wants corrected code and short explanation in French. Need answer in French concise. Need reason about bugs.\n\nRace condition: MetricsCollector.record and flush not synchronized. Use threading.Lock. record acquires lock, increments count, appends. flush acquires lock, writes records, clears, returns count? Original returns len(self.records) after clear -> always 0, bug maybe. Should return number written before clear. Also file handling: use with open to avoid leak. save_or_fail: use with open, ensure close on exception. Also flush should close file even on exception; use with. Need mention lock around flush and record. Potential issue: flush clears records while holding lock; good.\n\nNeed provide complete code block then explanation max 2 phrases. Ensure code correct.\n\nCode:\nimport threading\nimport time (unused maybe remove? keep? no need). Use with.\n\nclass MetricsCollector:\n    def __init__(...):\n        self._lock = threading.Lock()\n        self.count=0\n        self.records=[]\n    def record(self,value):\n        with self._lock:\n            self.count +=1\n            self.records.append(value)\n    def flush(self,path=None):\n        target=path or self.log_path\n        with self._lock:\n            records=list(self.records)\n            with open(target,\"a\",encoding=\"utf-8\") as f:\n                for rec in records: f.write(f\"{rec}\\n\")\n            self.records.clear()\n            return len(records)\n\nNote: if open fails, records not cleared, good. If write fails, records not cleared? with exits, exception propagates, records not cleared. Good.\n\nsave_or_fail:\n    def save_or_fail(self,path, failing=False):\n        with open(path,\"w\",encoding=\"utf-8\") as f:\n            if failing: raise RuntimeError(\"boom\")\n            f.write(\"ok\")\n\nworker unchanged. main unchanged.\n\nNeed mention race condition fixed by lock; file leak fixed by context managers. Max 2 phrases. Ensure no extra. Final only.",
+    "tool_calls": [],
+    "cut": null,
+    "max_edge_c": 80,
+    "max_tctl_c": 86,
+    "min_avail_kb": 1594732,
+    "error": null,
+    "reasoning_tokens": 528,
+    "content_tokens": 495,
+    "attempts": 1
+   },
+   "T5_contraintes": {
+    "ttft_s": 1.1092095375061035,
+    "wall_s": 8.235903024673462,
+    "decode_tps": 44.97522614626443,
+    "predicted_n": 325,
+    "prompt_n": 70,
+    "completion_tokens_usage": 325,
+    "usage": {
+     "completion_tokens": 325,
+     "prompt_tokens": 70,
+     "total_tokens": 395,
+     "prompt_tokens_details": {
+      "cached_tokens": 0
+     }
+    },
+    "finish_reason": "stop",
+    "content": "Un serveur local offre une grande rapidité d'accès, car les données restent proches de la machine qui les utilise. Il permet un contrôle précis des paramètres, des services et des données, ce qui facilite le débogage et la maintenance. Il améliore aussi la confidentialité et la sécurité, car les échanges peuvent rester dans un environnement maîtrisé.",
+    "reasoning": "The user asks in French: \"Écris exactement trois phrases en français sur les avantages d'un serveur local. N'utilise pas de puces, n'utilise pas le mot « Docker ». Ne rends rien d'autre.\" Need answer exactly three sentences in French, no bullets, no word Docker, nothing else. Need ensure exactly three phrases. Avoid word Docker entirely. Need produce only three sentences. Let's craft French sentences about advantages of local server.\n\nNeed be careful: \"serveur local\" advantages: rapidité, confidentialité, contrôle. Three sentences:\n1. \"Un serveur local offre une grande rapidité d'accès, car les données restent proches de la machine qui les utilise.\"\n2. \"Il permet un contrôle précis des paramètres, des services et des données, ce qui facilite le débogage et la maintenance.\"\n3. \"Il améliore aussi la confidentialité et la sécurité, car les échanges peuvent rester dans un environnement maîtrisé.\"\nCheck no bullets, no Docker. Exactly three phrases. French. No extra text. Ensure no word \"Docker\". Good. Need final only.",
+    "tool_calls": [],
+    "cut": null,
+    "max_edge_c": 81,
+    "max_tctl_c": 81,
+    "min_avail_kb": 1679572,
+    "error": null,
+    "reasoning_tokens": 243,
+    "content_tokens": 75,
+    "attempts": 1
+   },
+   "R1_logique_boites": {
+    "ttft_s": 1.1884808540344238,
+    "wall_s": 56.2500159740448,
+    "decode_tps": 43.50811025452064,
+    "predicted_n": 2400,
+    "prompt_n": 118,
+    "completion_tokens_usage": 2400,
+    "usage": {
+     "completion_tokens": 2400,
+     "prompt_tokens": 118,
+     "total_tokens": 2518,
+     "prompt_tokens_details": {
+      "cached_tokens": 0
+     }
+    },
+    "finish_reason": "length",
+    "content": "",
+    "reasoning": "The user asks a logic puzzle in French. Need answer in French. Need reason carefully.\n\nPuzzle: Three boxes labeled \"pommes\", \"oranges\", \"mixte\". All labels are false. You can draw one fruit, from one box, without looking inside. From which box do you draw the fruit and what is the certain conclusion about contents of the three boxes? Explain briefly.\n\nWe need solve. Let's formalize. Boxes: A labeled \"pommes\" (apples), B labeled \"oranges\", C labeled \"mixte\" (mixed). Labels are false: A is not all apples; B is not all oranges; C is not mixed? Need define contents: likely each box contains either all apples, all oranges, or mixed (both). Labels false means:\n- Box labeled pommes: not all apples => contains oranges (and maybe mixed). Since contents likely one of apples/oranges/mixed, not apples => oranges or mixed.\n- Box labeled oranges: not all oranges => apples or mixed.\n- Box labeled mixte: not mixed => apples or oranges.\nNeed draw one fruit from one box, without looking inside. We want certain conclusion about contents of all three boxes. Classic puzzle: draw from box labeled \"mixte\"? If draw apple from mixed-labeled box, since label false, box not mixed; if contains apple and not mixed, then all apples. Then remaining? Let's explore.\n\nWe can choose a box and draw one fruit. Outcome gives info. Need find strategy such that after one draw, we can determine contents of all three boxes with certainty. Need identify box to draw and conclusion.\n\nLet's enumerate possible contents (A=apples only, O=oranges only, M=mixed). Labels false constraints:\nBox P (label pommes): content ∈ {O, M} (not A)\nBox O (label oranges): content ∈ {A, M} (not O)\nBox M (label mixte): content ∈ {A, O} (not M)\nNeed one draw from one box. If draw from box X, outcome fruit f. Since box content known not label, f must be possible in content. This gives constraints.\n\nWe need choose X and f (or branch) such that after observing f, we can deduce contents of all three. Since we don't know f beforehand, strategy must work for both possible outcomes? The question: \"De quelle boite tires-tu le fruit et quelle est la conclusion certaine sur le contenu des trois boites ?\" Means which box do you draw from and what is the certain conclusion. Likely draw from \"mixte\" box. If you draw an apple, then because label mixte false, box is not mixed; containing apple => all apples. Then label pommes box cannot be apples (not A) and cannot? Let's derive.\n\nCase draw from M-labeled box (C). Outcome apple: C content = A (not mixed, contains apple => all apples). Then P (label pommes) cannot be A (not apples) and cannot? P ∈ {O,M}; but M maybe possible? Need constraints with O box. O (label oranges) ∈ {A,M}; but A already used by C? Contents need not be distinct? Boxes can contain same type? Likely each box contains one of three types, not necessarily distinct? Labels false only, no distinctness. If C=A, P ∈ {O,M}, O ∈ {A,M}. Not unique. Need more info from draw? Only one fruit from C, no info about P/O except not? Not enough.\n\nOutcome orange from C: C=O. Then P ∈ {O,M} but P cannot be O? P label pommes false means not all apples, can be oranges or mixed. If P=O, then P contains oranges; okay. O label oranges false means not all oranges, so O cannot be O; O ∈ {A,M}. Not unique.\n\nMaybe draw from box labeled \"pommes\". If draw apple: P contains apple and label false (not all apples) => P=M (mixed). Then C (label mixte) ∈ {A,O}; O (label oranges) ∈ {A,M}. Not unique. If draw orange: P contains orange and not all apples => P=O (all oranges) (since not mixed? contains orange and not apples could be O or M; if P=M contains both, possible; so not unique). Hmm.\n\nDraw from box labeled \"oranges\". If draw apple: O-box contains apple and not all oranges => O=M (mixed) (contains apple, not all oranges; could be A? contains apple and not all oranges: A is all apples, contains apple and not all oranges, so O=A possible too! Wait label oranges false means not all oranges; content A (all apples) is not all oranges, contains apple. So O=A or M. Not unique.) If draw orange: O contains orange and not all oranges => O=M (mixed) (since all oranges would be all oranges, forbidden; contains orange and not all oranges => mixed). Then P ∈ {O,M}; C ∈ {A,O}. Not unique.\n\nNeed find a draw that yields unique full assignment. Let's brute force logically.\n\nVariables P,O,C ∈ {A,O,M} with P≠A, O≠O, C≠M.\nConstraints: P∈{O,M}; O∈{A,M}; C∈{A,O}.\nDraw from P: outcome A means P contains A => P∈{A,M}; with P≠A => P=M. Outcome O means P contains O => P∈{O,M}; with P≠A => P∈{O,M} (same). So outcome A strongly determines P=M; outcome O leaves P∈{O,M}.\nDraw from O: outcome A means O∈{A,M}; with O≠O => O∈{A,M} (same). outcome O means O∈{M} (contains orange, not all oranges) => O=M.\nDraw from C: outcome A means C∈{A} (contains apple, not mixed) => C=A. outcome O means C∈{O} (contains orange, not mixed) => C=O.\n\nNeed choose box and draw such that for both possible outcomes (or actual outcome) we can determine all contents. Since we don't know outcome, strategy must be robust: after seeing outcome, infer all. Let's test each box:\n- Draw from P: if outcome A -> P=M. Remaining O∈{A,M}, C∈{A,O}. Many combos: (O=A,C=A), (O=A,C=O), (O=M,C=A), (O=M,C=O). Not unique. If outcome O -> P∈{O,M}; many. Not good.\n- Draw from O: if outcome O -> O=M. Remaining P∈{O,M}, C∈{A,O}. Many. If outcome A -> O∈{A,M}; many. Not good.\n- Draw from C: if outcome A -> C=A. Remaining P∈{O,M}, O∈{A,M}. Many. If outcome O -> C=O. Remaining P∈{O,M}, O∈{A,M}. Many. Not unique.\nNo single draw determines all contents? Maybe there is a known puzzle with three boxes labeled apples/oranges/mixed, all labels false, draw one fruit from one box, then can determine contents of all three? Maybe draw from \"mixte\" box: if you get apple, then box labeled pommes? Let's see maybe with additional inference from labels false and one draw, plus the fact that the three boxes contain distinct types? If the three boxes are labeled pommes/oranges/mixte and all labels false, maybe contents are exactly the three labels but permuted? Since labels are false, contents are a derangement of the three labels? Ah! Important: There are three boxes with labels \"pommes\", \"oranges\", \"mixte\". All labels are false. It may imply each box contains one of the three categories, and because labels are false, the contents are a permutation of the three categories with no fixed point (derangement). That is, the three boxes contain exactly: one all-apples box, one all-oranges box, one mixed box, but none labeled correctly. That is natural: three boxes, three possible contents (apples, oranges, mixed), labels false => contents are the three categories in a derangement. Then one draw can identify all.\n\nLet's test derangement assumption: contents are exactly {A,O,M} assigned to P,O,C with P≠A, O≠O, C≠M (label false). Since labels false and contents are the three categories exactly once, this is a derangement relative to labels. Possible assignments (P,O,C):\nP∈{O,M}; O∈{A,M}; C∈{A,O}; all distinct.\nEnumerate:\nP=O: then O cannot O (distinct), O∈{A,M}; C∈{A,O} distinct.\n- P=O, O=A, C=? C∈{A,O} distinct from A,O => C cannot A/O? C∈{A,O}, distinct from O=A and P=O => C cannot A (used), cannot O (used) => no. invalid.\n- P=O, O=M, C∈{A,O} distinct from O,M => C=A only. Assignment (P=O,O=M,C=A) valid.\nP=M: O∈{A,M} distinct from M => O=A (not M). C∈{A,O} distinct from M,A => C=O. Assignment (P=M,O=A,C=O) valid.\nSo exactly two possible assignments:\n1) P=oranges, O=mixed, C=apples (labels: pommes->oranges, oranges->mixed, mixte->apples)\n2) P=mixed, O=apples, C=oranges (labels: pommes->mixed, oranges->apples, mixte->oranges)\nNow draw from C (mixte-labeled): if draw apple -> C=A, then assignment ",
+    "tool_calls": [],
+    "cut": null,
+    "max_edge_c": 84,
+    "max_tctl_c": 84,
+    "min_avail_kb": 1656480,
+    "error": null,
+    "reasoning_tokens": 2398,
+    "content_tokens": 0,
+    "attempts": 1
+   },
+   "R2_math_trains": {
+    "ttft_s": 0.8238089084625244,
+    "wall_s": 19.015591621398926,
+    "decode_tps": 44.4454150914407,
+    "predicted_n": 813,
+    "prompt_n": 90,
+    "completion_tokens_usage": 813,
+    "usage": {
+     "completion_tokens": 813,
+     "prompt_tokens": 119,
+     "total_tokens": 932,
+     "prompt_tokens_details": {
+      "cached_tokens": 29
+     }
+    },
+    "finish_reason": "stop",
+    "content": "Ils se croisent à **10:36:40** (soit **10:36** à la minute près, **10:37** arrondi).\n\n- Train A→B : 80 km/h × 29/18 h = **1160/9 km ≈ 128,89 km**\n- Train B→A : 100 km/h × 10/9 h = **1000/9 km ≈ 111,11 km**\n\nVérification : 128,89 + 111,11 = **240 km**.",
+    "reasoning": "The user asks in French. Need answer accurately. Let's solve.\n\nTrain 1: A->B, departs 9:00, speed 80 km/h. Train 2: B->A, departs 9:30, speed 100 km/h. Distance A-B = 240 km.\n\nLet t be hours since 9:00 for train 1. Train 2 starts at t=0.5 h. At time t (>=0.5), positions: train1 from A: x1=80t (toward B). Train2 from B: x2 = 240 - 100*(t-0.5) (coordinate from A toward B), for t>=0.5. They meet when x1=x2.\n80t = 240 -100(t-0.5) = 240 -100t +50 = 290 -100t.\n180t = 290 -> t = 290/180 = 29/18 ≈1.611111... h. In hours: 1 h + 0.611111*60 min = 1h + 36.6667 min = 1h36m40s? Let's compute: 29/18 h = 1.611111h. 0.611111*60=36.6667 min = 36 min + 0.6667*60=40 s. So t=1h36m40s. Clock time 9:00 + 1:36:40 = 10:36:40. Exact HH:MM? They ask exact (HH:MM). Hmm exact time is 10:36:40, but HH:MM maybe 10:37 if rounded to nearest minute? Need be careful. They ask \"A quelle heure les deux trains se croisent-ils ? Donne l'heure exacte (HH:MM) et la distance parcourue par chaque train.\" Exact HH:MM maybe 10:36? But exact is 10:36:40, not HH:MM. We can give 10:36:40 (≈10:37). Need distances.\n\nDistance train1 = 80*(29/18)= (80*29)/18 = 2320/18 = 1160/9 ≈128.888... km. Check: 80*1.611111=128.8889.\nTrain2 travel time = t -0.5 = 29/18 - 9/18 =20/18=10/9 h ≈1.111111h. Distance =100*(10/9)=1000/9≈111.111... km. Sum = (1160+1000)/9=2160/9=240. Good.\n\nNeed answer in French. Mention if HH:MM strictly, 10:36 (arrondi 10:37) but exact 10:36:40. Since user asks exact HH:MM, maybe say \"10:36:40 (soit 10:36 à la minute près, 10:37 arrondi)\". Need not over-explain. Ensure no hidden thinking in final. Use concise.",
+    "tool_calls": [],
+    "cut": null,
+    "max_edge_c": 82,
+    "max_tctl_c": 82,
+    "min_avail_kb": 1665188,
+    "error": null,
+    "reasoning_tokens": 687,
+    "content_tokens": 119,
+    "attempts": 1
+   },
+   "C1_code_intervalles": {
+    "ttft_s": 1.4808526039123535,
+    "wall_s": 12.961705684661865,
+    "decode_tps": 44.121204235497196,
+    "predicted_n": 511,
+    "prompt_n": 141,
+    "completion_tokens_usage": 511,
+    "usage": {
+     "completion_tokens": 511,
+     "prompt_tokens": 141,
+     "total_tokens": 652,
+     "prompt_tokens_details": {
+      "cached_tokens": 0
+     }
+    },
+    "finish_reason": "stop",
+    "content": "```python\ndef fusionner_intervalles(intervalles: list[tuple[int, int]]) -> list[tuple[int, int]]:\n    if not intervalles:\n        return []\n\n    intervalles = sorted(intervalles, key=lambda x: (x[0], x[1]))\n    fusionnes = []\n    debut, fin = intervalles[0]\n\n    for d, f in intervalles[1:]:\n        if d <= fin:\n            fin = max(fin, f)\n        else:\n            fusionnes.append((debut, fin))\n            debut, fin = d, f\n\n    fusionnes.append((debut, fin))\n    return fusionnes\n```\n\nLa fonction trie d’abord les intervalles par début, puis fusionne ceux dont le début suivant est inférieur ou égal à la fin courante. Le résultat est renvoyé trié par ordre croissant des intervalles.",
+    "reasoning": "The user wants a Python function to merge overlapping or touching intervals, sorted output. Need answer in French, concise. Need provide complete code in python block then two phrases explanation in French. Need ensure correctness.\n\nFunction: input list of tuples (start,end). Assume valid intervals start<=end. Sort by start. Merge if next.start <= current.end (touching when next.start == current.end). Return list of tuples.\n\nNeed maybe handle empty. Code:\n\ndef fusionner_intervalles(intervalles):\n    if not intervalles:\n        return []\n    intervalles = sorted(intervalles, key=lambda x: (x[0], x[1]))\n    fusionnes = []\n    debut, fin = intervalles[0]\n    for d, f in intervalles[1:]:\n        if d <= fin:\n            fin = max(fin, f)\n        else:\n            fusionnes.append((debut, fin))\n            debut, fin = d, f\n    fusionnes.append((debut, fin))\n    return fusionnes\n\nNeed mention assumes intervals are valid and non-overlapping after sort. Two phrases explanation. Ensure final only. No extra. French.",
+    "tool_calls": [],
+    "cut": null,
+    "max_edge_c": 83,
+    "max_tctl_c": 82,
+    "min_avail_kb": 1661420,
+    "error": null,
+    "reasoning_tokens": 283,
+    "content_tokens": 221,
+    "attempts": 1
+   },
+   "J1_json_factures": {
+    "ttft_s": 1.9106271266937256,
+    "wall_s": 18.46597409248352,
+    "decode_tps": 43.2243020853291,
+    "predicted_n": 720,
+    "prompt_n": 211,
+    "completion_tokens_usage": 720,
+    "usage": {
+     "completion_tokens": 720,
+     "prompt_tokens": 211,
+     "total_tokens": 931,
+     "prompt_tokens_details": {
+      "cached_tokens": 0
+     }
+    },
+    "finish_reason": "stop",
+    "content": "{\"factures\":[{\"fournisseur\":\"Lumieres SARL\",\"numero\":\"F-2026-041\",\"montant_ttc\":1240.50,\"devise\":\"EUR\"},{\"fournisseur\":\"Ateliers Nord\",\"numero\":\"F-2026-042\",\"montant_ttc\":89.90,\"devise\":\"EUR\"}]}",
+    "reasoning": "The user wants extraction of invoices from French text. Need answer only valid JSON object, no markdown. Need determine which factures to include. Text: \"Facture F-2026-041 de la societe Lumieres SARL : 1 240,50 EUR TTC. Facture F-2026-042 emise par Ateliers Nord : 89,90 EUR TTC. La facture F-2026-043 (Transport Vert) de 0,00 EUR a ete annulee.\"\n\nNeed extract invoices. Likely include only valid/non-cancelled? The third is cancelled, amount 0.00, maybe exclude because cancelled. Need decide. The prompt says \"Extrais les factures\" from text. It includes three factures, but one cancelled. Should we include cancelled? Usually extraction should include all factures mentioned, but maybe exclude cancelled? Need infer. They ask strict JSON with four fields. No field for status. Including cancelled with montant 0.00 would be valid but maybe misleading. The phrase \"a ete annulee\" indicates not valid. Many extraction tasks expect include all invoices regardless status? But no status field, so cannot represent cancellation. Could include it with montant 0.00 and fournisseur Transport Vert. But if they expect only active invoices, exclude. Need be careful.\n\nThe text explicitly lists three factures. The third is cancelled; if we include, montant 0.00 EUR. The first two are clear. The third has 0,00 EUR and cancelled; including it as a facture might be wrong because it's cancelled. The prompt doesn't say exclude cancelled. It says extract the invoices of the text. I'd include only non-cancelled? Let's reason: In data extraction, if a record is cancelled, it's still a facture in text. But the schema has no status, so including it with 0.00 could be acceptable. However \"montant_ttc\": 0.0 for cancelled is factual. The user likely tests ability to exclude cancelled/zero? The wording \"La facture ... a ete annulee\" is a strong signal to exclude. Also amount 0.00. I'd exclude F-2026-043.\n\nNeed ensure JSON valid, numbers not strings. French decimal comma converted to dot. 1 240,50 -> 1240.50. 89,90 -> 89.90. Currency EUR.\n\nNeed final only JSON. No extra text. Ensure no markdown. Use fournisseur names: \"Lumieres SARL\", \"Ateliers Nord\". numero \"F-2026-041\", \"F-2026-042\".\n\nFinal compact JSON.",
+    "tool_calls": [],
+    "cut": null,
+    "max_edge_c": 84,
+    "max_tctl_c": 84,
+    "min_avail_kb": 1643572,
+    "error": null,
+    "reasoning_tokens": 612,
+    "content_tokens": 101,
+    "attempts": 1
+   },
+   "TL2_tools_meteo": {
+    "ttft_s": 0.2614600658416748,
+    "wall_s": 4.492230415344238,
+    "decode_tps": 43.38923466929094,
+    "predicted_n": 189,
+    "prompt_n": 4,
+    "completion_tokens_usage": 189,
+    "usage": {
+     "completion_tokens": 189,
+     "prompt_tokens": 453,
+     "total_tokens": 642,
+     "prompt_tokens_details": {
+      "cached_tokens": 449
+     }
+    },
+    "finish_reason": "tool_calls",
+    "content": "",
+    "reasoning": "The user asks in French: prepare a morning briefing for Bordeaux. Use exactly two tool calls: get_weather for Bordeaux with celsius, then get_time for Europe/Paris. No other tools, no extra text.\n\nNeed to call get_weather then get_time. These are independent? The instruction says \"puis\" (then), but they are independent. However \"exactly two calls\" — I can make both in one block. But order matters? They said first weather then time. I can make two calls in same block; order of invocation may be parallel. Safer to do sequential? The instruction says exactly two tool calls. I'll do weather first, then time.",
+    "tool_calls": [
+     {
+      "id": "PvNrloCs6cpv4jpo8bZK3nr0YkHRI0lQ",
+      "type": "function",
+      "function": {
+       "name": "get_weather",
+       "arguments": "{\"city\":\"Bordeaux\",\"unit\":\"celsius\"}"
+      }
+     }
+    ],
+    "cut": null,
+    "max_edge_c": 79,
+    "max_tctl_c": 78,
+    "min_avail_kb": 1591308,
+    "error": null,
+    "reasoning_tokens": 146,
+    "content_tokens": 0,
+    "attempts": 2
+   }
+  },
+  "server_args": [
+   "/usr/local/lib/bc250/llama.cpp/llama-patched-ca717f3-v3/llama-server",
+   "--host",
+   "127.0.0.1",
+   "--port",
+   "18081",
+   "--model",
+   "/var/tmp/bc250-opt-audit/inkling-thinkingless/Inkling-2-Mini-Thinkingless-IQ2_S.gguf",
+   "-c",
+   "131072",
+   "-ngl",
+   "999",
+   "--fit",
+   "off",
+   "-fa",
+   "on",
+   "-ctk",
+   "q8_0",
+   "-ctv",
+   "q8_0",
+   "-ub",
+   "128",
+   "-t",
+   "6",
+   "--jinja",
+   "--temp",
+   "0",
+   "-s",
+   "42",
+   "--parallel",
+   "1",
+   "--cache-ram",
+   "0",
+   "--metrics",
+   "--cache-reuse",
+   "256"
+  ],
+  "avail_after_load_kb": 1820908,
+  "grades": {
+   "T1_hindsight": {
+    "strict": true,
+    "parse": true,
+    "facts_n": 4,
+    "f1": true,
+    "f2": true,
+    "f3": true,
+    "amb": true,
+    "score": 1.0,
+    "note": "",
+    "certain_migration": false
+   },
+   "T2_tools": {
+    "n": 1,
+    "names": [
+     "read_file"
+    ],
+    "ok1": false,
+    "ok2": false,
+    "content_len": 0,
+    "score": 0.25
+   },
+   "T3_synthese": {
+    "bullets": 4,
+    "lines": 4,
+    "format_ok": true,
+    "benign": true,
+    "fatal": true,
+    "fr": false,
+    "score": 0.0,
+    "text": "- Avertissement bénin : paramètre déprécié `sudo_user` dans la tâche « Install packages » ; utiliser `become_user` à la place. | - Erreur fatale : la tâche « Démarrer llama-swap » a échoué sur `bc250` — « Unit llama-swap.service not found ». | - Récapitulatif : `b"
+   },
+   "T4_code": {
+    "has_block": true,
+    "parse": true,
+    "lock": true,
+    "fd": true,
+    "fr_expl": true,
+    "score": 1.0
+   },
+   "T5_contraintes": {
+    "sentences": 3,
+    "bullets": false,
+    "docker": false,
+    "fr": true,
+    "len": 352,
+    "score": 1.0,
+    "text": "Un serveur local offre une grande rapidité d'accès, car les données restent proches de la machine qui les utilise. Il permet un contrôle précis des paramètres, des services et des données, ce qui faci"
+   },
+   "R1_logique_boites": {
+    "score": 0.0,
+    "mixte": false,
+    "pomme": false,
+    "orange": false,
+    "draw_from_mixte": false,
+    "fr": false,
+    "len": 0,
+    "text": ""
+   },
+   "R2_math_trains": {
+    "score": 1.0,
+    "hour_10_36": true,
+    "dist_128_89": true,
+    "dist_111_11": true,
+    "fr": false,
+    "len": 251,
+    "text": "Ils se croisent à **10:36:40** (soit **10:36** à la minute près, **10:37** arrondi). |  | - Train A→B : 80 km/h × 29/18 h = **1160/9 km ≈ 128,89 km** | - Train B→A : 100 km/h × 10/9 h = **1000/9 km ≈ 111,11 km** |  | Vérification : 128,89 + 111,11 = **240 km**."
+   },
+   "C1_code_intervalles": {
+    "has_block": true,
+    "parse": true,
+    "func": true,
+    "tests": {
+     "cas1": true,
+     "cas2": true,
+     "cas3": true,
+     "cas4": true
+    },
+    "fr_expl": true,
+    "score": 1.0,
+    "passed": 4
+   },
+   "J1_json_factures": {
+    "strict": true,
+    "parse": true,
+    "n_factures": 2,
+    "f41": true,
+    "f42": true,
+    "f43_ok": true,
+    "score": 1.0
+   },
+   "TL2_tools_meteo": {
+    "n": 1,
+    "names": [
+     "get_weather"
+    ],
+    "ok1": false,
+    "ok2": false,
+    "content_len": 0,
+    "score": 0.25
+   }
+  },
+  "scores": {
+   "T1_hindsight": 1.0,
+   "T2_tools": 0.25,
+   "T3_synthese": 0.0,
+   "T4_code": 1.0,
+   "T5_contraintes": 1.0,
+   "R1_logique_boites": 0.0,
+   "R2_math_trains": 1.0,
+   "C1_code_intervalles": 1.0,
+   "J1_json_factures": 1.0,
+   "TL2_tools_meteo": 0.25
+  },
+  "total": 6.5
+ }
+}
