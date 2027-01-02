@@ -1,0 +1,12 @@
+====================================================================================================
+reap-q4km | score 1.25/5 | load 21.56s | gtt 11355.9MB | minAvail 2104.9MB
+  T1: score=0.0 ttft=2.42 tps=68.4 n=413 finish=stop reasonLen=0 | {'strict': True, 'parse': True, 'facts_n': 4, 'f1': False, 'f2': True, 'f3': True, 'amb': False, 'note': '', 'certain_migration': False}
+  T2: score=0.25 ttft=1.1 tps=62.2 n=33 finish=tool_calls reasonLen=0 | {'n': 1, 'names': ['read_file'], 'ok1': False, 'ok2': False, 'content_len': 0}
+  T3: score=0.0 ttft=0.75 tps=72.5 n=113 finish=stop reasonLen=0 | {'bullets': 3, 'lines': 4, 'format_ok': True, 'benign': True, 'fatal': True, 'fr': False}
+  T4: score=0.5 ttft=0.93 tps=73.4 n=456 finish=stop reasonLen=0 | {'has_block': True, 'parse': True, 'lock': True, 'fd': True, 'fr_expl': False}
+  T5: score=0.5 ttft=0.57 tps=74.9 n=68 finish=stop reasonLen=0 | {'sentences': 3, 'bullets': False, 'docker': False, 'fr': False, 'len': 451}
+     -> **Résumé :** |  | 1. **Warning :** The parameter `sudo_user` in the task "Install packages" is deprecated and should be replaced with `become_user`. |  | 2. **Fatal error :** The service `llama-swap` could not be started because the unit `llama-swap.service` w
+     -> Le localisation of data on a server ensures complete sovereignty over sensitive information and eliminates dependency on external cloud providers. | A local server drastically reduces latency for intern
+
+SUMMARY
+reap-q4km | 0.0 | 0.25 | 0.0 | 0.5 | 0.5 | 1.25/5 | medTTFT 0.93s | medTPS 72.5 | gtt 11355.9MB | minAvail 2104.9MB

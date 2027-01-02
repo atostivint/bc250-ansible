@@ -1,0 +1,12 @@
+====================================================================================================
+reap-iq4xs | score 1.25/5 | load 19.56s | gtt 10158.8MB | minAvail 3445.5MB
+  T1: score=0.0 ttft=1.75 tps=69.0 n=408 finish=stop reasonLen=0 | {'strict': True, 'parse': True, 'facts_n': 4, 'f1': False, 'f2': True, 'f3': True, 'amb': False, 'note': '', 'certain_migration': False}
+  T2: score=0.25 ttft=1.06 tps=67.5 n=33 finish=tool_calls reasonLen=0 | {'n': 1, 'names': ['read_file'], 'ok1': False, 'ok2': False, 'content_len': 0}
+  T3: score=0.0 ttft=0.72 tps=70.7 n=115 finish=stop reasonLen=0 | {'bullets': 3, 'lines': 4, 'format_ok': True, 'benign': True, 'fatal': True, 'fr': False}
+  T4: score=0.5 ttft=0.89 tps=71.2 n=384 finish=stop reasonLen=0 | {'has_block': True, 'parse': True, 'lock': True, 'fd': True, 'fr_expl': False}
+  T5: score=0.5 ttft=0.53 tps=72.0 n=76 finish=stop reasonLen=0 | {'sentences': 3, 'bullets': False, 'docker': False, 'fr': False, 'len': 472}
+     -> **Résumé :** |  | 1. **Warning :** The parameter `sudo_user` in the task "Install packages" is deprecated; it should be replaced with `become_user`. |  | 2. **Fatal error :** The service `llama-swap` could not be started because the unit `llama-swap.service` w
+     -> La localisation of the server ensures that sensitive data remains under the direct control of the owner, thereby eliminating the risk of external breaches. | By hosting the infrastructure in-house, the 
+
+SUMMARY
+reap-iq4xs | 0.0 | 0.25 | 0.0 | 0.5 | 0.5 | 1.25/5 | medTTFT 0.89s | medTPS 70.7 | gtt 10158.8MB | minAvail 3445.5MB

@@ -1,0 +1,10 @@
+====================================================================================================
+qwen4-iq1s | score 4.25/5 | load 29.14s | gtt 8740.3MB | minAvail 4843.2MB
+  T1: score=1.0 ttft=2.91 tps=67.8 n=441 finish=stop reasonLen=0 | {'strict': True, 'parse': True, 'facts_n': 4, 'f1': True, 'f2': True, 'f3': True, 'amb': True, 'note': '', 'certain_migration': False}
+  T2: score=0.25 ttft=1.46 tps=64.2 n=33 finish=tool_calls reasonLen=0 | {'n': 1, 'names': ['read_file'], 'ok1': False, 'ok2': False, 'content_len': 0}
+  T3: score=1.0 ttft=0.97 tps=68.5 n=173 finish=stop reasonLen=0 | {'bullets': 4, 'lines': 4, 'format_ok': True, 'benign': True, 'fatal': True, 'fr': True}
+  T4: score=1.0 ttft=1.22 tps=67.5 n=416 finish=stop reasonLen=0 | {'has_block': True, 'parse': True, 'lock': True, 'fd': True, 'fr_expl': True}
+  T5: score=1.0 ttft=0.67 tps=55.3 n=59 finish=stop reasonLen=0 | {'sentences': 3, 'bullets': False, 'docker': False, 'fr': True, 'len': 337}
+
+SUMMARY
+qwen4-iq1s | 1.0 | 0.25 | 1.0 | 1.0 | 1.0 | 4.25/5 | medTTFT 1.22s | medTPS 67.5 | gtt 8740.3MB | minAvail 4843.2MB

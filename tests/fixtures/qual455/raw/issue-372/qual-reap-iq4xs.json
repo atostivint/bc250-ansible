@@ -1,0 +1,267 @@
+{
+  "reap-iq4xs": {
+    "model": "reap-iq4xs",
+    "path": "/var/tmp/bc250-opt-audit/models-hf/qwen4-35b-a3b-reap-20b-12gb-iq4_xs.gguf",
+    "port": 18082,
+    "ctk": "q8_0",
+    "ctv": "q4_0",
+    "ctx": 32768,
+    "args": [
+      "/usr/local/lib/bc250/llama.cpp/llama-patched-ca717f3-v3/llama-server",
+      "--host",
+      "127.0.0.1",
+      "--port",
+      "18082",
+      "--model",
+      "/var/tmp/bc250-opt-audit/models-hf/qwen4-35b-a3b-reap-20b-12gb-iq4_xs.gguf",
+      "--ctx-size",
+      "32768",
+      "--flash-attn",
+      "on",
+      "--n-gpu-layers",
+      "999",
+      "--cache-type-k",
+      "q8_0",
+      "--cache-type-v",
+      "q4_0",
+      "--temperature",
+      "0",
+      "--seed",
+      "42",
+      "--threads",
+      "6",
+      "--jinja",
+      "--parallel",
+      "1",
+      "--cache-ram",
+      "0",
+      "--metrics",
+      "--fit",
+      "off",
+      "--ubatch-size",
+      "512",
+      "--batch-size",
+      "2048"
+    ],
+    "before": {
+      "gtt_used": 13185024,
+      "vram_used": 5423104,
+      "mem_available_kb": 14257616
+    },
+    "tests": {
+      "T1_hindsight": {
+        "ttft_s": 1.7468833923339844,
+        "wall_s": 7.6464033126831055,
+        "decode_s": 5.899519920349121,
+        "decode_tps": 69.01341675082799,
+        "predicted_n": 408,
+        "predicted_ms": 5897.404,
+        "prompt_n": 484,
+        "prompt_ms": 1712.668,
+        "finish_reason": "stop",
+        "content": "{\"facts\": [{\"what\": \"Server bc250-node-2 runs version 7.2.15 with 512 Mio of RAM dedicated.\", \"when\": \"N/A\", \"where\": \"N/A\", \"who\": \"N/A\", \"why\": \"N/A\", \"fact_kind\": \"event\", \"fact_type\": \"world\", \"entities\": [\"bc250-node-2\", \"7.2.15\"]}, {\"what\": \"Passerelle bc250-gateway exposes port 8100 in cluster k3s.\", \"when\": \"N/A\", \"where\": \"cluster k3s\", \"who\": \"N/A\", \"why\": \"N/A\", \"fact_kind\": \"event\", \"fact_type\": \"world\", \"entities\": [\"bc250-gateway\", \"8100\", \"k3s\"]}, {\"what\": \"The team decided to abandon Qwen3.5-4B for the ingestion Hindsight in favor of Nemotron 3.5 Bolt E4B, starting from 5 December 2026.\", \"when\": \"5 December 2026\", \"where\": \"N/A\", \"who\": \"the team\", \"why\": \"to replace Qwen3.5-4B for the ingestion Hindsight\", \"fact_kind\": \"event\", \"fact_type\": \"world\", \"entities\": [\"Qwen3.5-4B\", \"Hindsight\", \"Nemotron 3.5 Bolt E4B\"]}, {\"what\": \"Léa wishes maybe to migrate the base PostgreSQL to another node the next month, but the date is not confirmed.\", \"when\": \"N/A\", \"where\": \"N/A\", \"who\": \"Léa\", \"why\": \"N/A\", \"fact_kind\": \"event\", \"fact_type\": \"world\", \"entities\": [\"PostgreSQL\"]}]}",
+        "reasoning": "",
+        "tool_calls": [],
+        "usage": {
+          "completion_tokens": 408,
+          "prompt_tokens": 484,
+          "total_tokens": 892,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          }
+        },
+        "timings": {
+          "cache_n": 0,
+          "prompt_n": 484,
+          "prompt_ms": 1712.668,
+          "prompt_per_token_ms": 3.538570247933884,
+          "prompt_per_second": 282.6000135461164,
+          "predicted_n": 408,
+          "predicted_ms": 5897.404,
+          "predicted_per_token_ms": 14.48993611793612,
+          "predicted_per_second": 69.01341675082799
+        },
+        "chunks": 410,
+        "mem_after": {
+          "gtt_used": 10622750720,
+          "vram_used": 463380480,
+          "mem_available_kb": 3615100
+        }
+      },
+      "T2_tools": {
+        "ttft_s": 1.0588459968566895,
+        "wall_s": 1.4400265216827393,
+        "decode_s": 0.3811805248260498,
+        "decode_tps": 67.48164815490412,
+        "predicted_n": 33,
+        "predicted_ms": 474.203,
+        "prompt_n": 491,
+        "prompt_ms": 944.903,
+        "finish_reason": "tool_calls",
+        "content": "",
+        "reasoning": "",
+        "tool_calls": [
+          {
+            "id": "OcbUOd1oqPcszjJveKGo3GAoKl98mVHr",
+            "type": "function",
+            "function": {
+              "name": "read_file",
+              "arguments": "{\"path\":\"/etc/bc250/uma-size\"}"
+            }
+          }
+        ],
+        "usage": {
+          "completion_tokens": 33,
+          "prompt_tokens": 491,
+          "total_tokens": 524,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          }
+        },
+        "timings": {
+          "cache_n": 0,
+          "prompt_n": 491,
+          "prompt_ms": 944.903,
+          "prompt_per_token_ms": 1.9244460285132383,
+          "prompt_per_second": 519.6300572651372,
+          "predicted_n": 33,
+          "predicted_ms": 474.203,
+          "predicted_per_token_ms": 14.81884375,
+          "predicted_per_second": 67.48164815490412
+        },
+        "chunks": 16,
+        "mem_after": {
+          "gtt_used": 10651652096,
+          "vram_used": 463458304,
+          "mem_available_kb": 3549968
+        }
+      },
+      "T3_synthese": {
+        "ttft_s": 0.7170376777648926,
+        "wall_s": 2.329479694366455,
+        "decode_s": 1.6124420166015625,
+        "decode_tps": 70.73807737628748,
+        "predicted_n": 115,
+        "predicted_ms": 1611.579,
+        "prompt_n": 217,
+        "prompt_ms": 702.076,
+        "finish_reason": "stop",
+        "content": "**Résumé :**\n\n1. **Warning :** The parameter `sudo_user` in the task \"Install packages\" is deprecated; it should be replaced with `become_user`.\n\n2. **Fatal error :** The service `llama-swap` could not be started because the unit `llama-swap.service` was not found.\n\n3. **Recap :** Out of 12 checks, 3 were changed, 1 failed (the fatal error above), and 1 was skipped. No unreachable, rescued, or ignored items were recorded.",
+        "reasoning": "",
+        "tool_calls": [],
+        "usage": {
+          "completion_tokens": 115,
+          "prompt_tokens": 217,
+          "total_tokens": 332,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          }
+        },
+        "timings": {
+          "cache_n": 0,
+          "prompt_n": 217,
+          "prompt_ms": 702.076,
+          "prompt_per_token_ms": 3.235373271889401,
+          "prompt_per_second": 309.08334710202314,
+          "predicted_n": 115,
+          "predicted_ms": 1611.579,
+          "predicted_per_token_ms": 14.136657894736842,
+          "predicted_per_second": 70.73807737628748
+        },
+        "chunks": 117,
+        "mem_after": {
+          "gtt_used": 10651848704,
+          "vram_used": 463458304,
+          "mem_available_kb": 3558144
+        }
+      },
+      "T4_code": {
+        "ttft_s": 0.887704610824585,
+        "wall_s": 6.264822721481323,
+        "decode_s": 5.377118110656738,
+        "decode_tps": 71.23590765892024,
+        "predicted_n": 384,
+        "predicted_ms": 5376.502,
+        "prompt_n": 409,
+        "prompt_ms": 872.73,
+        "finish_reason": "stop",
+        "content": "```python\nimport threading\nimport time\n\nclass MetricsCollector:\n    def __init__(self, log_path):\n        self.log_path = log_path\n        self._lock = threading.Lock()\n        self.count = 0\n        self.records = []\n\n    def record(self, value):\n        with self._lock:\n            self.count += 1\n            self.records.append(value)\n\n    def flush(self, path=None):\n        target = path or self.log_path\n        with open(target, \"a\", encoding=\"utf-8\") as f:\n            with self._lock:\n                for rec in self.records:\n                    f.write(f\"{rec}\\n\")\n                f.flush()\n                n = len(self.records)\n                self.records.clear()\n        return n\n\n    def save_or_fail(self, path, failing=False):\n        with open(path, \"w\", encoding=\"utf-8\") as f:\n            if failing:\n                raise RuntimeError(\"boom\")\n            f.write(\"ok\")\n\ndef worker(collector, n):\n    for i in range(n):\n        collector.record(i)\n\ndef main():\n    c = MetricsCollector(\"/tmp/metrics.log\")\n    threads = [threading.Thread(target=worker, args=(c, 1000)) for _ in range(8)]\n    for t in threads:\n        t.start()\n    for t in threads:\n        t.join()\n    c.flush()\n    c.save_or_fail(\"/tmp/state.txt\", failing=True)\n```\n\n**Explication:** A `threading.Lock` protects `count` and `records` from concurrent mutation by multiple threads. All file opens use `with` statements, guaranteeing the descriptor is closed even when an exception (like `RuntimeError`) is raised.",
+        "reasoning": "",
+        "tool_calls": [],
+        "usage": {
+          "completion_tokens": 384,
+          "prompt_tokens": 409,
+          "total_tokens": 793,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          }
+        },
+        "timings": {
+          "cache_n": 0,
+          "prompt_n": 409,
+          "prompt_ms": 872.73,
+          "prompt_per_token_ms": 2.1338141809290954,
+          "prompt_per_second": 468.6443688196808,
+          "predicted_n": 384,
+          "predicted_ms": 5376.502,
+          "predicted_per_token_ms": 14.037864229765015,
+          "predicted_per_second": 71.23590765892024
+        },
+        "chunks": 386,
+        "mem_after": {
+          "gtt_used": 10652045312,
+          "vram_used": 463458304,
+          "mem_available_kb": 3550020
+        }
+      },
+      "T5_contraintes": {
+        "ttft_s": 0.5348312854766846,
+        "wall_s": 1.577479600906372,
+        "decode_s": 1.0426483154296875,
+        "decode_tps": 71.95335120334784,
+        "predicted_n": 76,
+        "predicted_ms": 1042.342,
+        "prompt_n": 79,
+        "prompt_ms": 528.98,
+        "finish_reason": "stop",
+        "content": "La localisation of the server ensures that sensitive data remains under the direct control of the owner, thereby eliminating the risk of external breaches.\nBy hosting the infrastructure in-house, the organization gains full autonomy over its operational schedule and maintenance cycles without dependency on third-party availability.\nThis approach significantly reduces recurring monthly costs by replacing subscription fees with a one-time capital investment in hardware.",
+        "reasoning": "",
+        "tool_calls": [],
+        "usage": {
+          "completion_tokens": 76,
+          "prompt_tokens": 79,
+          "total_tokens": 155,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          }
+        },
+        "timings": {
+          "cache_n": 0,
+          "prompt_n": 79,
+          "prompt_ms": 528.98,
+          "prompt_per_token_ms": 6.695949367088608,
+          "prompt_per_second": 149.34402056788537,
+          "predicted_n": 76,
+          "predicted_ms": 1042.342,
+          "predicted_per_token_ms": 13.897893333333334,
+          "predicted_per_second": 71.95335120334784
+        },
+        "chunks": 78,
+        "mem_after": {
+          "gtt_used": 10652241920,
+          "vram_used": 463458304,
+          "mem_available_kb": 3528188
+        }
+      }
+    },
+    "load_s": 19.56,
+    "after_load": {
+      "gtt_used": 10508914688,
+      "vram_used": 446365696,
+      "mem_available_kb": 3885660
+    },
+    "rss_mb": 167.4,
+    "min_mem_available_mb": 3445.5,
+    "max_gtt_used_mb": 10158.8
+  }
+}
